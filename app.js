@@ -1,1 +1,515 @@
+const $ = s => document.querySelector(s);
+const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const K = 'cine1';
+const seed = ``;
 
+let D, tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', hk = 'd', dbc = null, sy = 'off';
+
+try {
+  D = JSON.parse(localStorage.getItem(K));
+} catch (e) {}
+
+D = D || (seed ? seed.split('\n') : []).map((l, i) => {
+  let [t, d, s, y] = l.split('|');
+  return {
+    id: i + 1,
+    type: 'm',
+    title: t,
+    dir: d,
+    year: y || '',
+    genre: '',
+    cast: '',
+    rev: '',
+    score: s ? +s : null,
+    m: null,
+    seasons: [],
+    cover: '',
+    st: s ? 'v' : 'p',
+    t: i
+  };
+});
+
+const save = () => {
+  try {
+    localStorage.setItem(K, JSON.stringify(D));
+  } catch (e) {
+    toast('No se pudo guardar');
+  }
+};
+
+const av = a => {
+  a = a.filter(x => x != null);
+  return a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+};
+
+const EA = s => s.eps.length && s.eps.every(e => e.s != null) ? av(s.eps.map(e => e.s)) : null;
+const SS = s => s.m ?? EA(s);
+const SA = x => {
+  let z = x.seasons;
+  if (!z.length) return null;
+  if (z.length == 1) return EA(z[0]);
+  let v = z.map(SS);
+  return v.every(a => a != null) ? av(v) : null;
+};
+const sc = x => x.type == 'm' ? x.score : (x.m ?? SA(x));
+const fm = v => v == null ? '–' : (Math.round(v * 100) / 100).toString().replace('.', ',');
+const n = v => {
+  v = String(v).replace(',', '.').trim();
+  if (v === '') return null;
+  let x = parseFloat(v);
+  return isNaN(x) ? null : Math.min(10, Math.max(0, x));
+};
+const cov = x => x.cover
+  ? `<img src="${x.cover}" alt="">`
+  : `<div class="ph" style="background:linear-gradient(145deg,hsl(240,3%,${30 + x.id * 37 % 18}%),hsl(240,4%,${14 + x.id * 37 % 10}%))"><span>${E(x.title.slice(0, 1))}</span></div>`;
+
+function toast(t) {
+  let e = $('#to');
+  e.textContent = t;
+  e.className = 'on';
+  setTimeout(() => e.className = '', 1800);
+}
+
+function R() {
+  let l = tab == 'l' || tab == 'p';
+  $('#h').style.display = $('#fab').style.display = l ? '' : 'none';
+  $('#nv').innerHTML = [
+    ['l', '🎞️', 'Vistas'],
+    ['p', '🍿', 'Pendientes'],
+    ['t', '📊', 'Stats'],
+    ['c', '💾', 'Copia']
+  ].map(([k, i, t]) => `<button class="${tab == k || (k == 't' && tab == 'h') ? 'on' : ''}" onclick="tab='${k}';R()"><span>${i}</span>${t}</button>`).join('');
+
+  $('#ch').innerHTML = [
+    ['all', 'Todo'],
+    ['m', 'Películas'],
+    ['s', 'Series']
+  ].map(([k, t]) => `<button class="chip${f == k ? ' on' : ''}" onclick="f='${k}';R()">${t}</button>`).join('');
+
+  let G = [...new Set(D.flatMap(x => (x.genre || '').split(',').map(s => s.trim()).filter(Boolean)))].sort((a, b) => a.localeCompare(b, 'es'));
+  if (!G.includes(gf)) gf = '';
+  $('#gs').innerHTML = '<option value="">Géneros</option>' + G.map(k => `<option${k == gf ? ' selected' : ''}>${E(k)}</option>`).join('');
+
+  let Y = [...new Set(D.map(x => String(x.year || '').trim()).filter(Boolean))].sort((a, b) => b - a);
+  if (!Y.includes(yf)) yf = '';
+  $('#ys').innerHTML = '<option value="">Años</option>' + Y.map(k => `<option${k == yf ? ' selected' : ''}>${k}</option>`).join('');
+
+  $('#v').innerHTML = (tab == 'l' || tab == 'p' || tab == 'c' ? BN() : '') + (tab == 't' ? ST() : tab == 'h' ? HS() : tab == 'c' ? CP() : LS());
+}
+
+function LS() {
+  let L = D.filter(x =>
+    (tab == 'p') == (x.st == 'p') &&
+    (f == 'all' || x.type == f) &&
+    (!gf || (x.genre || '').split(',').map(s => s.trim()).includes(gf)) &&
+    (!yf || String(x.year) == yf) &&
+    (!q || [x.title, x.dir, x.cast, x.genre, x.year].join(' ').toLowerCase().includes(q))
+  );
+
+  L.sort(
+    sort == 'top' ? (a, b) => (sc(b) ?? -1) - (sc(a) ?? -1) :
+    sort == 'az' ? (a, b) => a.title.localeCompare(b.title, 'es') :
+    sort == 'yr' ? (a, b) => (b.year || 0) - (a.year || 0) :
+    (a, b) => b.t - a.t
+  );
+
+  return L.length
+    ? `<p class="su" style="margin-bottom:10px">${L.length} títulos</p><div class="g">${L.map(x => `<div class="cd" onclick="op(${x.id})"><div class="cv">${cov(x)}${sc(x) != null ? `<b class="bd">${fm(sc(x))}</b>` : ''}${x.type == 's' ? '<i class="tg">Serie</i>' : ''}</div><p class="ti">${E(x.title)}</p><p class="su">${E([x.dir, x.year].filter(Boolean).join(' · '))}</p></div>`).join('')}</div>`
+    : '<p class="em">Nada por aquí todavía. Pulsa + para añadir un título.</p>';
+}
+
+const grp = fn => {
+  let m = {};
+  D.filter(x => x.st != 'p' && sc(x) != null).forEach(x =>
+    fn(x).map(s => s.trim()).filter(Boolean).forEach(k => (m[k] = m[k] || []).push(sc(x)))
+  );
+  return Object.entries(m)
+    .filter(([k, v]) => v.length > 1)
+    .map(([k, v]) => [k, av(v), v.length])
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5);
+};
+
+const RL = { p: 'Protagonista', c: 'Co-protagonista' };
+const AC = x => x.act || (x.cast || '').split(',').map(s => s.trim()).filter(Boolean).map(n => ({ n, r: '' }));
+
+const cnt = k => {
+  let m = {};
+  D.filter(x => x.st != 'p').forEach(x =>
+    (k == 'd' ? (x.dir || '').split('/').map(s => ({ n: s.trim(), r: '' })) : AC(x))
+      .filter(a => a.n)
+      .forEach(a => {
+        let e = m[a.n] = m[a.n] || { L: [], p: 0, c: 0, r: [] };
+        e.L.push(x);
+        e.r.push(a.r);
+        if (a.r == 'p') e.p++;
+        if (a.r == 'c') e.c++;
+      })
+  );
+  return Object.entries(m)
+    .map(([n, e]) => [n, e.L, e.p, e.c, e.r])
+    .sort((a, b) => b[1].length - a[1].length || (3 * b[2] + b[3]) - (3 * a[2] + a[3]) || a[0].localeCompare(b[0], 'es'));
+};
+
+const TC = k => {
+  let t = cnt(k)[0];
+  return `<div onclick="hk='${k}';tab='h';R()" style="cursor:pointer"><b style="font-size:18px">${t ? E(t[0]) : '–'}</b>${k == 'd' ? 'Director' : 'Actor'} que más has visto${t ? ` (${t[1].length})` : ''}<br><small>Ver historial</small></div>`;
+};
+
+const HS = () => `<button class="sm" onclick="tab='t';R()">← Estadísticas</button><h1>Historial de ${hk == 'd' ? 'directores' : 'actores'}</h1>${cnt(hk).map(([a, L, p, c, r]) => `<details class="ro" style="display:block"><summary style="display:flex;justify-content:space-between;cursor:pointer"><span>${E(a)}${p || c ? ` <small>(${p} prot. · ${c} co-prot.)</small>` : ''}</span><b>${L.length} ${L.length > 1 ? 'veces' : 'vez'}</b></summary>${L.map((x, j) => `<p class="su" style="margin:6px 0 0 8px">${E(x.title)}${sc(x) != null ? ' · ' + fm(sc(x)) : ''}${r[j] ? ` <span class="tag ${r[j]}" style="font-size:11px;padding:1px 9px">${RL[r[j]]}</span>` : ''}</p>`).join('')}</details>`).join('') || '<p class="em">Todavía no hay datos.</p>'}`;
+
+const TT = L => {
+  if (!L.length) return '';
+  let g = {};
+  L.forEach(x => {
+    let k = sc(x);
+    g[k] = (g[k] || 0) + 1;
+  });
+  return `<h3>Mejor valoradas</h3>${L.map((x, i) => `<div class="ro rt" data-id="${x.id}" data-s="${sc(x)}"${g[sc(x)] > 1 ? ' data-t="1"' : ''}><span>${i + 1}. ${E(x.title)}</span><b>${fm(sc(x))}</b></div>`).join('')}`;
+};
+
+function ST() {
+  let V = D.filter(x => x.st != 'p' && sc(x) != null);
+  let top = [...V].sort((a, b) => sc(b) - sc(a) || (a.ro ?? 1e9) - (b.ro ?? 1e9)).slice(0, 10);
+  const gl = (t, L) => L.length ? `<h3>${t}</h3>${L.map(([k, v, c], i) => `<div class="ro"><span>${i + 1}. ${E(k)} ${c ? `<small>(${c})</small>` : ''}</span><b>${fm(v)}</b></div>`).join('')}` : '';
+  return `<h1>Estadísticas</h1><div class="kp" style="grid-template-columns:repeat(3,1fr)"><div><b>${V.length}</b>valoradas</div><div><b>${D.filter(x => x.type == 's').length}</b>series</div><div><b>${D.filter(x => x.st == 'p').length}</b>pendientes</div></div><div class="kp">${TC('d')}${TC('a')}</div>` + TT(top);
+}
+
+const CP = () => `<h1>Copia de seguridad</h1><p class="su" style="margin-bottom:10px">Tus datos se guardan en este dispositivo. Haz copias de seguridad de vez en cuando.</p><p class="su">Genera la copia, guárdala (por ejemplo en Notas) y pégala aquí para restaurarla.</p><textarea id="bk" rows="8"></textarea><div class="row2"><button class="btn" onclick="ex()">Generar y copiar</button><button class="btn alt" onclick="im()">Importar y reemplazar</button></div><div class="row2" style="margin-top:8px"><button class="btn" onclick="dw()">Descargar archivo</button><button class="btn alt" onclick="$('#fi').click()">Cargar archivo</button><input id="fi" type="file" accept=".json,application/json" hidden onchange="lf(this)"></div><h3>Instalar en el iPhone</h3><p class="su">En Safari: Compartir → Añadir a pantalla de inicio.</p>`;
+
+function ex() {
+  let t = $('#bk');
+  t.value = JSON.stringify(D);
+  t.select();
+  try {
+    navigator.clipboard.writeText(t.value).then(
+      () => toast('Copia copiada'),
+      () => toast('Selecciona el texto y cópialo')
+    );
+  } catch (e) {
+    toast('Selecciona el texto y cópialo');
+  }
+}
+
+function im() {
+  try {
+    let a = JSON.parse($('#bk').value);
+    if (!Array.isArray(a)) throw 0;
+    D = a;
+    save();
+    tab = 'l';
+    R();
+    if (sy == 'on') up();
+    toast('Copia importada');
+  } catch (e) {
+    toast('Los datos no son válidos');
+  }
+}
+
+function op(id) {
+  ed = id
+    ? JSON.parse(JSON.stringify(D.find(x => x.id == id)))
+    : { id: 0, type: 'm', title: '', dir: '', year: '', genre: '', cast: '', rev: '', score: null, m: null, seasons: [], cover: '', st: tab == 'p' ? 'p' : 'v', t: Date.now() };
+  E2();
+}
+
+function rd() {
+  let g = i => $('#' + i)?.value;
+  ed.title = g('ft');
+  ed.year = g('fy');
+  ed.genre = g('fg');
+  ab('a');
+  ab('d');
+  ed.act = ed.ca;
+  ed.cast = ed.ca.map(a => a.n).join(', ');
+  ed.dir = ed.dr.map(a => a.n).join(' / ');
+  ed.rev = g('fr');
+  ed.st = g('fs');
+  if ($('#fn')) ed.score = n(g('fn'));
+}
+
+const u = () => {
+  let e = $('#sa');
+  if (e) e.textContent = fm(SA(ed));
+  ed.seasons.forEach((s, i) => {
+    let t = $('#sm' + i);
+    if (t) t.textContent = fm(EA(s));
+  });
+};
+
+const SE = () => {
+  let n1 = ed.seasons.length == 1;
+  let mv = (id, v) => `<label>Nota media<div class="mv" id="${id}">${fm(v)}</div></label>`;
+  return `<div class="row2"><label>Nota<input inputmode="decimal" value="${ed.m ?? ''}" oninput="ed.m=n(this.value);u()"></label>${mv('sa', SA(ed))}</div><label>Temporadas<input inputmode="numeric" value="${ed.seasons.length}" onchange="ts(this.value)"></label><p class="su" style="font-size:12px;margin:2px 0 6px">La nota media aparece cuando todos los capítulos y temporadas tienen nota.</p>` +
+    ed.seasons.map((s, i) => `<div class="se"><div class="row2"><b>Temporada ${i + 1}</b><button class="sm" onclick="ae(${i})">+ capítulo</button><button class="sm" onclick="ds(${i})">✕</button></div>${n1 ? '' : `<div class="row2"><label>Nota<input inputmode="decimal" value="${s.m ?? ''}" oninput="ed.seasons[${i}].m=n(this.value);u()"></label>${mv('sm' + i, EA(s))}</div>`}${s.eps.map((e, j) => `<div class="ep"><span>Capítulo ${j + 1}</span><input class="n" inputmode="decimal" value="${e.s ?? ''}" oninput="ed.seasons[${i}].eps[${j}].s=n(this.value);u()"><button class="sm" onclick="de(${i},${j})">✕</button></div>`).join('')}</div>`).join('') +
+    `<button class="btn alt" onclick="asn()">+ Temporada</button>`;
+};
+
+function E2() {
+  if (!ed.ca) ed.ca = AC(ed).map(a => ({ ...a }));
+  if (!ed.dr) ed.dr = (ed.dir || '').split('/').map(s => s.trim()).filter(Boolean).map(n => ({ n, r: '' }));
+  let x = ed;
+  let s = x.type == 's';
+  let I = (i, l, v, e = '') => `<label>${l}<input id="${i}" value="${E(v)}" ${e}></label>`;
+
+  $('#m').innerHTML = `<div class="sh"><div class="hd" style="justify-content:flex-end"><button class="x" onclick="cl()">✕</button></div>
+${x.id ? '' : `<div class="row2" style="margin-top:10px"><button class="chip${s ? '' : ' on'}" onclick="ty('m')">Película</button><button class="chip${s ? ' on' : ''}" onclick="ty('s')">Serie</button></div>`}
+<textarea id="ft" class="ttl" rows="1" placeholder="Título" oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px'" onkeydown="if(event.key=='Enter'){event.preventDefault();this.blur()}">${E(x.title)}</textarea>
+<div class="cvr"><div class="pw"><div class="pv" id="pv" onclick="pk()">${x.cover ? `<img src="${x.cover}" alt="">` : '<span class="plus">+</span>'}</div><div id="pm" class="pm"><button onclick="vc()">Ver portada</button><button onclick="cc()">Cambiar portada</button><button onclick="qc()">Quitar portada</button></div></div><input id="fl" type="file" accept="image/*" hidden onchange="pc(this)"></div>
+<p class="su" style="margin:12px 0 4px">Director/es</p><div class="tb" onclick="$('#facd').focus()"><span id="tgd">${TG('d')}</span><input id="facd" onkeydown="ak(event,'d')" onblur="ab('d')" enterkeyhint="done" autocomplete="off"></div>
+<div class="row2">${I('fy', 'Año', x.year, 'inputmode="numeric"')}${I('fg', 'Género', x.genre)}</div>
+<p class="su" style="margin:12px 0 4px">Actores principales</p><div class="tb" onclick="$('#faca').focus()"><span id="tga">${TG('a')}</span><input id="faca" onkeydown="ak(event,'a')" onblur="ab('a')" enterkeyhint="done" autocomplete="off"></div><p id="th" class="su" style="font-size:12px;margin:4px 0 0;display:${x.ca.length ? 'block' : 'none'}">Toca un nombre para marcarlo como <b>protagonista</b> (tono intenso), <b>co-protagonista</b> (tono medio) o dejarlo sin rol (claro).</p>
+<label>Reseña<textarea id="fr" rows="3">${E(x.rev)}</textarea></label>
+<label>Estado<select id="fs"><option value="v" ${x.st != 'p' ? 'selected' : ''}>Terminada</option><option value="p" ${x.st == 'p' ? 'selected' : ''}>Pendiente</option></select></label>
+${s ? SE() : I('fn', 'Nota', x.score ?? '', 'inputmode="decimal"')}
+<div class="row2" style="margin-top:16px"><button class="btn" onclick="sv()">Guardar</button>${x.id ? '<button class="btn alt" onclick="dl()">Eliminar</button>' : ''}</div></div>`;
+
+  let tt = $('#ft');
+  tt.style.height = 'auto';
+  tt.style.height = tt.scrollHeight + 'px';
+}
+
+function pc(inp) {
+  let fl = inp.files[0];
+  if (!fl) return;
+  let r = new FileReader();
+  r.onload = () => {
+    let i = new Image();
+    i.onload = () => {
+      let c = document.createElement('canvas');
+      let w = Math.min(360, i.width);
+      let h = Math.round(i.height * w / i.width);
+      c.width = w;
+      c.height = h;
+      c.getContext('2d').drawImage(i, 0, 0, w, h);
+      ed.cover = c.toDataURL('image/jpeg', .72);
+      pvr();
+      inp.value = '';
+    };
+    i.src = r.result;
+  };
+  r.readAsDataURL(fl);
+}
+
+const pvr = () => { $('#pv').innerHTML = ed.cover ? `<img src="${ed.cover}" alt="">` : '<span class="plus">+</span>'; };
+const pm = v => { $('#pm').style.display = v ? 'block' : 'none'; };
+const pk = () => { if (!ed.cover) return $('#fl').click(); pm($('#pm').style.display != 'block'); };
+const vc = () => { pm(0); $('#vw').innerHTML = `<img src="${ed.cover}" alt="">`; };
+const cc = () => { pm(0); $('#fl').click(); };
+const qc = () => { ed.cover = ''; pvr(); pm(0); };
+
+const ty = t => {
+  rd();
+  ed.type = t;
+  if (t == 's' && !ed.seasons.length) ed.seasons = [{ m: null, eps: [] }];
+  E2();
+};
+const asn = () => { rd(); ed.seasons.push({ m: null, eps: [] }); E2(); };
+const ds = i => { rd(); ed.seasons.splice(i, 1); E2(); };
+const ts = v => {
+  rd();
+  let k = Math.min(30, Math.max(0, parseInt(v) || 0));
+  if (k < ed.seasons.length) toast('Para quitar temporadas usa la ✕');
+  while (ed.seasons.length < k) ed.seasons.push({ m: null, eps: [] });
+  E2();
+};
+const ae = i => { rd(); ed.seasons[i].eps.push({ s: null }); E2(); };
+const de = (i, j) => { rd(); ed.seasons[i].eps.splice(j, 1); E2(); };
+const cl = () => { $('#m').innerHTML = ''; ed = null; };
+
+const LK = { a: 'ca', d: 'dr' };
+const TG = k => ed[LK[k]].map((a, i) => `<span class="tag ${k == 'a' ? a.r : ''}"${k == 'a' ? ` onclick="event.stopPropagation();cy(${i})"` : ''}>${E(a.n)}<button onclick="event.stopPropagation();ra('${k}',${i})">✕</button></span>`).join('');
+const tg = k => {
+  $('#tg' + k).innerHTML = TG(k);
+  if (k == 'a') $('#th').style.display = ed.ca.length ? 'block' : 'none';
+};
+const ra = (k, i) => { ed[LK[k]].splice(i, 1); tg(k); };
+const cy = i => {
+  let a = ed.ca[i];
+  a.r = a.r == 'p' ? 'c' : a.r == 'c' ? '' : 'p';
+  tg('a');
+};
+const ab = k => {
+  let i = $('#fac' + k);
+  if (!i || !ed) return;
+  let L = ed[LK[k]], c = 0;
+  i.value.split(k == 'd' ? /[,\/]/ : ',').map(s => s.trim()).filter(Boolean).forEach(v => {
+    if (!L.some(a => a.n.toLowerCase() == v.toLowerCase())) {
+      L.push({ n: v, r: '' });
+      c = 1;
+    }
+  });
+  i.value = '';
+  if (c) tg(k);
+};
+const ak = (e, k) => {
+  let L = ed[LK[k]];
+  if (e.key == 'Enter' || e.key == ',' || (k == 'd' && e.key == '/')) {
+    e.preventDefault();
+    ab(k);
+  } else if (e.key == 'Backspace' && !e.target.value && L.length) {
+    L.pop();
+    tg(k);
+  }
+};
+
+function sv() {
+  rd();
+  if (!ed.title.trim()) return toast('Falta el título');
+  delete ed.ca;
+  delete ed.dr;
+  if (!ed.id) {
+    ed.id = Date.now();
+    D.push(ed);
+  } else {
+    let i = D.findIndex(x => x.id == ed.id);
+    if (i >= 0 && D[i].score !== ed.score) delete ed.ro;
+    i < 0 ? D.push(ed) : D[i] = ed;
+  }
+  save();
+  cw(ed);
+  cl();
+  R();
+}
+
+function dl() {
+  if (!ed.cd) {
+    ed.cd = 1;
+    event.target.textContent = 'Pulsa otra vez para borrar';
+    return;
+  }
+  D = D.filter(x => x.id != ed.id);
+  save();
+  cx(ed.id);
+  cl();
+  R();
+}
+
+const BN = () => '', cw = () => {}, cx = () => {};
+
+function dw() {
+  let a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(D)], { type: 'application/json' }));
+  a.download = 'kino-copia.json';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  toast('Archivo descargado');
+}
+
+function lf(i) {
+  let f = i.files[0];
+  if (!f) return;
+  let r = new FileReader();
+  r.onload = () => {
+    try {
+      let a = JSON.parse(r.result);
+      if (!Array.isArray(a)) throw 0;
+      D = a;
+      save();
+      tab = 'l';
+      R();
+      toast('Copia importada');
+    } catch (e) {
+      toast('El archivo no es válido');
+    }
+  };
+  r.readAsText(f);
+  i.value = '';
+}
+
+const home = () => {
+  tab = 'l';
+  f = 'all';
+  gf = '';
+  yf = '';
+  q = '';
+  $('#s').value = '';
+  R();
+  scrollTo({ top: 0, behavior: 'smooth' });
+};
+
+(() => {
+  let v = $('#v'), st = null, T;
+
+  const go = () => {
+    let G = [...v.querySelectorAll('.rt[data-t][data-s="' + st.r.dataset.s + '"]')];
+    st.on = 1;
+    st.G = G;
+    st.i = G.indexOf(st.r);
+    st.j = st.i;
+    st.h = st.r.offsetHeight;
+    st.c = G.map(r => r.offsetTop + r.offsetHeight / 2);
+    G.forEach(r => { r.style.transition = r === st.r ? 'none' : 'transform .18s'; });
+    st.r.classList.add('dg');
+    navigator.vibrate && navigator.vibrate(12);
+    try { st.r.setPointerCapture(st.id); } catch (e) {}
+  };
+
+  v.addEventListener('pointerdown', e => {
+    let r = e.target.closest('.rt[data-t]');
+    if (!r || (e.pointerType == 'mouse' && e.button)) return;
+    clearTimeout(T);
+    st = { r, x: e.clientX, y: e.clientY, id: e.pointerId, on: 0 };
+    T = setTimeout(() => { if (st) go(); }, 380);
+  });
+
+  window.addEventListener('pointermove', e => {
+    if (!st) return;
+    if (!st.on) {
+      if (Math.abs(e.clientY - st.y) > 8 || Math.abs(e.clientX - st.x) > 8) {
+        clearTimeout(T);
+        st = null;
+      }
+      return;
+    }
+    let n = st.G.length;
+    let dy = Math.max(-st.i * st.h, Math.min((n - 1 - st.i) * st.h, e.clientY - st.y));
+    st.r.style.transform = `translateY(${dy}px) scale(1.02)`;
+    let mid = st.c[st.i] + dy, j = st.i;
+    st.c.forEach((c, k) => {
+      if (k < st.i && mid < c + st.h * .25) j = Math.min(j, k);
+      if (k > st.i && mid > c - st.h * .25) j = Math.max(j, k);
+    });
+    st.j = j;
+    st.G.forEach((r, k) => {
+      if (r === st.r) return;
+      r.style.transform = j > st.i && k > st.i && k <= j ? `translateY(${-st.h}px)` : j < st.i && k < st.i && k >= j ? `translateY(${st.h}px)` : '';
+    });
+  });
+
+  const end = () => {
+    clearTimeout(T);
+    if (!st) return;
+    let s = st;
+    st = null;
+    if (!s.on) return;
+    s.G.forEach(r => {
+      r.style.transition = '';
+      r.style.transform = '';
+      r.classList.remove('dg');
+    });
+    if (s.j == s.i) return;
+    let ids = s.G.map(r => +r.dataset.id);
+    let m = ids.splice(s.i, 1)[0];
+    ids.splice(s.j, 0, m);
+    ids.forEach((id, k) => {
+      let x = D.find(a => a.id == id);
+      if (x) {
+        x.ro = k;
+        cw(x);
+      }
+    });
+    save();
+    R();
+  };
+
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
+  v.addEventListener('touchmove', e => { if (st && st.on) e.preventDefault(); }, { passive: false });
+  v.addEventListener('contextmenu', e => { if (e.target.closest('.rt')) e.preventDefault(); });
+})();
+
+save();
+R();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
