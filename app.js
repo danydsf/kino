@@ -1,37 +1,24 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
-const seed = ``;
+let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', hk = 'd', dbc = null, sy = 'off';
 
-let D, tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', hk = 'd', dbc = null, sy = 'off';
-
-try {
-  D = JSON.parse(localStorage.getItem(K));
-} catch (e) {}
-
-D = D || (seed ? seed.split('\n') : []).map((l, i) => {
-  let [t, d, s, y] = l.split('|');
-  return {
-    id: i + 1,
-    type: 'm',
-    title: t,
-    dir: d,
-    year: y || '',
-    genre: '',
-    cast: '',
-    rev: '',
-    score: s ? +s : null,
-    m: null,
-    seasons: [],
-    cover: '',
-    st: s ? 'v' : 'p',
-    t: i
-  };
+const dbp = new Promise((ok, err) => {
+  let r = indexedDB.open('kino_db', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('kv');
+  r.onsuccess = () => ok(r.result);
+  r.onerror = () => err(r.error);
 });
 
-const save = () => {
+const save = async () => {
   try {
-    localStorage.setItem(K, JSON.stringify(D));
+    let db = await dbp;
+    await new Promise((ok, err) => {
+      let tx = db.transaction('kv', 'readwrite');
+      tx.objectStore('kv').put(D, K);
+      tx.oncomplete = ok;
+      tx.onerror = () => err(tx.error);
+    });
   } catch (e) {
     toast('No se pudo guardar');
   }
@@ -510,6 +497,26 @@ const home = () => {
   v.addEventListener('contextmenu', e => { if (e.target.closest('.rt')) e.preventDefault(); });
 })();
 
-save();
-R();
+(async () => {
+  try {
+    let db = await dbp;
+    let v = await new Promise((ok, err) => {
+      let r = db.transaction('kv').objectStore('kv').get(K);
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => err(r.error);
+    });
+    if (Array.isArray(v)) {
+      D = v;
+    } else {
+      let old = JSON.parse(localStorage.getItem(K));
+      if (Array.isArray(old)) {
+        D = old;
+        await save();
+        localStorage.removeItem(K);
+      }
+    }
+  } catch (e) {}
+  R();
+})();
+
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
