@@ -277,12 +277,12 @@ function pc(inp) {
     let i = new Image();
     i.onload = () => {
       let c = document.createElement('canvas');
-      let w = Math.min(360, i.width);
+      let w = Math.min(540, i.width);
       let h = Math.round(i.height * w / i.width);
       c.width = w;
       c.height = h;
       c.getContext('2d').drawImage(i, 0, 0, w, h);
-      ed.cover = c.toDataURL('image/jpeg', .72);
+      ed.cover = c.toDataURL('image/jpeg', .82);
       pvr();
       inp.value = '';
     };
