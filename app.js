@@ -2,7 +2,7 @@ const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
 
-let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', hk = 'd', yo = null, yp = 0, dbc = null, sy = 'off';
+let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off';
 
 const dbp = new Promise((ok, err) => {
   let r = indexedDB.open('kino_db', 1);
@@ -58,67 +58,104 @@ function toast(t) {
   setTimeout(() => e.className = '', 1800);
 }
 
-/* ===== Filtro de años por décadas =====
-   yf puede ser: ''            -> sin filtro
-                 '2024'        -> un año concreto
-                 'd2020'       -> toda la década de 2020
-   yo = década desplegada en el panel, yp = panel abierto (1/0) */
-const YM = x => {
-  let y = parseInt(x.year);
-  if (!y) return false;
-  return yf[0] == 'd' ? Math.floor(y / 10) * 10 == +yf.slice(1) : y == +yf;
-};
-
-const YN = () => {
-  let m = {};
-  D.filter(x => (tab == 'p') == (x.st == 'p')).forEach(x => {
-    let y = parseInt(x.year);
-    if (y) m[y] = (m[y] || 0) + 1;
-  });
-  return m;
-};
-
-function yrR() {
-  let box = $('#ys');
-  if (!box) return;
-  let m = YN();
-  let ds = [...new Set(Object.keys(m).map(y => Math.floor(y / 10) * 10))].sort((a, b) => b - a);
-  if (yf && !(yf[0] == 'd' ? ds.includes(+yf.slice(1)) : m[yf])) yf = '';
-  let old = box.querySelector('.yp'), top = old ? old.scrollTop : 0;
-  let lab = !yf ? 'Años' : yf[0] == 'd' ? yf.slice(1) + 's' : yf;
-  let h = `<button class="yb${yf ? ' on' : ''}" onclick="yt()"><span>${lab}</span><span>▾</span></button>`;
-  if (yp) {
-    h += `<div class="yp"><button class="yd${!yf ? ' on' : ''}" onclick="ysel('')">Todos los años</button>`;
-    h += ds.map(d => {
-      let tot = 0;
-      for (let k = d; k < d + 10; k++) tot += m[k] || 0;
-      let open = yo == d, body = '';
-      if (open) {
-        body = `<div class="yg"><button class="ya${yf == 'd' + d ? ' on' : ''}" onclick="ysel('d${d}')">Toda la década (${tot})</button>` +
-          Array.from({ length: 10 }, (_, i) => d + i).map(y =>
-            `<button class="yy${yf == y ? ' on' : ''}"${m[y] ? '' : ' disabled'} onclick="ysel('${y}')">${y}<small>${m[y] || ''}</small></button>`
-          ).join('') + '</div>';
-      }
-      return `<button class="yd${yf == 'd' + d ? ' on' : ''}" onclick="ydc(${d})"><span>${d}s <small>(${tot})</small></span><span>${open ? '▴' : '▾'}</span></button>${body}`;
-    }).join('');
-    h += '</div>';
+const my = v => {
+  if (!yf) return true;
+  let y = parseInt(String(v || '').trim(), 10);
+  if (isNaN(y)) return false;
+  if (yf.endsWith('s')) {
+    let d = parseInt(yf, 10);
+    return y >= d && y <= d + 9;
   }
-  box.innerHTML = h;
-  let p = box.querySelector('.yp');
-  if (p) p.scrollTop = top;
+  return String(y) === String(yf);
+};
+
+function IYS() {
+  if (!$('#yst')) {
+    let st = document.createElement('style');
+    st.id = 'yst';
+    st.textContent = `
+      #yw{flex:1;position:relative;min-width:0}
+      .yb{width:100%;padding:11px 12px;border:1px solid var(--l);border-radius:12px;background:var(--c);color:var(--t);font:inherit;display:flex;align-items:center;justify-content:space-between;gap:6px;cursor:pointer;text-align:left}
+      .yb.on{border-color:var(--a);font-weight:600}
+      .yb i{font-style:normal;font-size:11px;color:var(--m)}
+      .ym{position:absolute;right:0;top:calc(100% + 6px);width:260px;max-width:calc(100vw - 28px);background:var(--c);border:1px solid var(--l);border-radius:14px;box-shadow:0 10px 28px #0004;padding:8px;z-index:15}
+      .ym-lb{font-size:11px;color:var(--m);padding:4px 8px 6px;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+      .ym-it,.ym-bk,.ym-all{width:100%;border:0;background:none;color:var(--t);font:inherit;font-size:14px;padding:9px 10px;border-radius:10px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;text-align:left}
+      .ym-it:hover,.ym-bk:hover,.ym-all:hover{background:var(--l)}
+      .ym-it span,.ym-all span{font-size:12px;color:var(--m)}
+      .ym-bk{color:var(--m);font-size:13px;padding:6px 8px;margin-bottom:4px}
+      .ym-all{background:var(--l);font-weight:600;margin-bottom:8px}
+      .ym-all.act,.ym-it.act{background:linear-gradient(90deg,var(--a),var(--b));color:var(--on)}
+      .ym-all.act span,.ym-it.act span{color:var(--on);opacity:.85}
+      .ym-gr{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
+      .ym-yr{border:1px solid var(--l);background:var(--c);color:var(--t);font:inherit;font-size:14px;padding:8px 6px;border-radius:10px;display:flex;align-items:center;justify-content:center;gap:5px;cursor:pointer}
+      .ym-yr.emp{opacity:.48}
+      .ym-yr.on{background:linear-gradient(90deg,var(--a),var(--b));color:var(--on);border-color:transparent;font-weight:600;opacity:1}
+      .ym-yr small{font-size:11px;opacity:.75}
+    `;
+    document.head.appendChild(st);
+  }
+  let ys = $('#ys');
+  if (ys) {
+    let w = document.createElement('div');
+    w.id = 'yw';
+    w.setAttribute('onclick', 'event.stopPropagation()');
+    ys.replaceWith(w);
+  }
 }
 
-const yt = () => {
-  yp = !yp;
-  if (yp && yf) yo = yf[0] == 'd' ? +yf.slice(1) : Math.floor(+yf / 10) * 10;
-  yrR();
-};
-const ydc = d => { yo = yo == d ? null : d; yrR(); };
-const ysel = v => { yf = v; yp = 0; R(); };
-document.addEventListener('click', e => {
-  if (yp && !e.composedPath().includes($('#ys'))) { yp = 0; yrR(); }
-});
-/* ===== fin del filtro de años ===== */
+function TGY() {
+  yo = !yo;
+  if (yo && yf) {
+    let base = parseInt(yf, 10);
+    if (!isNaN(base)) yd = Math.floor(base / 10) * 10;
+  }
+  RYS();
+}
+
+function RYS() {
+  IYS();
+  let w = $('#yw');
+  if (!w) return;
+
+  let cur = D.filter(x => (tab == 'p') == (x.st == 'p') && (f == 'all' || x.type == f));
+  let allYears = D.map(x => parseInt(String(x.year || '').trim(), 10)).filter(y => !isNaN(y));
+  let decs = [...new Set(allYears.map(y => Math.floor(y / 10) * 10))].sort((a, b) => b - a);
+  if (!decs.length) decs = [Math.floor(new Date().getFullYear() / 10) * 10];
+
+  const cntDec = d => cur.filter(x => {
+    let y = parseInt(String(x.year || '').trim(), 10);
+    return !isNaN(y) && y >= d && y <= d + 9;
+  }).length;
+
+  const cntYr = y => cur.filter(x => parseInt(String(x.year || '').trim(), 10) === y).length;
+
+  let menu = '';
+  if (yo) {
+    if (yd === null) {
+      menu = `<div class="ym">
+        ${yf ? `<button type="button" class="ym-it" onclick="yf='';yo=false;R()"><span>Todos los años</span></button>` : ''}
+        <div class="ym-lb">Décadas</div>
+        ${decs.map(d => `<button type="button" class="ym-it${yf == d + 's' ? ' act' : ''}" onclick="yd=${d};RYS()"><b>${d}s</b><span>${cntDec(d)} ›</span></button>`).join('')}
+      </div>`;
+    } else {
+      let yrs = Array.from({ length: 10 }, (_, i) => yd + i);
+      menu = `<div class="ym">
+        <button type="button" class="ym-bk" onclick="yd=null;RYS()">← Todas las décadas</button>
+        <button type="button" class="ym-all${yf == yd + 's' ? ' act' : ''}" onclick="yf='${yd}s';yo=false;R()">Toda la década (${yd}s) <span>${cntDec(yd)}</span></button>
+        <div class="ym-lb">Años (${yd}–${yd + 9})</div>
+        <div class="ym-gr">
+          ${yrs.map(y => {
+            let c = cntYr(y);
+            return `<button type="button" class="ym-yr${yf == String(y) ? ' on' : ''}${c ? '' : ' emp'}" onclick="yf='${y}';yo=false;R()">${y}${c ? `<small>(${c})</small>` : ''}</button>`;
+          }).join('')}
+        </div>
+      </div>`;
+    }
+  }
+
+  w.innerHTML = `<button type="button" id="yb" class="yb${yf ? ' on' : ''}" onclick="TGY()"><span>${yf || 'Años'}</span><i>${yo ? '▴' : '▾'}</i></button>${menu}`;
+}
 
 function R() {
   let l = tab == 'l' || tab == 'p';
@@ -128,7 +165,7 @@ function R() {
     ['p', '🍿', 'Pendientes'],
     ['t', '📊', 'Stats'],
     ['c', '💾', 'Copia']
-  ].map(([k, i, t]) => `<button class="${tab == k || (k == 't' && tab == 'h') ? 'on' : ''}" onclick="tab='${k}';R()"><span>${i}</span>${t}</button>`).join('');
+  ].map(([k, i, t]) => `<button class="${tab == k || (k == 't' && tab == 'h') ? 'on' : ''}" onclick="tab='${k}';yo=false;R()"><span>${i}</span>${t}</button>`).join('');
 
   $('#ch').innerHTML = [
     ['all', 'Todo'],
@@ -140,7 +177,7 @@ function R() {
   if (!G.includes(gf)) gf = '';
   $('#gs').innerHTML = '<option value="">Géneros</option>' + G.map(k => `<option${k == gf ? ' selected' : ''}>${E(k)}</option>`).join('');
 
-  yrR();
+  RYS();
 
   $('#v').innerHTML = (tab == 'l' || tab == 'p' || tab == 'c' ? BN() : '') + (tab == 't' ? ST() : tab == 'h' ? HS() : tab == 'c' ? CP() : LS());
 }
@@ -150,7 +187,7 @@ function LS() {
     (tab == 'p') == (x.st == 'p') &&
     (f == 'all' || x.type == f) &&
     (!gf || (x.genre || '').split(',').map(s => s.trim()).includes(gf)) &&
-    (!yf || YM(x)) &&
+    my(x.year) &&
     (!q || [x.title, x.dir, x.cast, x.genre, x.year].join(' ').toLowerCase().includes(q))
   );
 
@@ -471,13 +508,20 @@ const home = () => {
   f = 'all';
   gf = '';
   yf = '';
-  yp = 0;
-  yo = null;
+  yd = null;
+  yo = false;
   q = '';
   $('#s').value = '';
   R();
   scrollTo({ top: 0, behavior: 'smooth' });
 };
+
+document.addEventListener('click', () => {
+  if (yo) {
+    yo = false;
+    RYS();
+  }
+});
 
 (() => {
   let v = $('#v'), st = null, T;
