@@ -1,4 +1,4 @@
-const C = 'kino-v2';
+const C = 'kino-v3';
 const A = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'assets/logo-dark.png', 'assets/logo-light.png'];
 
 self.addEventListener('install', e => {
@@ -14,11 +14,25 @@ self.addEventListener('activate', e => {
 });
 
 self.addEventListener('fetch', e => {
+  const req = e.request;
+  // Solo peticiones GET de la propia web (ignora POST, extensiones, otros dominios)
+  if (req.method !== 'GET' || !req.url.startsWith(self.location.origin)) return;
+
   e.respondWith(
-    fetch(e.request).then(r => {
-      let cl = r.clone();
-      caches.open(C).then(c => c.put(e.request, cl));
-      return r;
-    }).catch(() => caches.match(e.request))
+    // Con conexión: siempre pide la versión más reciente (no la copia de 10 min de GitHub Pages)
+    fetch(req, { cache: 'no-cache' })
+      .then(r => {
+        // Solo guarda respuestas correctas (no errores 404)
+        if (r.ok) {
+          const cl = r.clone();
+          caches.open(C).then(c => c.put(req, cl));
+        }
+        return r;
+      })
+      // Sin conexión: usa la copia guardada; si abre con parámetros, cae a la página principal
+      .catch(() =>
+        caches.match(req, { ignoreSearch: true })
+          .then(m => m || (req.mode === 'navigate' ? caches.match('./') : undefined))
+      )
   );
 });
