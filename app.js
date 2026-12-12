@@ -74,7 +74,8 @@ function IYS() {
     let st = document.createElement('style');
     st.id = 'yst';
     st.textContent = `
-      #yw{flex:1;position:relative;min-width:0}
+      #gs,#yw{flex:1;min-width:0;width:100%}
+      #yw{position:relative}
       .yb{width:100%;padding:11px 12px;border:1px solid var(--l);border-radius:12px;background:var(--c);color:var(--t);font:inherit;display:flex;align-items:center;justify-content:space-between;gap:6px;cursor:pointer;text-align:left}
       .yb.on{border-color:var(--a);font-weight:600}
       .yb i{font-style:normal;font-size:11px;color:var(--m)}
