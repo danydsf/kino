@@ -57,6 +57,12 @@ function toast(t) {
   e.className = 'on';
   setTimeout(() => e.className = '', 1800);
 }
+
+/* ===== Filtro de años por décadas =====
+   yf puede ser: ''            -> sin filtro
+                 '2024'        -> un año concreto
+                 'd2020'       -> toda la década de 2020
+   yo = década desplegada en el panel, yp = panel abierto (1/0) */
 const YM = x => {
   let y = parseInt(x.year);
   if (!y) return false;
@@ -112,6 +118,8 @@ const ysel = v => { yf = v; yp = 0; R(); };
 document.addEventListener('click', e => {
   if (yp && !e.composedPath().includes($('#ys'))) { yp = 0; yrR(); }
 });
+/* ===== fin del filtro de años ===== */
+
 function R() {
   let l = tab == 'l' || tab == 'p';
   $('#h').style.display = $('#fab').style.display = l ? '' : 'none';
@@ -131,6 +139,9 @@ function R() {
   let G = [...new Set(D.flatMap(x => (x.genre || '').split(',').map(s => s.trim()).filter(Boolean)))].sort((a, b) => a.localeCompare(b, 'es'));
   if (!G.includes(gf)) gf = '';
   $('#gs').innerHTML = '<option value="">Géneros</option>' + G.map(k => `<option${k == gf ? ' selected' : ''}>${E(k)}</option>`).join('');
+
+  yrR();
+
   $('#v').innerHTML = (tab == 'l' || tab == 'p' || tab == 'c' ? BN() : '') + (tab == 't' ? ST() : tab == 'h' ? HS() : tab == 'c' ? CP() : LS());
 }
 
@@ -460,6 +471,8 @@ const home = () => {
   f = 'all';
   gf = '';
   yf = '';
+  yp = 0;
+  yo = null;
   q = '';
   $('#s').value = '';
   R();
