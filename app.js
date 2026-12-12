@@ -74,11 +74,11 @@ function IYS() {
     let st = document.createElement('style');
     st.id = 'yst';
     st.textContent = `
-      #h .row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+      #h .row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:stretch}
       #gs,#yw,.yb{box-sizing:border-box;width:100%;min-width:0;margin:0}
       #yw{position:relative}
-      .yb{width:100%;padding:11px 12px;border:1px solid var(--l);border-radius:12px;background:var(--c);color:var(--t);font:inherit;display:flex;align-items:center;justify-content:space-between;gap:6px;cursor:pointer;text-align:left}
-      .yb.on{border-color:var(--a);font-weight:600}
+      .yb{border:1px solid var(--l);border-radius:12px;background:var(--c);color:var(--t);font:inherit;display:flex;align-items:center;justify-content:space-between;gap:6px;cursor:pointer;text-align:left}
+      #gs,.yb{height:44px;padding:0 12px}      .yb.on{border-color:var(--a);font-weight:600}
       .yb i{font-style:normal;font-size:11px;color:var(--m)}
       .ym{position:absolute;right:0;top:calc(100% + 6px);width:260px;max-width:calc(100vw - 28px);background:var(--c);border:1px solid var(--l);border-radius:14px;box-shadow:0 10px 28px #0004;padding:8px;z-index:15}
       .ym-lb{font-size:11px;color:var(--m);padding:4px 8px 6px;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
