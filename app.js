@@ -2,7 +2,7 @@ const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
 
-let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', hk = 'd', dbc = null, sy = 'off';
+let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', hk = 'd', yo = null, yp = 0, dbc = null, sy = 'off';
 
 const dbp = new Promise((ok, err) => {
   let r = indexedDB.open('kino_db', 1);
@@ -57,7 +57,61 @@ function toast(t) {
   e.className = 'on';
   setTimeout(() => e.className = '', 1800);
 }
+const YM = x => {
+  let y = parseInt(x.year);
+  if (!y) return false;
+  return yf[0] == 'd' ? Math.floor(y / 10) * 10 == +yf.slice(1) : y == +yf;
+};
 
+const YN = () => {
+  let m = {};
+  D.filter(x => (tab == 'p') == (x.st == 'p')).forEach(x => {
+    let y = parseInt(x.year);
+    if (y) m[y] = (m[y] || 0) + 1;
+  });
+  return m;
+};
+
+function yrR() {
+  let box = $('#ys');
+  if (!box) return;
+  let m = YN();
+  let ds = [...new Set(Object.keys(m).map(y => Math.floor(y / 10) * 10))].sort((a, b) => b - a);
+  if (yf && !(yf[0] == 'd' ? ds.includes(+yf.slice(1)) : m[yf])) yf = '';
+  let old = box.querySelector('.yp'), top = old ? old.scrollTop : 0;
+  let lab = !yf ? 'Años' : yf[0] == 'd' ? yf.slice(1) + 's' : yf;
+  let h = `<button class="yb${yf ? ' on' : ''}" onclick="yt()"><span>${lab}</span><span>▾</span></button>`;
+  if (yp) {
+    h += `<div class="yp"><button class="yd${!yf ? ' on' : ''}" onclick="ysel('')">Todos los años</button>`;
+    h += ds.map(d => {
+      let tot = 0;
+      for (let k = d; k < d + 10; k++) tot += m[k] || 0;
+      let open = yo == d, body = '';
+      if (open) {
+        body = `<div class="yg"><button class="ya${yf == 'd' + d ? ' on' : ''}" onclick="ysel('d${d}')">Toda la década (${tot})</button>` +
+          Array.from({ length: 10 }, (_, i) => d + i).map(y =>
+            `<button class="yy${yf == y ? ' on' : ''}"${m[y] ? '' : ' disabled'} onclick="ysel('${y}')">${y}<small>${m[y] || ''}</small></button>`
+          ).join('') + '</div>';
+      }
+      return `<button class="yd${yf == 'd' + d ? ' on' : ''}" onclick="ydc(${d})"><span>${d}s <small>(${tot})</small></span><span>${open ? '▴' : '▾'}</span></button>${body}`;
+    }).join('');
+    h += '</div>';
+  }
+  box.innerHTML = h;
+  let p = box.querySelector('.yp');
+  if (p) p.scrollTop = top;
+}
+
+const yt = () => {
+  yp = !yp;
+  if (yp && yf) yo = yf[0] == 'd' ? +yf.slice(1) : Math.floor(+yf / 10) * 10;
+  yrR();
+};
+const ydc = d => { yo = yo == d ? null : d; yrR(); };
+const ysel = v => { yf = v; yp = 0; R(); };
+document.addEventListener('click', e => {
+  if (yp && !e.composedPath().includes($('#ys'))) { yp = 0; yrR(); }
+});
 function R() {
   let l = tab == 'l' || tab == 'p';
   $('#h').style.display = $('#fab').style.display = l ? '' : 'none';
@@ -77,11 +131,6 @@ function R() {
   let G = [...new Set(D.flatMap(x => (x.genre || '').split(',').map(s => s.trim()).filter(Boolean)))].sort((a, b) => a.localeCompare(b, 'es'));
   if (!G.includes(gf)) gf = '';
   $('#gs').innerHTML = '<option value="">Géneros</option>' + G.map(k => `<option${k == gf ? ' selected' : ''}>${E(k)}</option>`).join('');
-
-  let Y = [...new Set(D.map(x => String(x.year || '').trim()).filter(Boolean))].sort((a, b) => b - a);
-  if (!Y.includes(yf)) yf = '';
-  $('#ys').innerHTML = '<option value="">Años</option>' + Y.map(k => `<option${k == yf ? ' selected' : ''}>${k}</option>`).join('');
-
   $('#v').innerHTML = (tab == 'l' || tab == 'p' || tab == 'c' ? BN() : '') + (tab == 't' ? ST() : tab == 'h' ? HS() : tab == 'c' ? CP() : LS());
 }
 
@@ -90,7 +139,7 @@ function LS() {
     (tab == 'p') == (x.st == 'p') &&
     (f == 'all' || x.type == f) &&
     (!gf || (x.genre || '').split(',').map(s => s.trim()).includes(gf)) &&
-    (!yf || String(x.year) == yf) &&
+    (!yf || YM(x)) &&
     (!q || [x.title, x.dir, x.cast, x.genre, x.year].join(' ').toLowerCase().includes(q))
   );
 
