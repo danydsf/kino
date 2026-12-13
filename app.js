@@ -91,7 +91,7 @@ function IYS() {
       .ym-all.act span,.ym-it.act span{color:var(--on);opacity:.85}
       .ym-gr{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
       .ym-yr{border:1px solid var(--l);background:var(--c);color:var(--t);font:inherit;font-size:14px;padding:8px 6px;border-radius:10px;display:flex;align-items:center;justify-content:center;gap:5px;cursor:pointer}
-      .ym-yr.emp{opacity:.48}
+      .ym-yr.emp{opacity:.48;cursor:default}
       .ym-yr.on{background:linear-gradient(90deg,var(--a),var(--b));color:var(--on);border-color:transparent;font-weight:600;opacity:1}
       .ym-yr small{font-size:11px;opacity:.75}
     `;
@@ -111,6 +111,8 @@ function TGY() {
   if (yo && yf) {
     let base = parseInt(yf, 10);
     if (!isNaN(base)) yd = Math.floor(base / 10) * 10;
+  } else if (yo) {
+    yd = null; // sin filtro activo: empieza por la lista de décadas
   }
   RYS();
 }
@@ -121,7 +123,10 @@ function RYS() {
   if (!w) return;
 
   let cur = D.filter(x => (tab == 'p') == (x.st == 'p') && (f == 'all' || x.type == f));
-  let allYears = D.map(x => parseInt(String(x.year || '').trim(), 10)).filter(y => !isNaN(y));
+
+  // CORREGIDO: las décadas se calculan solo con lo que se ve ahora (pestaña y tipo),
+  // no con todos los títulos. Así no salen décadas de películas pendientes en Vistas.
+  let allYears = cur.map(x => parseInt(String(x.year || '').trim(), 10)).filter(y => !isNaN(y));
   let decs = [...new Set(allYears.map(y => Math.floor(y / 10) * 10))].sort((a, b) => b - a);
   if (!decs.length) decs = [Math.floor(new Date().getFullYear() / 10) * 10];
 
@@ -149,7 +154,8 @@ function RYS() {
         <div class="ym-gr">
           ${yrs.map(y => {
             let c = cntYr(y);
-            return `<button type="button" class="ym-yr${yf == String(y) ? ' on' : ''}${c ? '' : ' emp'}" onclick="yf='${y}';yo=false;R()">${y}${c ? `<small>(${c})</small>` : ''}</button>`;
+            // CORREGIDO: los años sin películas salen atenuados y bloqueados (disabled)
+            return `<button type="button" class="ym-yr${yf == String(y) ? ' on' : ''}${c ? '' : ' emp'}"${c ? '' : ' disabled'} onclick="yf='${y}';yo=false;R()">${y}${c ? `<small>(${c})</small>` : ''}</button>`;
           }).join('')}
         </div>
       </div>`;
