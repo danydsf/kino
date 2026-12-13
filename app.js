@@ -2,7 +2,7 @@ const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
 
-let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off';
+let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
 
 const dbp = new Promise((ok, err) => {
   let r = indexedDB.open('kino_db', 1);
@@ -307,6 +307,7 @@ function op(id) {
 }
 
 function rd() {
+  tec();
   let g = i => $('#' + i)?.value;
   ed.title = g('ft');
   ed.year = g('fy');
@@ -408,10 +409,16 @@ const ts = v => {
 };
 const ae = i => { rd(); ed.seasons[i].eps.push({ s: null }); E2(); };
 const de = (i, j) => { rd(); ed.seasons[i].eps.splice(j, 1); E2(); };
-const cl = () => { $('#m').innerHTML = ''; ed = null; };
+const cl = () => { $('#m').innerHTML = ''; ed = null; tge = null; };
 
 const LK = { a: 'ca', d: 'dr' };
-const TG = k => ed[LK[k]].map((a, i) => `<span class="tag ${k == 'a' ? a.r : ''}"${k == 'a' ? ` onclick="event.stopPropagation();cy(${i})"` : ''}>${E(a.n)}<button onclick="event.stopPropagation();ra('${k}',${i})">✕</button></span>`).join('');
+const TG = k => ed[LK[k]].map((a, i) => {
+  let r = k == 'a' ? a.r : '';
+  if (tge && tge.k == k && tge.i == i) {
+    return `<span class="tag ${r} ed"><input id="te" class="te" value="${E(a.n)}" size="${Math.max(a.n.length, 3)}" autocomplete="off" autocapitalize="words" oninput="this.size=Math.max(this.value.length,3)" onkeydown="if(event.key=='Enter'){event.preventDefault();tec()}else if(event.key=='Escape'){tec(false)}" onblur="tec()"></span>`;
+  }
+  return `<span class="tag ${r}" data-k="${k}" data-i="${i}">${E(a.n)}<button onclick="event.stopPropagation();ra('${k}',${i})">✕</button></span>`;
+}).join('');
 const tg = k => {
   $('#tg' + k).innerHTML = TG(k);
   if (k == 'a') $('#th').style.display = ed.ca.length ? 'block' : 'none';
@@ -445,6 +452,141 @@ const ak = (e, k) => {
     tg(k);
   }
 };
+
+// ===== Burbujas de actores/directores: editar nombre y reordenar =====
+// Pulsar y soltar: cambia el rol (solo actores).
+// Mantener pulsado sin mover y soltar: editar el nombre.
+// Mantener pulsado y arrastrar: cambiar de posición.
+const te = (k, i) => {
+  tge = { k, i };
+  tg(k);
+  let t = $('#te');
+  if (t) { t.focus(); t.select(); }
+};
+
+const tec = ok => {
+  if (!tge || !ed) { tge = null; return; }
+  let { k, i } = tge, t = $('#te'), v = t ? t.value.trim() : '', L = ed[LK[k]];
+  tge = null;
+  if (ok !== false && v && L[i] && v != L[i].n) {
+    if (L.some((a, j) => j != i && a.n.toLowerCase() == v.toLowerCase())) toast('Ya está en la lista');
+    else L[i].n = v;
+  }
+  if ($('#tg' + k)) tg(k);
+};
+
+(() => {
+  const m = $('#m');
+  let s = null;
+
+  const place = e => {
+    let cont = s.cont;
+    let others = [...cont.querySelectorAll('.tag')].filter(t => t !== s.el && t !== s.ph);
+    if (!others.length) return;
+    let rows = [];
+    others.forEach(t => {
+      let r = t.getBoundingClientRect();
+      let row = rows.find(w => Math.abs(w.top - r.top) < 10);
+      if (!row) rows.push(row = { top: r.top, bottom: r.bottom, items: [] });
+      row.items.push({ t, r });
+      row.bottom = Math.max(row.bottom, r.bottom);
+    });
+    let best = rows[0], bd = 1e9;
+    rows.forEach(w => {
+      let d = Math.abs(e.clientY - (w.top + w.bottom) / 2);
+      if (d < bd) { bd = d; best = w; }
+    });
+    best.items.sort((a, b) => a.r.left - b.r.left);
+    let before = best.items.find(o => e.clientX < o.r.left + o.r.width / 2);
+    let ref = before ? before.t : best.items[best.items.length - 1].t.nextSibling;
+    if (ref !== s.ph && s.ph.nextSibling !== ref) cont.insertBefore(s.ph, ref);
+  };
+
+  const startDrag = () => {
+    let el = s.el, r = el.getBoundingClientRect();
+    s.drag = 1;
+    s.cont = el.parentNode;
+    let c = el.cloneNode(true);
+    c.classList.add('dragc');
+    c.classList.remove('arm');
+    c.style.width = r.width + 'px';
+    c.style.left = r.left + 'px';
+    c.style.top = r.top + 'px';
+    document.body.appendChild(c);
+    let ph = document.createElement('span');
+    ph.className = 'tag tph';
+    ph.style.width = r.width + 'px';
+    ph.style.height = r.height + 'px';
+    s.cont.insertBefore(ph, el);
+    el.style.position = 'absolute';
+    el.style.visibility = 'hidden';
+    s.c = c;
+    s.ph = ph;
+    s.ox = s.x - r.left;
+    s.oy = s.y - r.top;
+  };
+
+  const finish = cancel => {
+    if (!s) return;
+    let o = s;
+    s = null;
+    clearTimeout(o.T);
+    o.el.classList.remove('arm');
+    if (o.drag) {
+      if (!cancel && ed) {
+        let L = ed[LK[o.k]], order = [];
+        [...o.cont.children].forEach(ch => {
+          if (ch === o.ph) order.push(o.i);
+          else if (ch !== o.el && ch.dataset && ch.dataset.i != null) order.push(+ch.dataset.i);
+        });
+        if (order.length == L.length) ed[LK[o.k]] = order.map(ix => L[ix]);
+      }
+      o.c.remove();
+      o.ph.remove();
+      if (ed) tg(o.k);
+      return;
+    }
+    if (cancel || !ed) return;
+    if (o.armed) te(o.k, o.i);
+    else if (o.k == 'a') cy(o.i);
+  };
+
+  m.addEventListener('pointerdown', e => {
+    let el = e.target.closest('.tag[data-k]');
+    if (!el || e.target.closest('button') || (e.pointerType == 'mouse' && e.button)) return;
+    s = { el, k: el.dataset.k, i: +el.dataset.i, x: e.clientX, y: e.clientY, armed: 0, drag: 0 };
+    s.T = setTimeout(() => {
+      if (!s) return;
+      s.armed = 1;
+      el.classList.add('arm');
+      navigator.vibrate && navigator.vibrate(10);
+    }, 380);
+  });
+
+  window.addEventListener('pointermove', e => {
+    if (!s) return;
+    let dx = e.clientX - s.x, dy = e.clientY - s.y;
+    if (!s.armed) {
+      if (Math.abs(dx) > 8 || Math.abs(dy) > 8) { clearTimeout(s.T); s = null; }
+      return;
+    }
+    if (!s.drag) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      startDrag();
+    }
+    s.c.style.left = e.clientX - s.ox + 'px';
+    s.c.style.top = e.clientY - s.oy + 'px';
+    place(e);
+  });
+
+  window.addEventListener('pointerup', () => finish(false));
+  window.addEventListener('pointercancel', () => finish(true));
+  m.addEventListener('touchmove', e => { if (s && s.armed) e.preventDefault(); }, { passive: false });
+  m.addEventListener('contextmenu', e => { if (e.target.closest('.tag[data-k]')) e.preventDefault(); });
+  // un toque en una burbuja no debe enfocar la casilla de escribir
+  m.addEventListener('click', e => { if (e.target.closest('.tag') && !e.target.closest('button')) e.stopPropagation(); }, true);
+})();
+// ===== fin burbujas =====
 
 function sv() {
   rd();
