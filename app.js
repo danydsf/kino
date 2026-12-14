@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
-const VER = 'v21 · género fijo';
+const VER = 'v22 · año y género';
 
 let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
 
@@ -71,9 +71,14 @@ function ISTY() {
     .tag.dragc{position:fixed;margin:0;z-index:40;pointer-events:none;transform:scale(1.08);box-shadow:0 8px 22px #0006}
     .tag.ed{padding:0 6px}
     .sh .tb .tag input.te{font:inherit;color:inherit;background:transparent;border:0;outline:0;padding:5px 6px;margin:0;min-width:0;width:auto;flex:none;border-radius:99px}
-    .sh .row2 > label, .sh .row2 > .gcol{min-width:0}
-    .sh .gtb{min-height:44px;box-sizing:border-box;align-items:center;padding:4px 8px;gap:4px}
-    .sh .gtb select{appearance:none;-webkit-appearance:none;border:0;background:transparent;color:var(--m);font:inherit;font-size:16px;font-weight:600;padding:2px 6px;margin:0;width:auto;min-width:24px;flex:none;cursor:pointer}
+    .sh .ag-row{display:grid;grid-template-columns:86px minmax(0,1fr);gap:10px;margin-top:12px;align-items:start}
+    .sh .ag-col{display:flex;flex-direction:column;min-width:0}
+    .sh .ag-lbl{font-size:13px;color:var(--m);margin:0 0 4px;line-height:1.2}
+    .sh .ay-box,.sh .gtb{box-sizing:border-box;width:100%;min-height:44px;margin:0;border:1px solid var(--l);border-radius:12px;background:var(--c);display:flex;align-items:center}
+    .sh .ay-box{padding:5px 10px;justify-content:center;text-align:center;color:var(--t);font-size:15px;user-select:none;-webkit-user-select:none;cursor:default}
+    .sh .gtb{padding:5px 8px;flex-wrap:wrap;gap:5px}
+    .sh .gtb #tgg{display:contents}
+    .sh .gtb select{appearance:none;-webkit-appearance:none;border:0;background:transparent;color:var(--m);font:inherit;font-size:17px;font-weight:600;padding:0 6px;margin:0;width:auto;min-width:24px;height:28px;line-height:28px;flex:none;cursor:pointer}
     .tm{position:fixed;z-index:50;min-width:190px;background:var(--c);border:1px solid var(--l);border-radius:12px;box-shadow:0 8px 24px #0005;overflow:hidden}
     .tm button{display:flex;justify-content:space-between;align-items:center;width:100%;padding:12px 14px;border:0;background:none;color:var(--t);font:inherit;font-size:14px;text-align:left}
     .tm button+button{border-top:1px solid var(--l)}
@@ -495,7 +500,6 @@ function rd() {
   tec();
   let g = i => $('#' + i)?.value;
   ed.title = g('ft');
-  ed.year = g('fy');
   ab('a');
   ab('d');
   ed.act = ed.ca;
@@ -542,10 +546,13 @@ ${x.id ? '' : `<div class="row2" style="margin-top:10px"><button class="chip${s 
 <div class="cvr"><div class="pw"><div class="pv" id="pv" onclick="pk()">${x.cover ? `<img src="${x.cover}" alt="">` : '<span class="plus">+</span>'}</div><div id="pm" class="pm"><button onclick="vc()">Ver portada</button><button onclick="cc()">Cambiar portada</button><button onclick="qc()">Quitar portada</button></div></div><input id="fl" type="file" accept="image/*" hidden onchange="pc(this)"></div>
 ${postersHtml}
 <p class="su" style="margin:12px 0 4px">Director/es</p><div class="tb" onclick="$('#facd').focus()"><span id="tgd">${TG('d')}</span><input id="facd" onkeydown="ak(event,'d')" onblur="ab('d')" enterkeyhint="done" autocomplete="off"></div>
-<div class="row2">
-  ${I('fy', 'Año', x.year, 'inputmode="numeric"')}
-  <div class="gcol">
-    <p class="su" style="margin:12px 0 4px">Género</p>
+<div class="ag-row">
+  <div class="ag-col">
+    <span class="ag-lbl">Año</span>
+    <div class="ay-box" aria-readonly="true">${E(x.year) || '–'}</div>
+  </div>
+  <div class="ag-col">
+    <span class="ag-lbl">Género</span>
     <div class="tb gtb">
       <span id="tgg">${TG('g')}</span>
       <select id="facg" onchange="ag(this)" aria-label="Añadir género">
