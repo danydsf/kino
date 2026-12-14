@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
-const VER = 'v23 · subgéneros';
+const VER = 'v24 · géneros horizontal';
 
 let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
 
@@ -89,16 +89,20 @@ function ISTY() {
     .sh .gtb{padding:5px 8px;flex-wrap:wrap;gap:5px;cursor:pointer}
     .sh .gtb #tgg{display:contents}
     .sh .gtb .gadd{border:0;background:transparent;color:var(--m);font:inherit;font-size:18px;font-weight:600;padding:0 6px;margin:0;height:28px;line-height:28px;flex:none;cursor:pointer}
-    .gm{position:fixed;z-index:65;width:238px;max-width:calc(100vw - 16px);background:var(--c);border:1px solid var(--l);border-radius:14px;box-shadow:0 10px 28px #0006;padding:6px;overflow:hidden}
-    .gm-lb{font-size:11px;color:var(--m);padding:4px 10px 6px;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
-    .gm-bk{width:100%;border:0;background:none;color:var(--m);font:inherit;font-size:13px;padding:7px 10px;border-radius:9px;display:flex;align-items:center;gap:4px;cursor:pointer;text-align:left;margin-bottom:2px}
+    .gm{position:fixed;z-index:65;box-sizing:border-box;background:var(--c);border:1px solid var(--l);border-radius:14px;box-shadow:0 10px 28px #0006;padding:8px;overflow:hidden}
+    .gm-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 4px 6px}
+    .gm-lb{font-size:11px;color:var(--m);padding:2px 4px 6px;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+    .gm-bk{border:0;background:none;color:var(--m);font:inherit;font-size:13px;padding:4px 6px;border-radius:8px;display:inline-flex;align-items:center;gap:4px;cursor:pointer}
     .gm-bk:hover{background:var(--l)}
-    .gm-ls{max-height:245px;overflow-y:auto;-webkit-overflow-scrolling:touch}
-    .gm-cat,.gm-it{width:100%;border:0;background:none;color:var(--t);font:inherit;font-size:14px;padding:10px;border-radius:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;text-align:left}
-    .gm-cat:hover,.gm-it:hover{background:var(--l)}
+    .gm-cats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+    .gm-cat{border:1px solid var(--l);background:var(--c);color:var(--t);font:inherit;font-size:13px;padding:9px 10px;border-radius:10px;display:flex;align-items:center;justify-content:space-between;gap:6px;cursor:pointer;text-align:left;min-width:0}
+    .gm-cat span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .gm-cat:hover{background:var(--l)}
     .gm-cat small{font-size:12px;color:var(--m);flex:none}
-    .gm-it.on{font-weight:600}
-    .gm-it i{font-style:normal;font-size:13px;color:var(--a);flex:none}
+    .gm-ls{display:flex;flex-wrap:wrap;gap:6px;max-height:210px;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:2px}
+    .gm-it{border:1px solid var(--l);background:var(--c);color:var(--t);font:inherit;font-size:13px;padding:6px 11px;border-radius:99px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap}
+    .gm-it:hover{background:var(--l)}
+    .gm-it.on{background:linear-gradient(90deg,var(--a),var(--b));color:var(--on);border-color:transparent;font-weight:600}
     .tm{position:fixed;z-index:50;min-width:190px;background:var(--c);border:1px solid var(--l);border-radius:12px;box-shadow:0 8px 24px #0005;overflow:hidden}
     .tm button{display:flex;justify-content:space-between;align-items:center;width:100%;padding:12px 14px;border:0;background:none;color:var(--t);font:inherit;font-size:14px;text-align:left}
     .tm button+button{border-top:1px solid var(--l)}
@@ -678,11 +682,14 @@ function gmPlace() {
   let d = document.getElementById('gm');
   if (!d || !gmAnchor) return;
   let r = gmAnchor.getBoundingClientRect();
-  let w = d.offsetWidth, h = d.offsetHeight;
-  let left = Math.min(Math.max(8, r.right - w), innerWidth - w - 8);
+  let maxW = Math.min(620, innerWidth - 16);
+  let w = Math.min(Math.max(r.width, 250), maxW);
+  let left = Math.max(8, Math.min(r.left, innerWidth - w - 8));
+  d.style.width = w + 'px';
+  d.style.left = left + 'px';
+  let h = d.offsetHeight;
   let top = r.bottom + 6;
   if (top + h > innerHeight - 8) top = Math.max(8, r.top - h - 6);
-  d.style.left = left + 'px';
   d.style.top = top + 'px';
 }
 function gmRender() {
@@ -690,16 +697,20 @@ function gmRender() {
   if (!d || !ed) return;
   if (!gmCatState) {
     d.innerHTML = `<div class="gm-lb">Añadir género</div>
-      <button type="button" class="gm-cat" onclick="gmCat('main')"><span>Géneros principales</span><small>${MAIN_GENRES.length} ›</small></button>
-      <button type="button" class="gm-cat" onclick="gmCat('sub')"><span>Subgéneros</span><small>${SUB_GENRES.length} ›</small></button>`;
+      <div class="gm-cats">
+        <button type="button" class="gm-cat" onclick="gmCat('main')"><span>Géneros principales</span><small>${MAIN_GENRES.length} ›</small></button>
+        <button type="button" class="gm-cat" onclick="gmCat('sub')"><span>Subgéneros</span><small>${SUB_GENRES.length} ›</small></button>
+      </div>`;
   } else {
     let list = gmCatState === 'main' ? MAIN_GENRES : SUB_GENRES;
     let title = gmCatState === 'main' ? 'Géneros principales' : 'Subgéneros';
-    d.innerHTML = `<button type="button" class="gm-bk" onclick="gmCat(null)">← Categorías</button>
-      <div class="gm-lb">${title}</div>
+    d.innerHTML = `<div class="gm-hd">
+        <button type="button" class="gm-bk" onclick="gmCat(null)">← Categorías</button>
+        <span class="gm-lb" style="padding:0">${title}</span>
+      </div>
       <div class="gm-ls">${list.map(g => {
         let on = ed.gr.some(a => a.n.toLowerCase() === g.toLowerCase());
-        return `<button type="button" class="gm-it${on ? ' on' : ''}" onclick="gmPick('${E(g)}')"><span>${E(g)}</span>${on ? '<i>✓</i>' : ''}</button>`;
+        return `<button type="button" class="gm-it${on ? ' on' : ''}" onclick="gmPick('${E(g)}')">${E(g)}</button>`;
       }).join('')}</div>`;
   }
   gmPlace();
