@@ -495,4 +495,477 @@ function E2() {
 
   $('#m').innerHTML = `<div class="sh"><div class="hd" style="justify-content:flex-end"><button class="x" onclick="cl()">✕</button></div>
 <div class="tmdb-w"><input id="tmdb-q" class="tmdb-in" type="search" placeholder="🔎 Autocompletar desde TMDB…" oninput="tmdbSearch(this.value)" autocomplete="off"><div id="tmdb-dd" class="tmdb-dd"></div></div>
-${x.id ? '' : `<div class="row2" style="margin-top:1
+${x.id ? '' : `<div class="row2" style="margin-top:10px"><button class="chip${s ? '' : ' on'}" onclick="ty('m')">Película</button><button class="chip${s ? ' on' : ''}" onclick="ty('s')">Serie</button></div>`}
+<textarea id="ft" class="ttl" rows="1" placeholder="Título" oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px'" onkeydown="if(event.key=='Enter'){event.preventDefault();this.blur()}">${E(x.title)}</textarea>
+<div class="cvr"><div class="pw"><div class="pv" id="pv" onclick="pk()">${x.cover ? `<img src="${x.cover}" alt="">` : '<span class="plus">+</span>'}</div><div id="pm" class="pm"><button onclick="vc()">Ver portada</button><button onclick="cc()">Cambiar portada</button><button onclick="qc()">Quitar portada</button></div></div><input id="fl" type="file" accept="image/*" hidden onchange="pc(this)"></div>
+${postersHtml}
+<p class="su" style="margin:12px 0 4px">Director/es</p><div class="tb" onclick="$('#facd').focus()"><span id="tgd">${TG('d')}</span><input id="facd" onkeydown="ak(event,'d')" onblur="ab('d')" enterkeyhint="done" autocomplete="off"></div>
+<div class="row2">${I('fy', 'Año', x.year, 'inputmode="numeric"')}${I('fg', 'Género', x.genre)}</div>
+<p class="su" style="margin:12px 0 4px">Actores principales</p><div class="tb" onclick="$('#faca').focus()"><span id="tga">${TG('a')}</span><input id="faca" onkeydown="ak(event,'a')" onblur="ab('a')" enterkeyhint="done" autocomplete="off"></div><p id="th" class="su" style="font-size:12px;margin:4px 0 0;display:${x.ca.length ? 'block' : 'none'}">Toca un nombre para elegir su rol (<b>protagonista</b> en tono intenso, <b>co-protagonista</b> en tono medio) o editarlo. Arrástralo para cambiar el orden.</p>
+<label>Reseña<textarea id="fr" rows="3">${E(x.rev)}</textarea></label>
+<label>Estado<select id="fs"><option value="v" ${x.st != 'p' ? 'selected' : ''}>Terminada</option><option value="p" ${x.st == 'p' ? 'selected' : ''}>Pendiente</option></select></label>
+${s ? SE() : I('fn', 'Nota', x.score ?? '', 'inputmode="decimal"')}
+<div class="row2" style="margin-top:16px"><button class="btn" onclick="sv()">Guardar</button>${x.id ? '<button class="btn alt" onclick="dl()">Eliminar</button>' : ''}</div></div>`;
+
+  let tt = $('#ft');
+  tt.style.height = 'auto';
+  tt.style.height = tt.scrollHeight + 'px';
+}
+
+function pc(inp) {
+  let fl = inp.files[0];
+  if (!fl) return;
+  let r = new FileReader();
+  r.onload = () => {
+    let i = new Image();
+    i.onload = () => {
+      let c = document.createElement('canvas');
+      let w = Math.min(540, i.width);
+      let h = Math.round(i.height * w / i.width);
+      c.width = w;
+      c.height = h;
+      c.getContext('2d').drawImage(i, 0, 0, w, h);
+      ed.cover = c.toDataURL('image/jpeg', .82);
+      pvr();
+      inp.value = '';
+    };
+    i.src = r.result;
+  };
+  r.readAsDataURL(fl);
+}
+
+const pvr = () => { $('#pv').innerHTML = ed.cover ? `<img src="${ed.cover}" alt="">` : '<span class="plus">+</span>'; };
+const pm = v => { $('#pm').style.display = v ? 'block' : 'none'; };
+const pk = () => { if (!ed.cover) return $('#fl').click(); pm($('#pm').style.display != 'block'); };
+const vc = () => { pm(0); $('#vw').innerHTML = `<img src="${ed.cover}" alt="">`; };
+const cc = () => { pm(0); $('#fl').click(); };
+const qc = () => { ed.cover = ''; pvr(); pm(0); };
+
+const ty = t => {
+  rd();
+  ed.type = t;
+  if (t == 's' && !ed.seasons.length) ed.seasons = [{ m: null, eps: [] }];
+  E2();
+};
+const asn = () => { rd(); ed.seasons.push({ m: null, eps: [] }); E2(); };
+const ds = i => { rd(); ed.seasons.splice(i, 1); E2(); };
+const ts = v => {
+  rd();
+  let k = Math.min(30, Math.max(0, parseInt(v) || 0));
+  if (k < ed.seasons.length) toast('Para quitar temporadas usa la ✕');
+  while (ed.seasons.length < k) ed.seasons.push({ m: null, eps: [] });
+  E2();
+};
+const ae = i => { rd(); ed.seasons[i].eps.push({ s: null }); E2(); };
+const de = (i, j) => { rd(); ed.seasons[i].eps.splice(j, 1); E2(); };
+const cl = () => { tmClose(); $('#m').innerHTML = ''; ed = null; tge = null; };
+
+const LK = { a: 'ca', d: 'dr' };
+const TG = k => ed[LK[k]].map((a, i) => {
+  let r = k == 'a' ? a.r : '';
+  if (tge && tge.k == k && tge.i == i) {
+    return `<span class="tag ${r} ed"><input id="te" class="te" value="${E(a.n)}" size="${Math.max(a.n.length, 3)}" autocomplete="off" autocapitalize="words" oninput="this.size=Math.max(this.value.length,3)" onkeydown="if(event.key=='Enter'){event.preventDefault();tec()}else if(event.key=='Escape'){tec(false)}" onblur="tec()"></span>`;
+  }
+  return `<span class="tag ${r}" data-k="${k}" data-i="${i}">${E(a.n)}<button onclick="event.stopPropagation();ra('${k}',${i})">✕</button></span>`;
+}).join('');
+const tg = k => {
+  $('#tg' + k).innerHTML = TG(k);
+  if (k == 'a') $('#th').style.display = ed.ca.length ? 'block' : 'none';
+};
+const ra = (k, i) => { ed[LK[k]].splice(i, 1); tg(k); };
+const cy = i => {
+  let a = ed.ca[i];
+  a.r = a.r == 'p' ? 'c' : a.r == 'c' ? '' : 'p';
+  tg('a');
+};
+const ab = k => {
+  let i = $('#fac' + k);
+  if (!i || !ed) return;
+  let L = ed[LK[k]], c = 0;
+  i.value.split(k == 'd' ? /[,\/]/ : ',').map(s => s.trim()).filter(Boolean).forEach(v => {
+    if (!L.some(a => a.n.toLowerCase() == v.toLowerCase())) {
+      L.push({ n: v, r: '' });
+      c = 1;
+    }
+  });
+  i.value = '';
+  if (c) tg(k);
+};
+const ak = (e, k) => {
+  let L = ed[LK[k]];
+  if (e.key == 'Enter' || e.key == ',' || (k == 'd' && e.key == '/')) {
+    e.preventDefault();
+    ab(k);
+  } else if (e.key == 'Backspace' && !e.target.value && L.length) {
+    L.pop();
+    tg(k);
+  }
+};
+
+const te = (k, i) => {
+  tge = { k, i };
+  tg(k);
+  let t = $('#te');
+  if (t) { t.focus(); t.select(); }
+};
+
+const tec = ok => {
+  if (!tge || !ed) { tge = null; return; }
+  let { k, i } = tge, t = $('#te'), v = t ? t.value.trim() : '', L = ed[LK[k]];
+  tge = null;
+  if (ok !== false && v && L[i] && v != L[i].n) {
+    if (L.some((a, j) => j != i && a.n.toLowerCase() == v.toLowerCase())) toast('Ya está en la lista');
+    else L[i].n = v;
+  }
+  if ($('#tg' + k)) tg(k);
+};
+
+function tmClose() {
+  let t = document.getElementById('tm');
+  if (t) t.remove();
+}
+const tmSet = (i, r) => {
+  tmClose();
+  if (ed && ed.ca[i]) { ed.ca[i].r = r; tg('a'); }
+};
+const tmEdit = i => { tmClose(); te('a', i); };
+const tmOpen = (el, i) => {
+  tmClose();
+  let a = ed.ca[i], r = el.getBoundingClientRect(), d = document.createElement('div');
+  d.id = 'tm';
+  d.className = 'tm';
+  d.dataset.i = i;
+  const row = (t, v) => `<button onclick="tmSet(${i},'${v}')">${t}${(a.r || '') == v ? '<span>✓</span>' : ''}</button>`;
+  d.innerHTML = row('Protagonista', 'p') + row('Co-protagonista', 'c') + row('Sin rol', '') + `<button onclick="tmEdit(${i})">Editar nombre</button>`;
+  document.body.appendChild(d);
+  let w = d.offsetWidth, h = d.offsetHeight;
+  let left = Math.min(Math.max(8, r.left), innerWidth - w - 8);
+  let top = r.bottom + 6;
+  if (top + h > innerHeight - 8) top = Math.max(8, r.top - h - 6);
+  d.style.left = left + 'px';
+  d.style.top = top + 'px';
+};
+
+(() => {
+  const m = $('#m');
+  let s = null, dragged = false, tapSame = false, tmPrev = -1;
+
+  const place = e => {
+    let cont = s.cont;
+    let others = [...cont.querySelectorAll('.tag')].filter(t => t !== s.el && t !== s.ph);
+    if (!others.length) return;
+    let rows = [];
+    others.forEach(t => {
+      let r = t.getBoundingClientRect();
+      let row = rows.find(w => Math.abs(w.top - r.top) < 10);
+      if (!row) rows.push(row = { top: r.top, bottom: r.bottom, items: [] });
+      row.items.push({ t, r });
+      row.bottom = Math.max(row.bottom, r.bottom);
+    });
+    let best = rows[0], bd = 1e9;
+    rows.forEach(w => {
+      let d = Math.abs(e.clientY - (w.top + w.bottom) / 2);
+      if (d < bd) { bd = d; best = w; }
+    });
+    best.items.sort((a, b) => a.r.left - b.r.left);
+    let before = best.items.find(o => e.clientX < o.r.left + o.r.width / 2);
+    let ref = before ? before.t : best.items[best.items.length - 1].t.nextSibling;
+    if (ref !== s.ph && s.ph.nextSibling !== ref) cont.insertBefore(s.ph, ref);
+  };
+
+  const startDrag = () => {
+    let el = s.el, r = el.getBoundingClientRect();
+    s.drag = 1;
+    s.cont = el.parentNode;
+    let c = el.cloneNode(true);
+    c.classList.add('dragc');
+    c.style.width = r.width + 'px';
+    c.style.left = r.left + 'px';
+    c.style.top = r.top + 'px';
+    document.body.appendChild(c);
+    let ph = document.createElement('span');
+    ph.className = 'tag tph';
+    ph.style.width = r.width + 'px';
+    ph.style.height = r.height + 'px';
+    s.cont.insertBefore(ph, el);
+    el.style.position = 'absolute';
+    el.style.visibility = 'hidden';
+    s.c = c;
+    s.ph = ph;
+    s.ox = s.x - r.left;
+    s.oy = s.y - r.top;
+    tmClose();
+  };
+
+  const finish = cancel => {
+    if (!s) return;
+    let o = s;
+    s = null;
+    if (!o.drag) return;
+    dragged = true;
+    if (!cancel && ed) {
+      let L = ed[LK[o.k]], order = [];
+      [...o.cont.children].forEach(ch => {
+        if (ch === o.ph) order.push(o.i);
+        else if (ch !== o.el && ch.dataset && ch.dataset.i != null) order.push(+ch.dataset.i);
+      });
+      if (order.length == L.length) ed[LK[o.k]] = order.map(ix => L[ix]);
+    }
+    o.c.remove();
+    o.ph.remove();
+    if (ed) tg(o.k);
+  };
+
+  document.addEventListener('pointerdown', e => {
+    let t = document.getElementById('tm');
+    tmPrev = t ? +t.dataset.i : -1;
+    if (t && !e.target.closest('#tm')) t.remove();
+  }, true);
+
+  m.addEventListener('pointerdown', e => {
+    let el = e.target.closest('.tag[data-k]');
+    if (!el || e.target.closest('button') || (e.pointerType == 'mouse' && e.button)) return;
+    dragged = false;
+    s = { el, k: el.dataset.k, i: +el.dataset.i, x: e.clientX, y: e.clientY, drag: 0 };
+    tapSame = el.dataset.k == 'a' && tmPrev === s.i;
+  });
+
+  window.addEventListener('pointermove', e => {
+    if (!s) return;
+    if (!s.drag) {
+      if (Math.abs(e.clientX - s.x) < 6 && Math.abs(e.clientY - s.y) < 6) return;
+      startDrag();
+    }
+    s.c.style.left = e.clientX - s.ox + 'px';
+    s.c.style.top = e.clientY - s.oy + 'px';
+    place(e);
+  });
+
+  window.addEventListener('pointerup', () => finish(false));
+  window.addEventListener('pointercancel', () => finish(true));
+  m.addEventListener('touchmove', e => { if (s && s.drag) e.preventDefault(); }, { passive: false });
+  m.addEventListener('scroll', tmClose);
+  m.addEventListener('contextmenu', e => { if (e.target.closest('.tag[data-k]')) e.preventDefault(); });
+
+  m.addEventListener('click', e => {
+    if (e.target.closest('button')) return;
+    let t = e.target.closest('.tag');
+    if (!t) return;
+    e.stopPropagation();
+    if (!t.dataset.k) return;
+    if (dragged || !ed) { dragged = false; return; }
+    let k = t.dataset.k, i = +t.dataset.i;
+    if (k == 'd') te('d', i);
+    else if (!tapSame) tmOpen(t, i);
+  }, true);
+})();
+
+function sv() {
+  rd();
+  if (!ed.title.trim()) return toast('Falta el título');
+  delete ed.ca;
+  delete ed.dr;
+  delete ed.tmdbPosters;
+  if (!ed.id) {
+    ed.id = Date.now();
+    D.push(ed);
+  } else {
+    let i = D.findIndex(x => x.id == ed.id);
+    if (i >= 0 && D[i].score !== ed.score) delete ed.ro;
+    i < 0 ? D.push(ed) : D[i] = ed;
+  }
+  save();
+  cw(ed);
+  cl();
+  R();
+}
+
+function dl() {
+  if (!ed.cd) {
+    ed.cd = 1;
+    event.target.textContent = 'Pulsa otra vez para borrar';
+    return;
+  }
+  D = D.filter(x => x.id != ed.id);
+  save();
+  cx(ed.id);
+  cl();
+  R();
+}
+
+const BN = () => '', cw = () => {}, cx = () => {};
+
+async function upd() {
+  toast('Actualizando…');
+  try {
+    if ('serviceWorker' in navigator) {
+      for (let r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+    }
+    if (window.caches) {
+      for (let k of await caches.keys()) await caches.delete(k);
+    }
+  } catch (e) {}
+  location.reload();
+}
+
+function dw() {
+  let a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(D)], { type: 'application/json' }));
+  a.download = 'kino-copia.json';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  toast('Archivo descargado');
+}
+
+function lf(i) {
+  let f = i.files[0];
+  if (!f) return;
+  let r = new FileReader();
+  r.onload = () => {
+    try {
+      let a = JSON.parse(r.result);
+      if (!Array.isArray(a)) throw 0;
+      D = a;
+      save();
+      tab = 'l';
+      R();
+      toast('Copia importada');
+    } catch (e) {
+      toast('El archivo no es válido');
+    }
+  };
+  r.readAsText(f);
+  i.value = '';
+}
+
+const home = () => {
+  tab = 'l';
+  f = 'all';
+  gf = '';
+  yf = '';
+  yd = null;
+  yo = false;
+  q = '';
+  $('#s').value = '';
+  R();
+  scrollTo({ top: 0, behavior: 'smooth' });
+};
+
+document.addEventListener('click', () => {
+  if (yo) {
+    yo = false;
+    RYS();
+  }
+});
+
+(() => {
+  let v = $('#v'), st = null, T;
+
+  const go = () => {
+    let G = [...v.querySelectorAll('.rt[data-t][data-s="' + st.r.dataset.s + '"]')];
+    st.on = 1;
+    st.G = G;
+    st.i = G.indexOf(st.r);
+    st.j = st.i;
+    st.h = st.r.offsetHeight;
+    st.c = G.map(r => r.offsetTop + r.offsetHeight / 2);
+    G.forEach(r => { r.style.transition = r === st.r ? 'none' : 'transform .18s'; });
+    st.r.classList.add('dg');
+    navigator.vibrate && navigator.vibrate(12);
+    try { st.r.setPointerCapture(st.id); } catch (e) {}
+  };
+
+  v.addEventListener('pointerdown', e => {
+    let r = e.target.closest('.rt[data-t]');
+    if (!r || (e.pointerType == 'mouse' && e.button)) return;
+    clearTimeout(T);
+    st = { r, x: e.clientX, y: e.clientY, id: e.pointerId, on: 0 };
+    T = setTimeout(() => { if (st) go(); }, 380);
+  });
+
+  window.addEventListener('pointermove', e => {
+    if (!st) return;
+    if (!st.on) {
+      if (Math.abs(e.clientY - st.y) > 8 || Math.abs(e.clientX - st.x) > 8) {
+        clearTimeout(T);
+        st = null;
+      }
+      return;
+    }
+    let n = st.G.length;
+    let dy = Math.max(-st.i * st.h, Math.min((n - 1 - st.i) * st.h, e.clientY - st.y));
+    st.r.style.transform = `translateY(${dy}px) scale(1.02)`;
+    let mid = st.c[st.i] + dy, j = st.i;
+    st.c.forEach((c, k) => {
+      if (k < st.i && mid < c + st.h * .25) j = Math.min(j, k);
+      if (k > st.i && mid > c - st.h * .25) j = Math.max(j, k);
+    });
+    st.j = j;
+    st.G.forEach((r, k) => {
+      if (r === st.r) return;
+      r.style.transform = j > st.i && k > st.i && k <= j ? `translateY(${-st.h}px)` : j < st.i && k < st.i && k >= j ? `translateY(${st.h}px)` : '';
+    });
+  });
+
+  const end = () => {
+    clearTimeout(T);
+    if (!st) return;
+    let s = st;
+    st = null;
+    if (!s.on) return;
+    s.G.forEach(r => {
+      r.style.transition = '';
+      r.style.transform = '';
+      r.classList.remove('dg');
+    });
+    if (s.j == s.i) return;
+    let ids = s.G.map(r => +r.dataset.id);
+    let m = ids.splice(s.i, 1)[0];
+    ids.splice(s.j, 0, m);
+    ids.forEach((id, k) => {
+      let x = D.find(a => a.id == id);
+      if (x) {
+        x.ro = k;
+        cw(x);
+      }
+    });
+    save();
+    R();
+  };
+
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
+  v.addEventListener('touchmove', e => { if (st && st.on) e.preventDefault(); }, { passive: false });
+  v.addEventListener('contextmenu', e => { if (e.target.closest('.rt')) e.preventDefault(); });
+})();
+
+(async () => {
+  try {
+    let db = await dbp;
+    let v = await new Promise((ok, err) => {
+      let r = db.transaction('kv').objectStore('kv').get(K);
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => err(r.error);
+    });
+    if (Array.isArray(v)) {
+      D = v;
+    } else {
+      let old = JSON.parse(localStorage.getItem(K));
+      if (Array.isArray(old)) {
+        D = old;
+        await save();
+        localStorage.removeItem(K);
+      }
+    }
+  } catch (e) {}
+  R();
+  try {
+    if (localStorage.getItem('kino_ver') !== VER) {
+      localStorage.setItem('kino_ver', VER);
+      toast('Kino actualizada · ' + VER);
+    }
+  } catch (e) {}
+})();
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
