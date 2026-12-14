@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
-const VER = 'v16 · tmdb';
+const VER = 'v18 · tmdb en título';
 
 let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
 
@@ -315,7 +315,7 @@ function im() {
   }
 }
 
-// ===== Integración TMDB =====
+// ===== Integración TMDB en Título =====
 let tmdbTimer = null;
 
 const getTmdbToken = () =>
@@ -324,25 +324,32 @@ const getTmdbToken = () =>
   '';
 
 function ITMDB() {
-  if ($('#tmdbst')) return;
-  let st = document.createElement('style');
-  st.id = 'tmdbst';
-  st.textContent = `
-    .tmdb-w{position:relative;margin-top:12px}
-    .tmdb-in{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:12px;border:1px solid var(--l);background:var(--c);color:var(--t);font:inherit;font-size:14px}
-    .tmdb-dd{position:absolute;left:0;right:0;top:calc(100% + 6px);background:var(--c);border:1px solid var(--l);border-radius:14px;box-shadow:0 12px 28px #0006;max-height:290px;overflow-y:auto;z-index:60;display:none}
-    .tmdb-it{display:flex;align-items:center;gap:10px;padding:8px 10px;cursor:pointer;border-bottom:1px solid var(--l)}
-    .tmdb-it:last-child{border-bottom:0}
-    .tmdb-it:hover{background:var(--l)}
-    .tmdb-it img,.tmdb-ph{width:36px;height:54px;border-radius:6px;object-fit:cover;flex:none;background:var(--l)}
-    .tmdb-tx{min-width:0;flex:1}
-    .tmdb-tx b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .tmdb-tx small{font-size:12px;color:var(--m)}
-    .tmdb-ps{display:flex;gap:8px;overflow-x:auto;padding:8px 2px 4px;margin-top:6px}
-    .tmdb-ps img{width:54px;height:81px;border-radius:8px;object-fit:cover;flex:none;cursor:pointer;border:2px solid transparent;opacity:.75;transition:.15s}
-    .tmdb-ps img.on{border-color:var(--a);opacity:1;transform:scale(1.04)}
-  `;
-  document.head.appendChild(st);
+  if (!$('#tmdbst')) {
+    let st = document.createElement('style');
+    st.id = 'tmdbst';
+    st.textContent = `
+      .tmdb-w{position:relative}
+      .tmdb-dd{position:absolute;left:0;right:0;top:calc(100% + 4px);background:var(--c);border:1px solid var(--l);border-radius:14px;box-shadow:0 12px 28px #0006;max-height:290px;overflow-y:auto;z-index:60;display:none}
+      .tmdb-it{display:flex;align-items:center;gap:10px;padding:8px 10px;cursor:pointer;border-bottom:1px solid var(--l)}
+      .tmdb-it:last-child{border-bottom:0}
+      .tmdb-it:hover{background:var(--l)}
+      .tmdb-it img,.tmdb-ph{width:36px;height:54px;border-radius:6px;object-fit:cover;flex:none;background:var(--l)}
+      .tmdb-tx{min-width:0;flex:1}
+      .tmdb-tx b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .tmdb-tx small{font-size:12px;color:var(--m)}
+      .tmdb-ps{display:flex;gap:8px;overflow-x:auto;padding:8px 2px 4px;margin-top:6px}
+      .tmdb-ps img{width:54px;height:81px;border-radius:8px;object-fit:cover;flex:none;cursor:pointer;border:2px solid transparent;opacity:.75;transition:.15s}
+      .tmdb-ps img.on{border-color:var(--a);opacity:1;transform:scale(1.04)}
+    `;
+    document.head.appendChild(st);
+  }
+  if (!window._tmdbOut) {
+    window._tmdbOut = 1;
+    document.addEventListener('pointerdown', e => {
+      let dd = $('#tmdb-dd');
+      if (dd && !e.target.closest('.tmdb-w')) dd.style.display = 'none';
+    });
+  }
 }
 
 function tmdbSearch(val) {
@@ -357,7 +364,7 @@ function tmdbSearch(val) {
   }
   tmdbTimer = setTimeout(async () => {
     let tk = getTmdbToken();
-    if (!tk) return toast('Falta el token de TMDB');
+    if (!tk) return;
     dd.style.display = 'block';
     dd.innerHTML = '<div style="padding:12px;font-size:13px;color:var(--m)">Buscando…</div>';
     try {
@@ -368,7 +375,8 @@ function tmdbSearch(val) {
       let data = await res.json();
       let items = (data.results || []).filter(x => x.media_type === 'movie' || x.media_type === 'tv').slice(0, 8);
       if (!items.length) {
-        dd.innerHTML = '<div style="padding:12px;font-size:13px;color:var(--m)">Sin resultados</div>';
+        dd.style.display = 'none';
+        dd.innerHTML = '';
         return;
       }
       dd.innerHTML = items.map(it => {
@@ -381,12 +389,13 @@ function tmdbSearch(val) {
         return `<div class="tmdb-it" onclick="tmdbPick(${it.id},'${it.media_type}')">${img}<div class="tmdb-tx"><b>${E(title)}</b><small>${tipo}${yr ? ' · ' + yr : ''}</small></div></div>`;
       }).join('');
     } catch (e) {
-      dd.innerHTML = '<div style="padding:12px;font-size:13px;color:var(--m)">Error al conectar con TMDB</div>';
+      dd.style.display = 'none';
     }
   }, 350);
 }
 
 async function tmdbPick(tmdbId, mediaType) {
+  clearTimeout(tmdbTimer);
   let tk = getTmdbToken();
   if (!tk) return toast('Falta el token de TMDB');
   let dd = $('#tmdb-dd');
@@ -494,9 +503,8 @@ function E2() {
     : '';
 
   $('#m').innerHTML = `<div class="sh"><div class="hd" style="justify-content:flex-end"><button class="x" onclick="cl()">✕</button></div>
-<div class="tmdb-w"><input id="tmdb-q" class="tmdb-in" type="search" placeholder="🔎 Autocompletar desde TMDB…" oninput="tmdbSearch(this.value)" autocomplete="off"><div id="tmdb-dd" class="tmdb-dd"></div></div>
 ${x.id ? '' : `<div class="row2" style="margin-top:10px"><button class="chip${s ? '' : ' on'}" onclick="ty('m')">Película</button><button class="chip${s ? ' on' : ''}" onclick="ty('s')">Serie</button></div>`}
-<textarea id="ft" class="ttl" rows="1" placeholder="Título" oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px'" onkeydown="if(event.key=='Enter'){event.preventDefault();this.blur()}">${E(x.title)}</textarea>
+<div class="tmdb-w"><textarea id="ft" class="ttl" rows="1" placeholder="Título" oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px';tmdbSearch(this.value)" onkeydown="if(event.key=='Enter'){event.preventDefault();$('#tmdb-dd').style.display='none';this.blur()}else if(event.key=='Escape'){$('#tmdb-dd').style.display='none'}">${E(x.title)}</textarea><div id="tmdb-dd" class="tmdb-dd"></div></div>
 <div class="cvr"><div class="pw"><div class="pv" id="pv" onclick="pk()">${x.cover ? `<img src="${x.cover}" alt="">` : '<span class="plus">+</span>'}</div><div id="pm" class="pm"><button onclick="vc()">Ver portada</button><button onclick="cc()">Cambiar portada</button><button onclick="qc()">Quitar portada</button></div></div><input id="fl" type="file" accept="image/*" hidden onchange="pc(this)"></div>
 ${postersHtml}
 <p class="su" style="margin:12px 0 4px">Director/es</p><div class="tb" onclick="$('#facd').focus()"><span id="tgd">${TG('d')}</span><input id="facd" onkeydown="ak(event,'d')" onblur="ab('d')" enterkeyhint="done" autocomplete="off"></div>
