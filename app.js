@@ -1,6 +1,7 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
+const VER = 'v12 · menú y arrastre directo';
 
 let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
 
@@ -268,7 +269,7 @@ function ST() {
   return `<h1>Estadísticas</h1><div class="kp" style="grid-template-columns:repeat(3,1fr)"><div><b>${V.length}</b>valoradas</div><div><b>${D.filter(x => x.type == 's').length}</b>series</div><div><b>${D.filter(x => x.st == 'p').length}</b>pendientes</div></div><div class="kp">${TC('d')}${TC('a')}</div>` + TT(top);
 }
 
-const CP = () => `<h1>Copia de seguridad</h1><p class="su" style="margin-bottom:10px">Tus datos se guardan en este dispositivo. Haz copias de seguridad de vez en cuando.</p><p class="su">Genera la copia, guárdala (por ejemplo en Notas) y pégala aquí para restaurarla.</p><textarea id="bk" rows="8"></textarea><div class="row2"><button class="btn" onclick="ex()">Generar y copiar</button><button class="btn alt" onclick="im()">Importar y reemplazar</button></div><div class="row2" style="margin-top:8px"><button class="btn" onclick="dw()">Descargar archivo</button><button class="btn alt" onclick="$('#fi').click()">Cargar archivo</button><input id="fi" type="file" accept=".json,application/json" hidden onchange="lf(this)"></div><h3>Instalar en el iPhone</h3><p class="su">En Safari: Compartir → Añadir a pantalla de inicio.</p>`;
+const CP = () => `<h1>Copia de seguridad</h1><p class="su" style="margin-bottom:10px">Tus datos se guardan en este dispositivo. Haz copias de seguridad de vez en cuando.</p><p class="su">Genera la copia, guárdala (por ejemplo en Notas) y pégala aquí para restaurarla.</p><textarea id="bk" rows="8"></textarea><div class="row2"><button class="btn" onclick="ex()">Generar y copiar</button><button class="btn alt" onclick="im()">Importar y reemplazar</button></div><div class="row2" style="margin-top:8px"><button class="btn" onclick="dw()">Descargar archivo</button><button class="btn alt" onclick="$('#fi').click()">Cargar archivo</button><input id="fi" type="file" accept=".json,application/json" hidden onchange="lf(this)"></div><h3>Versión</h3><p class="su">Kino ${VER}</p><button class="btn alt" onclick="upd()">Buscar actualización</button><p class="su" style="font-size:12px;margin-top:6px">Borra la copia guardada de la app y la vuelve a descargar. No toca tus datos.</p><h3>Instalar en el iPhone</h3><p class="su">En Safari: Compartir → Añadir a pantalla de inicio.</p>`;
 
 function ex() {
   let t = $('#bk');
@@ -352,7 +353,7 @@ ${x.id ? '' : `<div class="row2" style="margin-top:10px"><button class="chip${s 
 <div class="cvr"><div class="pw"><div class="pv" id="pv" onclick="pk()">${x.cover ? `<img src="${x.cover}" alt="">` : '<span class="plus">+</span>'}</div><div id="pm" class="pm"><button onclick="vc()">Ver portada</button><button onclick="cc()">Cambiar portada</button><button onclick="qc()">Quitar portada</button></div></div><input id="fl" type="file" accept="image/*" hidden onchange="pc(this)"></div>
 <p class="su" style="margin:12px 0 4px">Director/es</p><div class="tb" onclick="$('#facd').focus()"><span id="tgd">${TG('d')}</span><input id="facd" onkeydown="ak(event,'d')" onblur="ab('d')" enterkeyhint="done" autocomplete="off"></div>
 <div class="row2">${I('fy', 'Año', x.year, 'inputmode="numeric"')}${I('fg', 'Género', x.genre)}</div>
-<p class="su" style="margin:12px 0 4px">Actores principales</p><div class="tb" onclick="$('#faca').focus()"><span id="tga">${TG('a')}</span><input id="faca" onkeydown="ak(event,'a')" onblur="ab('a')" enterkeyhint="done" autocomplete="off"></div><p id="th" class="su" style="font-size:12px;margin:4px 0 0;display:${x.ca.length ? 'block' : 'none'}">Toca un nombre para marcarlo como <b>protagonista</b> (tono intenso), <b>co-protagonista</b> (tono medio) o dejarlo sin rol (claro).</p>
+<p class="su" style="margin:12px 0 4px">Actores principales</p><div class="tb" onclick="$('#faca').focus()"><span id="tga">${TG('a')}</span><input id="faca" onkeydown="ak(event,'a')" onblur="ab('a')" enterkeyhint="done" autocomplete="off"></div><p id="th" class="su" style="font-size:12px;margin:4px 0 0;display:${x.ca.length ? 'block' : 'none'}">Toca un nombre para elegir su rol (<b>protagonista</b> en tono intenso, <b>co-protagonista</b> en tono medio) o editarlo. Arrástralo para cambiar el orden.</p>
 <label>Reseña<textarea id="fr" rows="3">${E(x.rev)}</textarea></label>
 <label>Estado<select id="fs"><option value="v" ${x.st != 'p' ? 'selected' : ''}>Terminada</option><option value="p" ${x.st == 'p' ? 'selected' : ''}>Pendiente</option></select></label>
 ${s ? SE() : I('fn', 'Nota', x.score ?? '', 'inputmode="decimal"')}
@@ -409,7 +410,7 @@ const ts = v => {
 };
 const ae = i => { rd(); ed.seasons[i].eps.push({ s: null }); E2(); };
 const de = (i, j) => { rd(); ed.seasons[i].eps.splice(j, 1); E2(); };
-const cl = () => { $('#m').innerHTML = ''; ed = null; tge = null; };
+const cl = () => { tmClose(); $('#m').innerHTML = ''; ed = null; tge = null; };
 
 const LK = { a: 'ca', d: 'dr' };
 const TG = k => ed[LK[k]].map((a, i) => {
@@ -453,10 +454,10 @@ const ak = (e, k) => {
   }
 };
 
-// ===== Burbujas de actores/directores: editar nombre y reordenar =====
-// Pulsar y soltar: cambia el rol (solo actores).
-// Mantener pulsado sin mover y soltar: editar el nombre.
-// Mantener pulsado y arrastrar: cambiar de posición.
+// ===== Burbujas de actores/directores: editar, rol y reordenar =====
+// Arrastrar (sin esperar): cambia el orden.
+// Tocar un actor: menú con rol (protagonista / co-protagonista / sin rol) y "Editar nombre".
+// Tocar un director: edita el nombre directamente.
 const te = (k, i) => {
   tge = { k, i };
   tg(k);
@@ -475,9 +476,35 @@ const tec = ok => {
   if ($('#tg' + k)) tg(k);
 };
 
+function tmClose() {
+  let t = document.getElementById('tm');
+  if (t) t.remove();
+}
+const tmSet = (i, r) => {
+  tmClose();
+  if (ed && ed.ca[i]) { ed.ca[i].r = r; tg('a'); }
+};
+const tmEdit = i => { tmClose(); te('a', i); };
+const tmOpen = (el, i) => {
+  tmClose();
+  let a = ed.ca[i], r = el.getBoundingClientRect(), d = document.createElement('div');
+  d.id = 'tm';
+  d.className = 'tm';
+  d.dataset.i = i;
+  const row = (t, v) => `<button onclick="tmSet(${i},'${v}')">${t}${(a.r || '') == v ? '<span>✓</span>' : ''}</button>`;
+  d.innerHTML = row('Protagonista', 'p') + row('Co-protagonista', 'c') + row('Sin rol', '') + `<button onclick="tmEdit(${i})">Editar nombre</button>`;
+  document.body.appendChild(d);
+  let w = d.offsetWidth, h = d.offsetHeight;
+  let left = Math.min(Math.max(8, r.left), innerWidth - w - 8);
+  let top = r.bottom + 6;
+  if (top + h > innerHeight - 8) top = Math.max(8, r.top - h - 6);
+  d.style.left = left + 'px';
+  d.style.top = top + 'px';
+};
+
 (() => {
   const m = $('#m');
-  let s = null;
+  let s = null, dragged = false, tapSame = false, tmPrev = -1;
 
   const place = e => {
     let cont = s.cont;
@@ -508,7 +535,6 @@ const tec = ok => {
     s.cont = el.parentNode;
     let c = el.cloneNode(true);
     c.classList.add('dragc');
-    c.classList.remove('arm');
     c.style.width = r.width + 'px';
     c.style.left = r.left + 'px';
     c.style.top = r.top + 'px';
@@ -524,54 +550,47 @@ const tec = ok => {
     s.ph = ph;
     s.ox = s.x - r.left;
     s.oy = s.y - r.top;
+    tmClose();
   };
 
   const finish = cancel => {
     if (!s) return;
     let o = s;
     s = null;
-    clearTimeout(o.T);
-    o.el.classList.remove('arm');
-    if (o.drag) {
-      if (!cancel && ed) {
-        let L = ed[LK[o.k]], order = [];
-        [...o.cont.children].forEach(ch => {
-          if (ch === o.ph) order.push(o.i);
-          else if (ch !== o.el && ch.dataset && ch.dataset.i != null) order.push(+ch.dataset.i);
-        });
-        if (order.length == L.length) ed[LK[o.k]] = order.map(ix => L[ix]);
-      }
-      o.c.remove();
-      o.ph.remove();
-      if (ed) tg(o.k);
-      return;
+    if (!o.drag) return;
+    dragged = true;
+    if (!cancel && ed) {
+      let L = ed[LK[o.k]], order = [];
+      [...o.cont.children].forEach(ch => {
+        if (ch === o.ph) order.push(o.i);
+        else if (ch !== o.el && ch.dataset && ch.dataset.i != null) order.push(+ch.dataset.i);
+      });
+      if (order.length == L.length) ed[LK[o.k]] = order.map(ix => L[ix]);
     }
-    if (cancel || !ed) return;
-    if (o.armed) te(o.k, o.i);
-    else if (o.k == 'a') cy(o.i);
+    o.c.remove();
+    o.ph.remove();
+    if (ed) tg(o.k);
   };
+
+  // cierra el menú al tocar fuera de él
+  document.addEventListener('pointerdown', e => {
+    let t = document.getElementById('tm');
+    tmPrev = t ? +t.dataset.i : -1;
+    if (t && !e.target.closest('#tm')) t.remove();
+  }, true);
 
   m.addEventListener('pointerdown', e => {
     let el = e.target.closest('.tag[data-k]');
     if (!el || e.target.closest('button') || (e.pointerType == 'mouse' && e.button)) return;
-    s = { el, k: el.dataset.k, i: +el.dataset.i, x: e.clientX, y: e.clientY, armed: 0, drag: 0 };
-    s.T = setTimeout(() => {
-      if (!s) return;
-      s.armed = 1;
-      el.classList.add('arm');
-      navigator.vibrate && navigator.vibrate(10);
-    }, 380);
+    dragged = false;
+    s = { el, k: el.dataset.k, i: +el.dataset.i, x: e.clientX, y: e.clientY, drag: 0 };
+    tapSame = el.dataset.k == 'a' && tmPrev === s.i;
   });
 
   window.addEventListener('pointermove', e => {
     if (!s) return;
-    let dx = e.clientX - s.x, dy = e.clientY - s.y;
-    if (!s.armed) {
-      if (Math.abs(dx) > 8 || Math.abs(dy) > 8) { clearTimeout(s.T); s = null; }
-      return;
-    }
     if (!s.drag) {
-      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      if (Math.abs(e.clientX - s.x) < 6 && Math.abs(e.clientY - s.y) < 6) return;
       startDrag();
     }
     s.c.style.left = e.clientX - s.ox + 'px';
@@ -581,10 +600,22 @@ const tec = ok => {
 
   window.addEventListener('pointerup', () => finish(false));
   window.addEventListener('pointercancel', () => finish(true));
-  m.addEventListener('touchmove', e => { if (s && s.armed) e.preventDefault(); }, { passive: false });
+  m.addEventListener('touchmove', e => { if (s && s.drag) e.preventDefault(); }, { passive: false });
+  m.addEventListener('scroll', tmClose);
   m.addEventListener('contextmenu', e => { if (e.target.closest('.tag[data-k]')) e.preventDefault(); });
-  // un toque en una burbuja no debe enfocar la casilla de escribir
-  m.addEventListener('click', e => { if (e.target.closest('.tag') && !e.target.closest('button')) e.stopPropagation(); }, true);
+
+  // un toque (sin arrastre) abre el menú del actor o edita al director
+  m.addEventListener('click', e => {
+    if (e.target.closest('button')) return;
+    let t = e.target.closest('.tag');
+    if (!t) return;
+    e.stopPropagation();
+    if (!t.dataset.k) return;
+    if (dragged || !ed) { dragged = false; return; }
+    let k = t.dataset.k, i = +t.dataset.i;
+    if (k == 'd') te('d', i);
+    else if (!tapSame) tmOpen(t, i);
+  }, true);
 })();
 // ===== fin burbujas =====
 
@@ -621,6 +652,19 @@ function dl() {
 }
 
 const BN = () => '', cw = () => {}, cx = () => {};
+
+async function upd() {
+  toast('Actualizando…');
+  try {
+    if ('serviceWorker' in navigator) {
+      for (let r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+    }
+    if (window.caches) {
+      for (let k of await caches.keys()) await caches.delete(k);
+    }
+  } catch (e) {}
+  location.reload();
+}
 
 function dw() {
   let a = document.createElement('a');
