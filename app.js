@@ -1,9 +1,16 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
-const VER = 'v20 · género principal';
+const VER = 'v21 · género fijo';
 
 let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
+
+const TMDB_GENRES = [
+  'Acción', 'Animación', 'Aventura', 'Bélica', 'Ciencia ficción',
+  'Comedia', 'Crimen', 'Documental', 'Drama', 'Familia',
+  'Fantasía', 'Historia', 'Misterio', 'Música', 'Película de TV',
+  'Romance', 'Suspense', 'Terror', 'Western'
+];
 
 const dbp = new Promise((ok, err) => {
   let r = indexedDB.open('kino_db', 1);
@@ -64,6 +71,9 @@ function ISTY() {
     .tag.dragc{position:fixed;margin:0;z-index:40;pointer-events:none;transform:scale(1.08);box-shadow:0 8px 22px #0006}
     .tag.ed{padding:0 6px}
     .sh .tb .tag input.te{font:inherit;color:inherit;background:transparent;border:0;outline:0;padding:5px 6px;margin:0;min-width:0;width:auto;flex:none;border-radius:99px}
+    .sh .row2 > label, .sh .row2 > .gcol{min-width:0}
+    .sh .gtb{min-height:44px;box-sizing:border-box;align-items:center;padding:4px 8px;gap:4px}
+    .sh .gtb select{appearance:none;-webkit-appearance:none;border:0;background:transparent;color:var(--m);font:inherit;font-size:16px;font-weight:600;padding:2px 6px;margin:0;width:auto;min-width:24px;flex:none;cursor:pointer}
     .tm{position:fixed;z-index:50;min-width:190px;background:var(--c);border:1px solid var(--l);border-radius:12px;box-shadow:0 8px 24px #0005;overflow:hidden}
     .tm button{display:flex;justify-content:space-between;align-items:center;width:100%;padding:12px 14px;border:0;background:none;color:var(--t);font:inherit;font-size:14px;text-align:left}
     .tm button+button{border-top:1px solid var(--l)}
@@ -488,7 +498,6 @@ function rd() {
   ed.year = g('fy');
   ab('a');
   ab('d');
-  ab('g');
   ed.act = ed.ca;
   ed.cast = ed.ca.map(a => a.n).join(', ');
   ed.dir = ed.dr.map(a => a.n).join(' / ');
@@ -533,8 +542,20 @@ ${x.id ? '' : `<div class="row2" style="margin-top:10px"><button class="chip${s 
 <div class="cvr"><div class="pw"><div class="pv" id="pv" onclick="pk()">${x.cover ? `<img src="${x.cover}" alt="">` : '<span class="plus">+</span>'}</div><div id="pm" class="pm"><button onclick="vc()">Ver portada</button><button onclick="cc()">Cambiar portada</button><button onclick="qc()">Quitar portada</button></div></div><input id="fl" type="file" accept="image/*" hidden onchange="pc(this)"></div>
 ${postersHtml}
 <p class="su" style="margin:12px 0 4px">Director/es</p><div class="tb" onclick="$('#facd').focus()"><span id="tgd">${TG('d')}</span><input id="facd" onkeydown="ak(event,'d')" onblur="ab('d')" enterkeyhint="done" autocomplete="off"></div>
-${I('fy', 'Año', x.year, 'inputmode="numeric"')}
-<p class="su" style="margin:12px 0 4px">Género/s</p><div class="tb" onclick="$('#facg').focus()"><span id="tgg">${TG('g')}</span><input id="facg" onkeydown="ak(event,'g')" onblur="ab('g')" enterkeyhint="done" autocomplete="off"></div><p id="gh" class="su" style="font-size:12px;margin:4px 0 0;display:${x.gr.length ? 'block' : 'none'}">El primer género (tono intenso) es el <b>principal</b> para los filtros. Toca otro para hacerlo principal, toca el principal para editarlo o arrastra para ordenar.</p>
+<div class="row2">
+  ${I('fy', 'Año', x.year, 'inputmode="numeric"')}
+  <div class="gcol">
+    <p class="su" style="margin:12px 0 4px">Género</p>
+    <div class="tb gtb">
+      <span id="tgg">${TG('g')}</span>
+      <select id="facg" onchange="ag(this)" aria-label="Añadir género">
+        <option value="">+</option>
+        ${TMDB_GENRES.map(g => `<option value="${E(g)}">${E(g)}</option>`).join('')}
+      </select>
+    </div>
+  </div>
+</div>
+<p id="gh" class="su" style="font-size:12px;margin:4px 0 0;display:${x.gr.length > 1 ? 'block' : 'none'}">El género destacado es el <b>principal</b> para los filtros. Toca otro para cambiarlo.</p>
 <p class="su" style="margin:12px 0 4px">Actores principales</p><div class="tb" onclick="$('#faca').focus()"><span id="tga">${TG('a')}</span><input id="faca" onkeydown="ak(event,'a')" onblur="ab('a')" enterkeyhint="done" autocomplete="off"></div><p id="th" class="su" style="font-size:12px;margin:4px 0 0;display:${x.ca.length ? 'block' : 'none'}">Toca un nombre para elegir su rol (<b>protagonista</b> en tono intenso, <b>co-protagonista</b> en tono medio) o editarlo. Arrástralo para cambiar el orden.</p>
 <label>Reseña<textarea id="fr" rows="3">${E(x.rev)}</textarea></label>
 <label>Estado<select id="fs"><option value="v" ${x.st != 'p' ? 'selected' : ''}>Terminada</option><option value="p" ${x.st == 'p' ? 'selected' : ''}>Pendiente</option></select></label>
@@ -597,7 +618,7 @@ const cl = () => { tmClose(); $('#m').innerHTML = ''; ed = null; tge = null; };
 const LK = { a: 'ca', d: 'dr', g: 'gr' };
 const TG = k => ed[LK[k]].map((a, i) => {
   let r = k == 'a' ? a.r : (k == 'g' && i === 0 ? 'p' : '');
-  if (tge && tge.k == k && tge.i == i) {
+  if (k !== 'g' && tge && tge.k == k && tge.i == i) {
     return `<span class="tag ${r} ed"><input id="te" class="te" value="${E(a.n)}" size="${Math.max(a.n.length, 3)}" autocomplete="off" autocapitalize="words" oninput="this.size=Math.max(this.value.length,3)" onkeydown="if(event.key=='Enter'){event.preventDefault();tec()}else if(event.key=='Escape'){tec(false)}" onblur="tec()"></span>`;
   }
   return `<span class="tag ${r}" data-k="${k}" data-i="${i}">${E(a.n)}<button onclick="event.stopPropagation();ra('${k}',${i})">✕</button></span>`;
@@ -605,9 +626,20 @@ const TG = k => ed[LK[k]].map((a, i) => {
 const tg = k => {
   $('#tg' + k).innerHTML = TG(k);
   if (k == 'a') $('#th').style.display = ed.ca.length ? 'block' : 'none';
-  if (k == 'g') $('#gh').style.display = ed.gr.length ? 'block' : 'none';
+  if (k == 'g') $('#gh').style.display = ed.gr.length > 1 ? 'block' : 'none';
 };
 const ra = (k, i) => { ed[LK[k]].splice(i, 1); tg(k); };
+const ag = sel => {
+  let v = sel.value;
+  sel.value = '';
+  if (!v || !ed) return;
+  if (!ed.gr.some(a => a.n.toLowerCase() === v.toLowerCase())) {
+    ed.gr.push({ n: v, r: '' });
+    tg('g');
+  } else {
+    toast('Ya está en la lista');
+  }
+};
 const cy = i => {
   let a = ed.ca[i];
   a.r = a.r == 'p' ? 'c' : a.r == 'c' ? '' : 'p';
@@ -615,7 +647,7 @@ const cy = i => {
 };
 const ab = k => {
   let i = $('#fac' + k);
-  if (!i || !ed) return;
+  if (!i || !ed || i.tagName !== 'INPUT') return;
   let L = ed[LK[k]], c = 0;
   i.value.split(k == 'd' ? /[,\/]/ : ',').map(s => s.trim()).filter(Boolean).forEach(v => {
     if (!L.some(a => a.n.toLowerCase() == v.toLowerCase())) {
@@ -638,6 +670,7 @@ const ak = (e, k) => {
 };
 
 const te = (k, i) => {
+  if (k === 'g') return;
   tge = { k, i };
   tg(k);
   let t = $('#te');
@@ -795,8 +828,6 @@ const tmOpen = (el, i) => {
       if (i > 0) {
         ed.gr.unshift(ed.gr.splice(i, 1)[0]);
         tg('g');
-      } else {
-        te('g', 0);
       }
     } else if (!tapSame) tmOpen(t, i);
   }, true);
