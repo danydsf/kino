@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
-const VER = 'v18 · tmdb en título';
+const VER = 'v20 · género principal';
 
 let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
 
@@ -51,6 +51,8 @@ const n = v => {
 const cov = x => x.cover
   ? `<img src="${x.cover}" alt="">`
   : `<div class="ph" style="background:linear-gradient(145deg,hsl(240,3%,${30 + x.id * 37 % 18}%),hsl(240,4%,${14 + x.id * 37 % 10}%))"><span>${E(x.title.slice(0, 1))}</span></div>`;
+
+const mainGenre = x => (x.genre || '').split(',')[0]?.trim() || '';
 
 function ISTY() {
   if ($('#tgst')) return;
@@ -198,9 +200,14 @@ function R() {
     ['s', 'Series']
   ].map(([k, t]) => `<button class="chip${f == k ? ' on' : ''}" onclick="f='${k}';R()">${t}</button>`).join('');
 
-  let G = [...new Set(D.flatMap(x => (x.genre || '').split(',').map(s => s.trim()).filter(Boolean)))].sort((a, b) => a.localeCompare(b, 'es'));
-  if (!G.includes(gf)) gf = '';
-  $('#gs').innerHTML = '<option value="">Géneros</option>' + G.map(k => `<option${k == gf ? ' selected' : ''}>${E(k)}</option>`).join('');
+  let gm = new Map();
+  D.map(mainGenre).filter(Boolean).forEach(g => {
+    let key = g.toLowerCase();
+    if (!gm.has(key)) gm.set(key, g);
+  });
+  let G = [...gm.values()].sort((a, b) => a.localeCompare(b, 'es'));
+  if (!G.some(k => k.toLowerCase() === gf.toLowerCase())) gf = '';
+  $('#gs').innerHTML = '<option value="">Géneros</option>' + G.map(k => `<option value="${E(k)}"${k.toLowerCase() == gf.toLowerCase() ? ' selected' : ''}>${E(k)}</option>`).join('');
 
   RYS();
 
@@ -211,7 +218,7 @@ function LS() {
   let L = D.filter(x =>
     (tab == 'p') == (x.st == 'p') &&
     (f == 'all' || x.type == f) &&
-    (!gf || (x.genre || '').split(',').map(s => s.trim()).includes(gf)) &&
+    (!gf || mainGenre(x).toLowerCase() === gf.toLowerCase()) &&
     my(x.year) &&
     (!q || [x.title, x.dir, x.cast, x.genre, x.year].join(' ').toLowerCase().includes(q))
   );
@@ -323,6 +330,19 @@ const getTmdbToken = () =>
   localStorage.getItem('kino_tmdb_token') ||
   '';
 
+function prioritizeGenres(list) {
+  let arr = [...list];
+  const promote = target => {
+    let idx = arr.findIndex(g => g.toLowerCase() === target);
+    if (idx > 0) arr.unshift(arr.splice(idx, 1)[0]);
+  };
+  const has = target => arr.some(g => g.toLowerCase() === target);
+  if (has('terror') && has('comedia')) promote('comedia');
+  if (has('animación')) promote('animación');
+  if (has('documental')) promote('documental');
+  return arr;
+}
+
 function ITMDB() {
   if (!$('#tmdbst')) {
     let st = document.createElement('style');
@@ -414,7 +434,10 @@ async function tmdbPick(tmdbId, mediaType) {
     ed.type = mediaType === 'tv' ? 's' : 'm';
     ed.title = f.title || f.name || '';
     ed.year = (f.release_date || f.first_air_date || '').slice(0, 4);
-    ed.genre = (f.genres || []).map(g => g.name).join(', ');
+
+    let rawGenres = (f.genres || []).map(g => g.name);
+    ed.gr = prioritizeGenres(rawGenres).map(n => ({ n, r: '' }));
+    ed.genre = ed.gr.map(g => g.n).join(', ');
 
     let dirs = mediaType === 'movie'
       ? (f.credits?.crew || []).filter(p => p.job === 'Director').map(p => p.name)
@@ -463,12 +486,13 @@ function rd() {
   let g = i => $('#' + i)?.value;
   ed.title = g('ft');
   ed.year = g('fy');
-  ed.genre = g('fg');
   ab('a');
   ab('d');
+  ab('g');
   ed.act = ed.ca;
   ed.cast = ed.ca.map(a => a.n).join(', ');
   ed.dir = ed.dr.map(a => a.n).join(' / ');
+  ed.genre = ed.gr.map(g => g.n).join(', ');
   ed.rev = g('fr');
   ed.st = g('fs');
   if ($('#fn')) ed.score = n(g('fn'));
@@ -495,6 +519,7 @@ function E2() {
   ITMDB();
   if (!ed.ca) ed.ca = AC(ed).map(a => ({ ...a }));
   if (!ed.dr) ed.dr = (ed.dir || '').split('/').map(s => s.trim()).filter(Boolean).map(n => ({ n, r: '' }));
+  if (!ed.gr) ed.gr = (ed.genre || '').split(',').map(s => s.trim()).filter(Boolean).map(n => ({ n, r: '' }));
   let x = ed;
   let s = x.type == 's';
   let I = (i, l, v, e = '') => `<label>${l}<input id="${i}" value="${E(v)}" ${e}></label>`;
@@ -508,7 +533,8 @@ ${x.id ? '' : `<div class="row2" style="margin-top:10px"><button class="chip${s 
 <div class="cvr"><div class="pw"><div class="pv" id="pv" onclick="pk()">${x.cover ? `<img src="${x.cover}" alt="">` : '<span class="plus">+</span>'}</div><div id="pm" class="pm"><button onclick="vc()">Ver portada</button><button onclick="cc()">Cambiar portada</button><button onclick="qc()">Quitar portada</button></div></div><input id="fl" type="file" accept="image/*" hidden onchange="pc(this)"></div>
 ${postersHtml}
 <p class="su" style="margin:12px 0 4px">Director/es</p><div class="tb" onclick="$('#facd').focus()"><span id="tgd">${TG('d')}</span><input id="facd" onkeydown="ak(event,'d')" onblur="ab('d')" enterkeyhint="done" autocomplete="off"></div>
-<div class="row2">${I('fy', 'Año', x.year, 'inputmode="numeric"')}${I('fg', 'Género', x.genre)}</div>
+${I('fy', 'Año', x.year, 'inputmode="numeric"')}
+<p class="su" style="margin:12px 0 4px">Género/s</p><div class="tb" onclick="$('#facg').focus()"><span id="tgg">${TG('g')}</span><input id="facg" onkeydown="ak(event,'g')" onblur="ab('g')" enterkeyhint="done" autocomplete="off"></div><p id="gh" class="su" style="font-size:12px;margin:4px 0 0;display:${x.gr.length ? 'block' : 'none'}">El primer género (tono intenso) es el <b>principal</b> para los filtros. Toca otro para hacerlo principal, toca el principal para editarlo o arrastra para ordenar.</p>
 <p class="su" style="margin:12px 0 4px">Actores principales</p><div class="tb" onclick="$('#faca').focus()"><span id="tga">${TG('a')}</span><input id="faca" onkeydown="ak(event,'a')" onblur="ab('a')" enterkeyhint="done" autocomplete="off"></div><p id="th" class="su" style="font-size:12px;margin:4px 0 0;display:${x.ca.length ? 'block' : 'none'}">Toca un nombre para elegir su rol (<b>protagonista</b> en tono intenso, <b>co-protagonista</b> en tono medio) o editarlo. Arrástralo para cambiar el orden.</p>
 <label>Reseña<textarea id="fr" rows="3">${E(x.rev)}</textarea></label>
 <label>Estado<select id="fs"><option value="v" ${x.st != 'p' ? 'selected' : ''}>Terminada</option><option value="p" ${x.st == 'p' ? 'selected' : ''}>Pendiente</option></select></label>
@@ -568,9 +594,9 @@ const ae = i => { rd(); ed.seasons[i].eps.push({ s: null }); E2(); };
 const de = (i, j) => { rd(); ed.seasons[i].eps.splice(j, 1); E2(); };
 const cl = () => { tmClose(); $('#m').innerHTML = ''; ed = null; tge = null; };
 
-const LK = { a: 'ca', d: 'dr' };
+const LK = { a: 'ca', d: 'dr', g: 'gr' };
 const TG = k => ed[LK[k]].map((a, i) => {
-  let r = k == 'a' ? a.r : '';
+  let r = k == 'a' ? a.r : (k == 'g' && i === 0 ? 'p' : '');
   if (tge && tge.k == k && tge.i == i) {
     return `<span class="tag ${r} ed"><input id="te" class="te" value="${E(a.n)}" size="${Math.max(a.n.length, 3)}" autocomplete="off" autocapitalize="words" oninput="this.size=Math.max(this.value.length,3)" onkeydown="if(event.key=='Enter'){event.preventDefault();tec()}else if(event.key=='Escape'){tec(false)}" onblur="tec()"></span>`;
   }
@@ -579,6 +605,7 @@ const TG = k => ed[LK[k]].map((a, i) => {
 const tg = k => {
   $('#tg' + k).innerHTML = TG(k);
   if (k == 'a') $('#th').style.display = ed.ca.length ? 'block' : 'none';
+  if (k == 'g') $('#gh').style.display = ed.gr.length ? 'block' : 'none';
 };
 const ra = (k, i) => { ed[LK[k]].splice(i, 1); tg(k); };
 const cy = i => {
@@ -764,7 +791,14 @@ const tmOpen = (el, i) => {
     if (dragged || !ed) { dragged = false; return; }
     let k = t.dataset.k, i = +t.dataset.i;
     if (k == 'd') te('d', i);
-    else if (!tapSame) tmOpen(t, i);
+    else if (k == 'g') {
+      if (i > 0) {
+        ed.gr.unshift(ed.gr.splice(i, 1)[0]);
+        tg('g');
+      } else {
+        te('g', 0);
+      }
+    } else if (!tapSame) tmOpen(t, i);
   }, true);
 })();
 
@@ -773,6 +807,7 @@ function sv() {
   if (!ed.title.trim()) return toast('Falta el título');
   delete ed.ca;
   delete ed.dr;
+  delete ed.gr;
   delete ed.tmdbPosters;
   if (!ed.id) {
     ed.id = Date.now();
