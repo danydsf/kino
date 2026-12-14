@@ -507,6 +507,83 @@ input, select, textarea {
   padding: 6px;
 }
 
+/* ===== Burbujas de actores y directores: arrastrar, menú y edición ===== */
+.tb .tag[data-k] {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+  cursor: pointer;
+}
+
+/* hueco punteado mientras se arrastra */
+.tag.tph {
+  background: transparent;
+  border: 2px dashed var(--m);
+  box-sizing: border-box;
+  padding: 0;
+}
+
+/* copia flotante que sigue al dedo o al ratón */
+.tag.dragc {
+  position: fixed;
+  margin: 0;
+  z-index: 40;
+  pointer-events: none;
+  transform: scale(1.08);
+  box-shadow: 0 8px 22px #0006;
+}
+
+/* burbuja en modo edición del nombre */
+.tag.ed {
+  padding: 0 6px;
+}
+
+.sh .tb .tag input.te {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  padding: 5px 6px;
+  margin: 0;
+  min-width: 0;
+  width: auto;
+  flex: none;
+  border-radius: 99px;
+}
+
+/* menú que aparece al tocar un actor */
+.tm {
+  position: fixed;
+  z-index: 50;
+  min-width: 190px;
+  background: var(--c);
+  border: 1px solid var(--l);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px #0005;
+  overflow: hidden;
+}
+
+.tm button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  background: none;
+  color: var(--t);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+}
+
+.tm button + button {
+  border-top: 1px solid var(--l);
+}
+/* ===== fin burbujas ===== */
+
 .sm {
   border: 0;
   background: var(--l);
