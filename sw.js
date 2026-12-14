@@ -1,4 +1,4 @@
-const C = 'kino-v5';
+const C = 'kino-v6';
 const A = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'assets/logo-dark.png', 'assets/logo-light.png'];
 
 self.addEventListener('install', e => {
