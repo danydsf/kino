@@ -146,8 +146,7 @@ function RYS() {
 
   let cur = D.filter(x => (tab == 'p') == (x.st == 'p') && (f == 'all' || x.type == f));
 
-  // CORREGIDO: las décadas se calculan solo con lo que se ve ahora (pestaña y tipo),
-  // no con todos los títulos. Así no salen décadas de películas pendientes en Vistas.
+  // CORREGIDO: las décadas se calculan solo con lo que se ve ahora (pestaña y tipo)
   let allYears = cur.map(x => parseInt(String(x.year || '').trim(), 10)).filter(y => !isNaN(y));
   let decs = [...new Set(allYears.map(y => Math.floor(y / 10) * 10))].sort((a, b) => b - a);
   if (!decs.length) decs = [Math.floor(new Date().getFullYear() / 10) * 10];
@@ -322,6 +321,132 @@ function im() {
 }
 
 function op(id) {
+  // Integración TMDB
+let tmdbTimer = null;
+
+const getTmdbToken = () =>
+  (typeof TMDB_TOKEN !== 'undefined' && TMDB_TOKEN) ||
+  localStorage.getItem('kino_tmdb_token') ||
+  '';
+
+function ITMDB() {
+  if ($('#tmdbst')) return;
+  let st = document.createElement('style');
+  st.id = 'tmdbst';
+  st.textContent = `
+    .tmdb-w{position:relative;margin-top:12px}
+    .tmdb-in{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:12px;border:1px solid var(--l);background:var(--c);color:var(--t);font:inherit;font-size:14px}
+    .tmdb-dd{position:absolute;left:0;right:0;top:calc(100% + 6px);background:var(--c);border:1px solid var(--l);border-radius:14px;box-shadow:0 12px 28px #0006;max-height:290px;overflow-y:auto;z-index:60;display:none}
+    .tmdb-it{display:flex;align-items:center;gap:10px;padding:8px 10px;cursor:pointer;border-bottom:1px solid var(--l)}
+    .tmdb-it:last-child{border-bottom:0}
+    .tmdb-it:hover{background:var(--l)}
+    .tmdb-it img,.tmdb-ph{width:36px;height:54px;border-radius:6px;object-fit:cover;flex:none;background:var(--l)}
+    .tmdb-tx{min-width:0;flex:1}
+    .tmdb-tx b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .tmdb-tx small{font-size:12px;color:var(--m)}
+    .tmdb-ps{display:flex;gap:8px;overflow-x:auto;padding:8px 2px 4px;margin-top:6px}
+    .tmdb-ps img{width:54px;height:81px;border-radius:8px;object-fit:cover;flex:none;cursor:pointer;border:2px solid transparent;opacity:.75;transition:.15s}
+    .tmdb-ps img.on{border-color:var(--a);opacity:1;transform:scale(1.04)}
+  `;
+  document.head.appendChild(st);
+}
+
+function tmdbSearch(val) {
+  clearTimeout(tmdbTimer);
+  let dd = $('#tmdb-dd');
+  if (!dd) return;
+  let qTxt = val.trim();
+  if (qTxt.length < 2) {
+    dd.style.display = 'none';
+    dd.innerHTML = '';
+    return;
+  }
+  tmdbTimer = setTimeout(async () => {
+    let tk = getTmdbToken();
+    if (!tk) return toast('Falta el token de TMDB');
+    dd.style.display = 'block';
+    dd.innerHTML = '<div style="padding:12px;font-size:13px;color:var(--m)">Buscando…</div>';
+    try {
+      let res = await fetch(`https://api.themoviedb.org/3/search/multi?query=${encodeURIComponent(qTxt)}&language=es-ES`, {
+        headers: { Authorization: `Bearer ${tk}` }
+      });
+      if (!res.ok) throw 0;
+      let data = await res.json();
+      let items = (data.results || []).filter(x => x.media_type === 'movie' || x.media_type === 'tv').slice(0, 8);
+      if (!items.length) {
+        dd.innerHTML = '<div style="padding:12px;font-size:13px;color:var(--m)">Sin resultados</div>';
+        return;
+      }
+      dd.innerHTML = items.map(it => {
+        let title = it.title || it.name || '';
+        let yr = (it.release_date || it.first_air_date || '').slice(0, 4);
+        let tipo = it.media_type === 'tv' ? 'Serie' : 'Película';
+        let img = it.poster_path
+          ? `<img src="https://image.tmdb.org/t/p/w92${it.poster_path}" alt="">`
+          : '<div class="tmdb-ph"></div>';
+        return `<div class="tmdb-it" onclick="tmdbPick(${it.id},'${it.media_type}')">${img}<div class="tmdb-tx"><b>${E(title)}</b><small>${tipo}${yr ? ' · ' + yr : ''}</small></div></div>`;
+      }).join('');
+    } catch (e) {
+      dd.innerHTML = '<div style="padding:12px;font-size:13px;color:var(--m)">Error al conectar con TMDB</div>';
+    }
+  }, 350);
+}
+
+async function tmdbPick(tmdbId, mediaType) {
+  let tk = getTmdbToken();
+  if (!tk) return toast('Falta el token de TMDB');
+  let dd = $('#tmdb-dd');
+  if (dd) dd.style.display = 'none';
+  toast('Cargando ficha…');
+
+  try {
+    let res = await fetch(`https://api.themoviedb.org/3/${mediaType}/${tmdbId}?language=es-ES&append_to_response=credits,images&include_image_language=es,en,null`, {
+      headers: { Authorization: `Bearer ${tk}` }
+    });
+    if (!res.ok) throw 0;
+    let f = await res.json();
+
+    ed.st = $('#fs')?.value || ed.st;
+    ed.rev = $('#fr')?.value || ed.rev;
+    ed.type = mediaType === 'tv' ? 's' : 'm';
+    ed.title = f.title || f.name || '';
+    ed.year = (f.release_date || f.first_air_date || '').slice(0, 4);
+    ed.genre = (f.genres || []).map(g => g.name).join(', ');
+
+    let dirs = mediaType === 'movie'
+      ? (f.credits?.crew || []).filter(p => p.job === 'Director').map(p => p.name)
+      : (f.created_by || []).map(p => p.name);
+    ed.dr = [...new Set(dirs)].map(n => ({ n, r: '' }));
+
+    ed.ca = (f.credits?.cast || []).slice(0, 8).map(a => ({ n: a.name, r: '' }));
+
+    let posters = (f.images?.posters || []).slice(0, 18).map(p => `https://image.tmdb.org/t/p/w500${p.file_path}`);
+    if (!posters.length && f.poster_path) posters = [`https://image.tmdb.org/t/p/w500${f.poster_path}`];
+    ed.tmdbPosters = posters;
+    if (posters.length) ed.cover = posters[0];
+
+    if (ed.type === 's') {
+      let validSeasons = (f.seasons || []).filter(s => s.season_number > 0 && s.episode_count > 0);
+      ed.seasons = validSeasons.length
+        ? validSeasons.map(s => ({ m: null, eps: Array.from({ length: s.episode_count }, () => ({ s: null })) }))
+        : [{ m: null, eps: [] }];
+    }
+
+    E2();
+    toast('Datos cargados');
+  } catch (e) {
+    toast('No se pudo cargar la ficha');
+  }
+}
+
+function tmdbSetPoster(url) {
+  ed.cover = url;
+  pvr();
+  document.querySelectorAll('.tmdb-ps img').forEach(img => {
+    img.classList.toggle('on', img.src === url);
+  });
+}
+// Fin integración TMDB
   ed = id
     ? JSON.parse(JSON.stringify(D.find(x => x.id == id)))
     : { id: 0, type: 'm', title: '', dir: '', year: '', genre: '', cast: '', rev: '', score: null, m: null, seasons: [], cover: '', st: tab == 'p' ? 'p' : 'v', t: Date.now() };
@@ -362,16 +487,23 @@ const SE = () => {
 };
 
 function E2() {
+  function E2() {
+  ITMDB();
   if (!ed.ca) ed.ca = AC(ed).map(a => ({ ...a }));
   if (!ed.dr) ed.dr = (ed.dir || '').split('/').map(s => s.trim()).filter(Boolean).map(n => ({ n, r: '' }));
   let x = ed;
   let s = x.type == 's';
   let I = (i, l, v, e = '') => `<label>${l}<input id="${i}" value="${E(v)}" ${e}></label>`;
+  let postersHtml = (x.tmdbPosters && x.tmdbPosters.length > 1)
+    ? `<div class="tmdb-ps">${x.tmdbPosters.map(u => `<img src="${u}" class="${x.cover === u ? 'on' : ''}" onclick="tmdbSetPoster('${u}')" alt="">`).join('')}</div>`
+    : '';
 
   $('#m').innerHTML = `<div class="sh"><div class="hd" style="justify-content:flex-end"><button class="x" onclick="cl()">✕</button></div>
+<div class="tmdb-w"><input id="tmdb-q" class="tmdb-in" type="search" placeholder="🔎 Autocompletar desde TMDB…" oninput="tmdbSearch(this.value)" autocomplete="off"><div id="tmdb-dd" class="tmdb-dd"></div></div>
 ${x.id ? '' : `<div class="row2" style="margin-top:10px"><button class="chip${s ? '' : ' on'}" onclick="ty('m')">Película</button><button class="chip${s ? ' on' : ''}" onclick="ty('s')">Serie</button></div>`}
 <textarea id="ft" class="ttl" rows="1" placeholder="Título" oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px'" onkeydown="if(event.key=='Enter'){event.preventDefault();this.blur()}">${E(x.title)}</textarea>
 <div class="cvr"><div class="pw"><div class="pv" id="pv" onclick="pk()">${x.cover ? `<img src="${x.cover}" alt="">` : '<span class="plus">+</span>'}</div><div id="pm" class="pm"><button onclick="vc()">Ver portada</button><button onclick="cc()">Cambiar portada</button><button onclick="qc()">Quitar portada</button></div></div><input id="fl" type="file" accept="image/*" hidden onchange="pc(this)"></div>
+${postersHtml}
 <p class="su" style="margin:12px 0 4px">Director/es</p><div class="tb" onclick="$('#facd').focus()"><span id="tgd">${TG('d')}</span><input id="facd" onkeydown="ak(event,'d')" onblur="ab('d')" enterkeyhint="done" autocomplete="off"></div>
 <div class="row2">${I('fy', 'Año', x.year, 'inputmode="numeric"')}${I('fg', 'Género', x.genre)}</div>
 <p class="su" style="margin:12px 0 4px">Actores principales</p><div class="tb" onclick="$('#faca').focus()"><span id="tga">${TG('a')}</span><input id="faca" onkeydown="ak(event,'a')" onblur="ab('a')" enterkeyhint="done" autocomplete="off"></div><p id="th" class="su" style="font-size:12px;margin:4px 0 0;display:${x.ca.length ? 'block' : 'none'}">Toca un nombre para elegir su rol (<b>protagonista</b> en tono intenso, <b>co-protagonista</b> en tono medio) o editarlo. Arrástralo para cambiar el orden.</p>
@@ -384,7 +516,7 @@ ${s ? SE() : I('fn', 'Nota', x.score ?? '', 'inputmode="decimal"')}
   tt.style.height = 'auto';
   tt.style.height = tt.scrollHeight + 'px';
 }
-
+  
 function pc(inp) {
   let fl = inp.files[0];
   if (!fl) return;
@@ -645,6 +777,7 @@ function sv() {
   if (!ed.title.trim()) return toast('Falta el título');
   delete ed.ca;
   delete ed.dr;
+  delete ed.tmdbPosters;
   if (!ed.id) {
     ed.id = Date.now();
     D.push(ed);
