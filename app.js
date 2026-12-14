@@ -14,7 +14,7 @@ const MAIN_GENRES = [
 ];
 
 const SUB_GENRES = [
-  'Artes marciales', 'Aventura', 'Catástrofes', 'Concurso', 'Crimen',
+  'Artes marciales', 'Aventura', 'Catástrofes','Crimen',
   'Cyberpunk', 'Deporte', 'Distopía', 'Espionaje', 'Experimental',
   'Falso documental', 'Familia', 'Fantasía oscura', 'Historia', 'Infantil',
   'Judicial', 'Médico', 'Misterio', 'Navidad', 'Policiaco', 'Política',
