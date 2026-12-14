@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
-const VER = 'v12 · menú y arrastre directo';
+const VER = 'v13 · estilos incluidos';
 
 let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
 
@@ -51,6 +51,27 @@ const n = v => {
 const cov = x => x.cover
   ? `<img src="${x.cover}" alt="">`
   : `<div class="ph" style="background:linear-gradient(145deg,hsl(240,3%,${30 + x.id * 37 % 18}%),hsl(240,4%,${14 + x.id * 37 % 10}%))"><span>${E(x.title.slice(0, 1))}</span></div>`;
+
+
+/* Estilos de las burbujas (actores y directores). Van aquí dentro para que funcionen
+   aunque styles.css no se haya actualizado. */
+function ISTY() {
+  if ($('#tgst')) return;
+  let st = document.createElement('style');
+  st.id = 'tgst';
+  st.textContent = `
+    .tb .tag[data-k]{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;cursor:pointer}
+    .tag.tph{background:transparent;border:2px dashed var(--m);box-sizing:border-box;padding:0}
+    .tag.dragc{position:fixed;margin:0;z-index:40;pointer-events:none;transform:scale(1.08);box-shadow:0 8px 22px #0006}
+    .tag.ed{padding:0 6px}
+    .sh .tb .tag input.te{font:inherit;color:inherit;background:transparent;border:0;outline:0;padding:5px 6px;margin:0;min-width:0;width:auto;flex:none;border-radius:99px}
+    .tm{position:fixed;z-index:50;min-width:190px;background:var(--c);border:1px solid var(--l);border-radius:12px;box-shadow:0 8px 24px #0005;overflow:hidden}
+    .tm button{display:flex;justify-content:space-between;align-items:center;width:100%;padding:12px 14px;border:0;background:none;color:var(--t);font:inherit;font-size:14px;text-align:left}
+    .tm button+button{border-top:1px solid var(--l)}
+  `;
+  document.head.appendChild(st);
+}
+ISTY();
 
 function toast(t) {
   let e = $('#to');
@@ -818,6 +839,12 @@ document.addEventListener('click', () => {
     }
   } catch (e) {}
   R();
+  try {
+    if (localStorage.getItem('kino_ver') !== VER) {
+      localStorage.setItem('kino_ver', VER);
+      toast('Kino actualizada · ' + VER);
+    }
+  } catch (e) {}
 })();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
