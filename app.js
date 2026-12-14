@@ -1,15 +1,25 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
-const VER = 'v22 · año y género';
+const VER = 'v23 · subgéneros';
 
 let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
 
-const TMDB_GENRES = [
-  'Acción', 'Animación', 'Aventura', 'Bélica', 'Ciencia ficción',
-  'Comedia', 'Crimen', 'Documental', 'Drama', 'Familia',
-  'Fantasía', 'Historia', 'Misterio', 'Música', 'Película de TV',
-  'Romance', 'Suspense', 'Terror', 'Western'
+const MAIN_GENRES = [
+  'Acción', 'Animación', 'Anime', 'Aventura', 'Bélica', 'Biografía',
+  'Biopic musical', 'Ciencia ficción', 'Cine mudo', 'Comedia',
+  'Comedia dramática', 'Comedia negra', 'Comedia romántica', 'Documental',
+  'Drama', 'Fantasía', 'Musical', 'Neo-noire', 'Noire', 'Romance',
+  'Superhéroes', 'Suspense', 'Terror', 'Western'
+];
+
+const SUB_GENRES = [
+  'Artes marciales', 'Aventura', 'Catástrofes', 'Concurso', 'Crimen',
+  'Cyberpunk', 'Deporte', 'Distopía', 'Espionaje', 'Experimental',
+  'Falso documental', 'Familia', 'Fantasía oscura', 'Historia', 'Infantil',
+  'Judicial', 'Médico', 'Misterio', 'Navidad', 'Policiaco', 'Política',
+  'Postapocalíptico', 'Psicológico', 'Road movie', 'Sátira', 'Slasher',
+  'Sobrenatural', 'Zombis'
 ];
 
 const dbp = new Promise((ok, err) => {
@@ -76,9 +86,19 @@ function ISTY() {
     .sh .ag-lbl{font-size:13px;color:var(--m);margin:0 0 4px;line-height:1.2}
     .sh .ay-box,.sh .gtb{box-sizing:border-box;width:100%;min-height:44px;margin:0;border:1px solid var(--l);border-radius:12px;background:var(--c);display:flex;align-items:center}
     .sh .ay-box{padding:5px 10px;justify-content:center;text-align:center;color:var(--t);font-size:15px;user-select:none;-webkit-user-select:none;cursor:default}
-    .sh .gtb{padding:5px 8px;flex-wrap:wrap;gap:5px}
+    .sh .gtb{padding:5px 8px;flex-wrap:wrap;gap:5px;cursor:pointer}
     .sh .gtb #tgg{display:contents}
-    .sh .gtb select{appearance:none;-webkit-appearance:none;border:0;background:transparent;color:var(--m);font:inherit;font-size:17px;font-weight:600;padding:0 6px;margin:0;width:auto;min-width:24px;height:28px;line-height:28px;flex:none;cursor:pointer}
+    .sh .gtb .gadd{border:0;background:transparent;color:var(--m);font:inherit;font-size:18px;font-weight:600;padding:0 6px;margin:0;height:28px;line-height:28px;flex:none;cursor:pointer}
+    .gm{position:fixed;z-index:65;width:238px;max-width:calc(100vw - 16px);background:var(--c);border:1px solid var(--l);border-radius:14px;box-shadow:0 10px 28px #0006;padding:6px;overflow:hidden}
+    .gm-lb{font-size:11px;color:var(--m);padding:4px 10px 6px;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+    .gm-bk{width:100%;border:0;background:none;color:var(--m);font:inherit;font-size:13px;padding:7px 10px;border-radius:9px;display:flex;align-items:center;gap:4px;cursor:pointer;text-align:left;margin-bottom:2px}
+    .gm-bk:hover{background:var(--l)}
+    .gm-ls{max-height:245px;overflow-y:auto;-webkit-overflow-scrolling:touch}
+    .gm-cat,.gm-it{width:100%;border:0;background:none;color:var(--t);font:inherit;font-size:14px;padding:10px;border-radius:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;text-align:left}
+    .gm-cat:hover,.gm-it:hover{background:var(--l)}
+    .gm-cat small{font-size:12px;color:var(--m);flex:none}
+    .gm-it.on{font-weight:600}
+    .gm-it i{font-style:normal;font-size:13px;color:var(--a);flex:none}
     .tm{position:fixed;z-index:50;min-width:190px;background:var(--c);border:1px solid var(--l);border-radius:12px;box-shadow:0 8px 24px #0005;overflow:hidden}
     .tm button{display:flex;justify-content:space-between;align-items:center;width:100%;padding:12px 14px;border:0;background:none;color:var(--t);font:inherit;font-size:14px;text-align:left}
     .tm button+button{border-top:1px solid var(--l)}
@@ -346,13 +366,26 @@ const getTmdbToken = () =>
   '';
 
 function prioritizeGenres(list) {
-  let arr = [...list];
+  let mapped = list.map(g => g.toLowerCase() === 'música' ? 'Musical' : g);
+  let seen = new Set();
+  let unique = mapped.filter(g => {
+    let k = g.toLowerCase();
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  const isMain = g => MAIN_GENRES.some(m => m.toLowerCase() === g.toLowerCase());
+  let mains = unique.filter(isMain);
+  let subs = unique.filter(g => !isMain(g));
+  let arr = [...mains, ...subs];
+
   const promote = target => {
     let idx = arr.findIndex(g => g.toLowerCase() === target);
     if (idx > 0) arr.unshift(arr.splice(idx, 1)[0]);
   };
   const has = target => arr.some(g => g.toLowerCase() === target);
   if (has('terror') && has('comedia')) promote('comedia');
+  if (has('anime')) promote('anime');
   if (has('animación')) promote('animación');
   if (has('documental')) promote('documental');
   return arr;
@@ -553,12 +586,9 @@ ${postersHtml}
   </div>
   <div class="ag-col">
     <span class="ag-lbl">Género</span>
-    <div class="tb gtb">
+    <div class="tb gtb" onclick="gmOpen(event)">
       <span id="tgg">${TG('g')}</span>
-      <select id="facg" onchange="ag(this)" aria-label="Añadir género">
-        <option value="">+</option>
-        ${TMDB_GENRES.map(g => `<option value="${E(g)}">${E(g)}</option>`).join('')}
-      </select>
+      <button type="button" id="facg" class="gadd" aria-label="Añadir género">+</button>
     </div>
   </div>
 </div>
@@ -620,7 +650,7 @@ const ts = v => {
 };
 const ae = i => { rd(); ed.seasons[i].eps.push({ s: null }); E2(); };
 const de = (i, j) => { rd(); ed.seasons[i].eps.splice(j, 1); E2(); };
-const cl = () => { tmClose(); $('#m').innerHTML = ''; ed = null; tge = null; };
+const cl = () => { tmClose(); gmClose(); $('#m').innerHTML = ''; ed = null; tge = null; };
 
 const LK = { a: 'ca', d: 'dr', g: 'gr' };
 const TG = k => ed[LK[k]].map((a, i) => {
@@ -636,17 +666,76 @@ const tg = k => {
   if (k == 'g') $('#gh').style.display = ed.gr.length > 1 ? 'block' : 'none';
 };
 const ra = (k, i) => { ed[LK[k]].splice(i, 1); tg(k); };
-const ag = sel => {
-  let v = sel.value;
-  sel.value = '';
-  if (!v || !ed) return;
-  if (!ed.gr.some(a => a.n.toLowerCase() === v.toLowerCase())) {
-    ed.gr.push({ n: v, r: '' });
-    tg('g');
+
+let gmCatState = null, gmAnchor = null;
+function gmClose() {
+  let g = document.getElementById('gm');
+  if (g) g.remove();
+  gmCatState = null;
+  gmAnchor = null;
+}
+function gmPlace() {
+  let d = document.getElementById('gm');
+  if (!d || !gmAnchor) return;
+  let r = gmAnchor.getBoundingClientRect();
+  let w = d.offsetWidth, h = d.offsetHeight;
+  let left = Math.min(Math.max(8, r.right - w), innerWidth - w - 8);
+  let top = r.bottom + 6;
+  if (top + h > innerHeight - 8) top = Math.max(8, r.top - h - 6);
+  d.style.left = left + 'px';
+  d.style.top = top + 'px';
+}
+function gmRender() {
+  let d = document.getElementById('gm');
+  if (!d || !ed) return;
+  if (!gmCatState) {
+    d.innerHTML = `<div class="gm-lb">Añadir género</div>
+      <button type="button" class="gm-cat" onclick="gmCat('main')"><span>Géneros principales</span><small>${MAIN_GENRES.length} ›</small></button>
+      <button type="button" class="gm-cat" onclick="gmCat('sub')"><span>Subgéneros</span><small>${SUB_GENRES.length} ›</small></button>`;
   } else {
-    toast('Ya está en la lista');
+    let list = gmCatState === 'main' ? MAIN_GENRES : SUB_GENRES;
+    let title = gmCatState === 'main' ? 'Géneros principales' : 'Subgéneros';
+    d.innerHTML = `<button type="button" class="gm-bk" onclick="gmCat(null)">← Categorías</button>
+      <div class="gm-lb">${title}</div>
+      <div class="gm-ls">${list.map(g => {
+        let on = ed.gr.some(a => a.n.toLowerCase() === g.toLowerCase());
+        return `<button type="button" class="gm-it${on ? ' on' : ''}" onclick="gmPick('${E(g)}')"><span>${E(g)}</span>${on ? '<i>✓</i>' : ''}</button>`;
+      }).join('')}</div>`;
   }
-};
+  gmPlace();
+}
+function gmOpen(e) {
+  if (e) e.stopPropagation();
+  if (!ed) return;
+  let existing = document.getElementById('gm');
+  if (existing) {
+    gmClose();
+    return;
+  }
+  tmClose();
+  gmCatState = null;
+  gmAnchor = $('.gtb');
+  let d = document.createElement('div');
+  d.id = 'gm';
+  d.className = 'gm';
+  document.body.appendChild(d);
+  gmRender();
+}
+function gmCat(cat) {
+  gmCatState = cat;
+  gmRender();
+}
+function gmPick(v) {
+  if (!v || !ed) return;
+  let idx = ed.gr.findIndex(a => a.n.toLowerCase() === v.toLowerCase());
+  if (idx >= 0) {
+    ed.gr.splice(idx, 1);
+  } else {
+    ed.gr.push({ n: v, r: '' });
+  }
+  tg('g');
+  gmClose();
+}
 const cy = i => {
   let a = ed.ca[i];
   a.r = a.r == 'p' ? 'c' : a.r == 'c' ? '' : 'p';
@@ -770,6 +859,7 @@ const tmOpen = (el, i) => {
     s.ox = s.x - r.left;
     s.oy = s.y - r.top;
     tmClose();
+    gmClose();
   };
 
   const finish = cancel => {
@@ -795,6 +885,8 @@ const tmOpen = (el, i) => {
     let t = document.getElementById('tm');
     tmPrev = t ? +t.dataset.i : -1;
     if (t && !e.target.closest('#tm')) t.remove();
+    let g = document.getElementById('gm');
+    if (g && !e.target.closest('#gm') && !e.target.closest('.gtb')) gmClose();
   }, true);
 
   m.addEventListener('pointerdown', e => {
@@ -819,7 +911,7 @@ const tmOpen = (el, i) => {
   window.addEventListener('pointerup', () => finish(false));
   window.addEventListener('pointercancel', () => finish(true));
   m.addEventListener('touchmove', e => { if (s && s.drag) e.preventDefault(); }, { passive: false });
-  m.addEventListener('scroll', tmClose);
+  m.addEventListener('scroll', () => { tmClose(); gmClose(); });
   m.addEventListener('contextmenu', e => { if (e.target.closest('.tag[data-k]')) e.preventDefault(); });
 
   m.addEventListener('click', e => {
@@ -832,6 +924,7 @@ const tmOpen = (el, i) => {
     let k = t.dataset.k, i = +t.dataset.i;
     if (k == 'd') te('d', i);
     else if (k == 'g') {
+      gmClose();
       if (i > 0) {
         ed.gr.unshift(ed.gr.splice(i, 1)[0]);
         tg('g');
