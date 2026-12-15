@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
-const VER = 'v24 · géneros horizontal';
+const VER = 'v25 · orden al terminar';
 
 let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
 
@@ -14,7 +14,7 @@ const MAIN_GENRES = [
 ];
 
 const SUB_GENRES = [
-  'Artes marciales', 'Aventura', 'Catástrofes','Crimen',
+  'Artes marciales', 'Aventura', 'Catástrofes', 'Concurso', 'Crimen',
   'Cyberpunk', 'Deporte', 'Distopía', 'Espionaje', 'Experimental',
   'Falso documental', 'Familia', 'Fantasía oscura', 'Historia', 'Infantil',
   'Judicial', 'Médico', 'Misterio', 'Navidad', 'Policiaco', 'Política',
@@ -953,10 +953,14 @@ function sv() {
   delete ed.tmdbPosters;
   if (!ed.id) {
     ed.id = Date.now();
+    ed.t = Date.now();
     D.push(ed);
   } else {
     let i = D.findIndex(x => x.id == ed.id);
-    if (i >= 0 && D[i].score !== ed.score) delete ed.ro;
+    if (i >= 0) {
+      if (D[i].st === 'p' && ed.st !== 'p') ed.t = Date.now();
+      if (D[i].score !== ed.score) delete ed.ro;
+    }
     i < 0 ? D.push(ed) : D[i] = ed;
   }
   save();
