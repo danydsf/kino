@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
-const VER = 'v26 · tráiler';
+const VER = 'v27 · tráiler corregido';
 
 let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
 
@@ -83,7 +83,7 @@ function ISTY() {
     .sh .tb .tag input.te{font:inherit;color:inherit;background:transparent;border:0;outline:0;padding:5px 6px;margin:0;min-width:0;width:auto;flex:none;border-radius:99px}
     .sh .cvr{display:flex;align-items:center;gap:12px}
     .sh .cvr .pw{flex:none}
-    .sh .trw{flex:1;min-width:0;max-width:295px;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:#000;border:1px solid var(--l)}
+    .sh .trw{flex:1;min-width:0;max-width:295px;min-height:115px;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:#000;border:1px solid var(--l)}
     .sh .trw iframe{width:100%;height:100%;border:0;display:block}
     .sh .ag-row{display:grid;grid-template-columns:86px minmax(0,1fr);gap:10px;margin-top:12px;align-items:start}
     .sh .ag-col{display:flex;flex-direction:column;min-width:0}
@@ -494,11 +494,17 @@ async function tmdbPick(tmdbId, mediaType) {
   toast('Cargando ficha…');
 
   try {
-    let res = await fetch(`https://api.themoviedb.org/3/${mediaType}/${tmdbId}?language=es-ES&append_to_response=credits,images,videos&include_image_language=es,en,null&include_video_language=es,en,null`, {
-      headers: { Authorization: `Bearer ${tk}` }
-    });
+    let [res, vRes] = await Promise.all([
+      fetch(`https://api.themoviedb.org/3/${mediaType}/${tmdbId}?language=es-ES&append_to_response=credits,images&include_image_language=es,en,null`, {
+        headers: { Authorization: `Bearer ${tk}` }
+      }),
+      fetch(`https://api.themoviedb.org/3/${mediaType}/${tmdbId}/videos`, {
+        headers: { Authorization: `Bearer ${tk}` }
+      })
+    ]);
     if (!res.ok) throw 0;
     let f = await res.json();
+    let vData = vRes.ok ? await vRes.json() : { results: [] };
 
     ed.st = $('#fs')?.value || ed.st;
     ed.rev = $('#fr')?.value || ed.rev;
@@ -522,7 +528,7 @@ async function tmdbPick(tmdbId, mediaType) {
     ed.tmdbPosters = posters;
     if (posters.length) ed.cover = posters[0];
 
-    ed.trailer = pickTrailer(f.videos?.results || []);
+    ed.trailer = pickTrailer(vData.results || []);
 
     if (ed.type === 's') {
       let validSeasons = (f.seasons || []).filter(s => s.season_number > 0 && s.episode_count > 0);
@@ -536,6 +542,43 @@ async function tmdbPick(tmdbId, mediaType) {
   } catch (e) {
     toast('No se pudo cargar la ficha');
   }
+}
+
+async function tmdbAutoTrailer(item) {
+  let tk = getTmdbToken();
+  if (!tk || !item || !item.title) return;
+  let mediaType = item.type === 's' ? 'tv' : 'movie';
+  try {
+    let qUrl = `https://api.themoviedb.org/3/search/${mediaType}?query=${encodeURIComponent(item.title)}&language=es-ES${item.year ? `&${mediaType === 'movie' ? 'year' : 'first_air_date_year'}=${encodeURIComponent(item.year)}` : ''}`;
+    let sRes = await fetch(qUrl, { headers: { Authorization: `Bearer ${tk}` } });
+    if (!sRes.ok) return;
+    let sData = await sRes.json();
+    let hit = (sData.results || [])[0];
+    if (!hit) return;
+    let vRes = await fetch(`https://api.themoviedb.org/3/${mediaType}/${hit.id}/videos`, {
+      headers: { Authorization: `Bearer ${tk}` }
+    });
+    if (!vRes.ok) return;
+    let vData = await vRes.json();
+    let key = pickTrailer(vData.results || []);
+    if (!key) return;
+    let orig = D.find(x => x.id == item.id);
+    if (orig && !orig.trailer) {
+      orig.trailer = key;
+      save();
+    }
+    if (ed && ed.id == item.id && !ed.trailer) {
+      ed.trailer = key;
+      let cvr = $('#m .cvr');
+      if (cvr && !cvr.querySelector('.trw')) {
+        let div = document.createElement('div');
+        div.className = 'trw';
+        div.innerHTML = `<iframe src="https://www.youtube.com/embed/${E(key)}?rel=0&playsinline=1" title="Tráiler" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`;
+        let fl = $('#fl');
+        cvr.insertBefore(div, fl || null);
+      }
+    }
+  } catch (e) {}
 }
 
 function tmdbSetPoster(url) {
@@ -552,6 +595,7 @@ function op(id) {
     ? JSON.parse(JSON.stringify(D.find(x => x.id == id)))
     : { id: 0, type: 'm', title: '', dir: '', year: '', genre: '', cast: '', rev: '', score: null, m: null, seasons: [], cover: '', trailer: '', st: tab == 'p' ? 'p' : 'v', t: Date.now() };
   E2();
+  if (id && !ed.trailer && ed.title) tmdbAutoTrailer(ed);
 }
 
 function rd() {
