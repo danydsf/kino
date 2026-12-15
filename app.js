@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
-const VER = 'v25 · orden al terminar';
+const VER = 'v26 · tráiler';
 
 let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
 
@@ -81,6 +81,10 @@ function ISTY() {
     .tag.dragc{position:fixed;margin:0;z-index:40;pointer-events:none;transform:scale(1.08);box-shadow:0 8px 22px #0006}
     .tag.ed{padding:0 6px}
     .sh .tb .tag input.te{font:inherit;color:inherit;background:transparent;border:0;outline:0;padding:5px 6px;margin:0;min-width:0;width:auto;flex:none;border-radius:99px}
+    .sh .cvr{display:flex;align-items:center;gap:12px}
+    .sh .cvr .pw{flex:none}
+    .sh .trw{flex:1;min-width:0;max-width:295px;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:#000;border:1px solid var(--l)}
+    .sh .trw iframe{width:100%;height:100%;border:0;display:block}
     .sh .ag-row{display:grid;grid-template-columns:86px minmax(0,1fr);gap:10px;margin-top:12px;align-items:start}
     .sh .ag-col{display:flex;flex-direction:column;min-width:0}
     .sh .ag-lbl{font-size:13px;color:var(--m);margin:0 0 4px;line-height:1.2}
@@ -395,6 +399,21 @@ function prioritizeGenres(list) {
   return arr;
 }
 
+function pickTrailer(videos) {
+  let yt = (videos || []).filter(v => v && v.site === 'YouTube' && v.key);
+  if (!yt.length) return '';
+  const rank = v => {
+    let t = (v.type || '').toLowerCase();
+    let lang = (v.iso_639_1 || '').toLowerCase();
+    let typeScore = t === 'trailer' ? 30 : t === 'teaser' ? 20 : 10;
+    let langScore = lang === 'es' ? 6 : lang === 'en' ? 3 : 0;
+    let offScore = v.official ? 2 : 0;
+    return typeScore + langScore + offScore;
+  };
+  yt.sort((a, b) => rank(b) - rank(a));
+  return yt[0].key;
+}
+
 function ITMDB() {
   if (!$('#tmdbst')) {
     let st = document.createElement('style');
@@ -475,7 +494,7 @@ async function tmdbPick(tmdbId, mediaType) {
   toast('Cargando ficha…');
 
   try {
-    let res = await fetch(`https://api.themoviedb.org/3/${mediaType}/${tmdbId}?language=es-ES&append_to_response=credits,images&include_image_language=es,en,null`, {
+    let res = await fetch(`https://api.themoviedb.org/3/${mediaType}/${tmdbId}?language=es-ES&append_to_response=credits,images,videos&include_image_language=es,en,null&include_video_language=es,en,null`, {
       headers: { Authorization: `Bearer ${tk}` }
     });
     if (!res.ok) throw 0;
@@ -503,6 +522,8 @@ async function tmdbPick(tmdbId, mediaType) {
     ed.tmdbPosters = posters;
     if (posters.length) ed.cover = posters[0];
 
+    ed.trailer = pickTrailer(f.videos?.results || []);
+
     if (ed.type === 's') {
       let validSeasons = (f.seasons || []).filter(s => s.season_number > 0 && s.episode_count > 0);
       ed.seasons = validSeasons.length
@@ -529,7 +550,7 @@ function tmdbSetPoster(url) {
 function op(id) {
   ed = id
     ? JSON.parse(JSON.stringify(D.find(x => x.id == id)))
-    : { id: 0, type: 'm', title: '', dir: '', year: '', genre: '', cast: '', rev: '', score: null, m: null, seasons: [], cover: '', st: tab == 'p' ? 'p' : 'v', t: Date.now() };
+    : { id: 0, type: 'm', title: '', dir: '', year: '', genre: '', cast: '', rev: '', score: null, m: null, seasons: [], cover: '', trailer: '', st: tab == 'p' ? 'p' : 'v', t: Date.now() };
   E2();
 }
 
@@ -573,6 +594,9 @@ function E2() {
   let x = ed;
   let s = x.type == 's';
   let I = (i, l, v, e = '') => `<label>${l}<input id="${i}" value="${E(v)}" ${e}></label>`;
+  let trailerHtml = x.trailer
+    ? `<div class="trw"><iframe src="https://www.youtube.com/embed/${E(x.trailer)}?rel=0&playsinline=1" title="Tráiler" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>`
+    : '';
   let postersHtml = (x.tmdbPosters && x.tmdbPosters.length > 1)
     ? `<div class="tmdb-ps">${x.tmdbPosters.map(u => `<img src="${u}" class="${x.cover === u ? 'on' : ''}" onclick="tmdbSetPoster('${u}')" alt="">`).join('')}</div>`
     : '';
@@ -580,7 +604,7 @@ function E2() {
   $('#m').innerHTML = `<div class="sh"><div class="hd" style="justify-content:flex-end"><button class="x" onclick="cl()">✕</button></div>
 ${x.id ? '' : `<div class="row2" style="margin-top:10px"><button class="chip${s ? '' : ' on'}" onclick="ty('m')">Película</button><button class="chip${s ? ' on' : ''}" onclick="ty('s')">Serie</button></div>`}
 <div class="tmdb-w"><textarea id="ft" class="ttl" rows="1" placeholder="Título" oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px';tmdbSearch(this.value)" onkeydown="if(event.key=='Enter'){event.preventDefault();$('#tmdb-dd').style.display='none';this.blur()}else if(event.key=='Escape'){$('#tmdb-dd').style.display='none'}">${E(x.title)}</textarea><div id="tmdb-dd" class="tmdb-dd"></div></div>
-<div class="cvr"><div class="pw"><div class="pv" id="pv" onclick="pk()">${x.cover ? `<img src="${x.cover}" alt="">` : '<span class="plus">+</span>'}</div><div id="pm" class="pm"><button onclick="vc()">Ver portada</button><button onclick="cc()">Cambiar portada</button><button onclick="qc()">Quitar portada</button></div></div><input id="fl" type="file" accept="image/*" hidden onchange="pc(this)"></div>
+<div class="cvr"><div class="pw"><div class="pv" id="pv" onclick="pk()">${x.cover ? `<img src="${x.cover}" alt="">` : '<span class="plus">+</span>'}</div><div id="pm" class="pm"><button onclick="vc()">Ver portada</button><button onclick="cc()">Cambiar portada</button><button onclick="qc()">Quitar portada</button></div></div>${trailerHtml}<input id="fl" type="file" accept="image/*" hidden onchange="pc(this)"></div>
 ${postersHtml}
 <p class="su" style="margin:12px 0 4px">Director/es</p><div class="tb" onclick="$('#facd').focus()"><span id="tgd">${TG('d')}</span><input id="facd" onkeydown="ak(event,'d')" onblur="ab('d')" enterkeyhint="done" autocomplete="off"></div>
 <div class="ag-row">
