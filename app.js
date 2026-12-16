@@ -1,26 +1,16 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
-const VER = 'v32 · Corrección de errores con los tráilers';
+const VER = 'v30 · tráiler estable';
 
 let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
-let ytp = null, ytReady = !!(window.YT && window.YT.Player), ytWait = null;
+let trTimer = null;
 
-window.onYouTubeIframeAPIReady = () => {
-  ytReady = true;
-  if (ytWait) {
-    let fn = ytWait;
-    ytWait = null;
-    fn();
+function clearTrTimer() {
+  if (trTimer) {
+    clearTimeout(trTimer);
+    trTimer = null;
   }
-};
-
-function ensureYtApi() {
-  if (ytReady || document.getElementById('yt-api-js')) return;
-  let sc = document.createElement('script');
-  sc.id = 'yt-api-js';
-  sc.src = 'https://www.youtube.com/iframe_api';
-  document.head.appendChild(sc);
 }
 
 const MAIN_GENRES = [
@@ -89,96 +79,82 @@ const cov = x => x.cover
 
 const mainGenre = x => (x.genre || '').split(',')[0]?.trim() || '';
 
-function destroyYt() {
-  ytWait = null;
-  if (ytp) {
-    try { ytp.destroy(); } catch (e) {}
-    ytp = null;
-  }
-}
-
 const trHtml = (key, cover) => key
-  ? `<div class="trw" id="trw"><div id="ytp-slot"></div><div class="tr-curt" onclick="trTap()" aria-label="Reproducir tráiler">${cover ? `<img src="${E(cover)}" alt="">` : ''}<span class="tr-ic">▶</span></div><button type="button" class="trm" data-m="1" onclick="trMute(this)" aria-label="Activar o silenciar sonido">🔇</button></div>`
+  ? `<div class="trw" id="trw"><iframe id="tr-ifr" src="https://www.youtube.com/embed/${E(key)}?autoplay=1&mute=1&playsinline=1&controls=0&modestbranding=1&rel=0&iv_load_policy=3&disablekb=1&fs=0&loop=1&playlist=${E(key)}&enablejsapi=1&origin=${encodeURIComponent(location.origin)}" title="Tráiler" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" onload="trBoot()"></iframe><div class="tr-curt" onclick="trTap()" aria-label="Reproducir tráiler">${cover ? `<img src="${E(cover)}" alt="">` : ''}<span class="tr-ic">▶</span></div><button type="button" class="trm" data-m="1" onclick="trMute(this)" aria-label="Activar o silenciar sonido">🔇</button></div>`
   : '';
 
-function initTrailerPlayer(key) {
-  destroyYt();
-  if (!key) return;
-  const boot = () => {
-    let slot = document.getElementById('ytp-slot');
-    let wrap = document.getElementById('trw');
-    if (!slot || !wrap) return;
-    ytp = new YT.Player('ytp-slot', {
-      videoId: key,
-      playerVars: {
-        autoplay: 1,
-        mute: 1,
-        playsinline: 1,
-        controls: 0,
-        modestbranding: 1,
-        rel: 0,
-        iv_load_policy: 3,
-        disablekb: 1,
-        fs: 0,
-        loop: 1,
-        playlist: key,
-        origin: location.origin
-      },
-      events: {
-        onReady: e => {
-          let ifr = e.target.getIframe?.();
-          if (ifr) ifr.setAttribute('playsinline', '');
-          try {
-            e.target.mute();
-            e.target.playVideo();
-          } catch (err) {}
-        },
-        onStateChange: e => {
-          let w = document.getElementById('trw');
-          if (!w) return;
-          if (e.data === 1) {
-            w.classList.add('playing');
-          } else if (e.data === 0) {
-            try { e.target.playVideo(); } catch (err) {}
-          } else if (e.data === 2) {
-            try { e.target.playVideo(); } catch (err) {}
-          }
-        },
-        onError: () => {
-          let w = document.getElementById('trw');
-          if (w) w.remove();
-        }
-      }
-    });
-  };
-  if (ytReady && window.YT && window.YT.Player) {
-    boot();
-  } else {
-    ytWait = boot;
-    ensureYtApi();
-  }
+function trCmd(func, args = []) {
+  let ifr = document.getElementById('tr-ifr');
+  if (!ifr || !ifr.contentWindow) return;
+  try {
+    ifr.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
+  } catch (e) {}
 }
 
-function trTap() {
-  if (!ytp) return;
+function trBoot() {
+  let ifr = document.getElementById('tr-ifr');
+  let w = document.getElementById('trw');
+  if (!ifr || !w) return;
   try {
-    ytp.mute();
-    ytp.playVideo();
+    ifr.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1 }), '*');
   } catch (e) {}
+  trCmd('mute');
+  trCmd('playVideo');
+  clearTrTimer();
+  trTimer = setTimeout(() => {
+    let wrap = document.getElementById('trw');
+    if (wrap && !wrap.classList.contains('playing')) {
+      trCmd('mute');
+      trCmd('playVideo');
+      wrap.classList.add('playing');
+    }
+  }, 1900);
+}
+
+window.addEventListener('message', e => {
+  if (!e.origin || !e.origin.includes('youtube')) return;
+  let w = document.getElementById('trw');
+  if (!w) return;
+  let data = e.data;
+  if (typeof data === 'string') {
+    try { data = JSON.parse(data); } catch (err) { return; }
+  }
+  if (!data || typeof data !== 'object') return;
+  let state = data.event === 'onStateChange' ? data.info : data.info?.playerState;
+  if (state === 1) {
+    clearTrTimer();
+    trTimer = setTimeout(() => {
+      let wrap = document.getElementById('trw');
+      if (wrap) wrap.classList.add('playing');
+    }, 480);
+  } else if (state === 2 || state === 3) {
+    clearTrTimer();
+    w.classList.remove('playing');
+    if (state === 2) trCmd('playVideo');
+  } else if (state === 0) {
+    trCmd('playVideo');
+  }
+});
+
+function trTap() {
+  trCmd('mute');
+  trCmd('playVideo');
+  clearTrTimer();
+  trTimer = setTimeout(() => {
+    let w = document.getElementById('trw');
+    if (w) w.classList.add('playing');
+  }, 450);
 }
 
 function trMute(btn) {
-  if (!ytp) return;
   let muted = btn.dataset.m !== '0';
-  try {
-    if (muted) {
-      ytp.unMute();
-      ytp.setVolume(100);
-      ytp.playVideo();
-    } else {
-      ytp.mute();
-    }
-  } catch (e) {}
+  if (muted) {
+    trCmd('unMute');
+    trCmd('setVolume', [100]);
+    trCmd('playVideo');
+  } else {
+    trCmd('mute');
+  }
   btn.dataset.m = muted ? '0' : '1';
   btn.textContent = muted ? '🔊' : '🔇';
 }
@@ -201,11 +177,11 @@ function ISTY() {
       .sh .cvr .pv{width:clamp(185px,21vw,220px);height:clamp(278px,31.5vw,330px);border-radius:14px}
       .sh .trw{aspect-ratio:auto;height:clamp(278px,31.5vw,330px)}
     }
-    .sh .trw iframe{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:174%;height:174%;border:0;pointer-events:none;opacity:0;transition:opacity .35s ease}
+    .sh .trw iframe{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:174%;height:174%;border:0;pointer-events:none;opacity:0;transition:opacity .3s ease}
     .sh .trw.playing iframe{opacity:1}
-    .sh .tr-curt{position:absolute;inset:0;z-index:1;display:flex;align-items:center;justify-content:center;background:#111;cursor:pointer;transition:opacity .35s ease}
+    .sh .tr-curt{position:absolute;inset:0;z-index:1;display:flex;align-items:center;justify-content:center;background:#111;cursor:pointer;transition:opacity .3s ease}
     .sh .tr-curt img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(14px) brightness(.45);transform:scale(1.15)}
-    .sh .tr-ic{position:relative;z-index:1;width:36px;height:36px;border-radius:99px;background:#0007;border:1px solid #fff3;color:#fff;font-size:13px;display:flex;align-items:center;justify-content:center;padding-left:2px;opacity:0;animation:trPulse .2s ease 1.1s forwards}
+    .sh .tr-ic{position:relative;z-index:1;width:36px;height:36px;border-radius:99px;background:#0007;border:1px solid #fff3;color:#fff;font-size:13px;display:flex;align-items:center;justify-content:center;padding-left:2px;opacity:0;animation:trPulse .2s ease 1.2s forwards}
     @keyframes trPulse{to{opacity:1}}
     .sh .trw.playing .tr-curt{opacity:0;pointer-events:none}
     .sh .trm{position:absolute;right:8px;bottom:8px;z-index:2;width:30px;height:30px;border-radius:99px;border:1px solid #fff3;background:#0008;color:#fff;font-size:14px;display:flex;align-items:center;justify-content:center;padding:0;margin:0;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);opacity:0;pointer-events:none;transition:opacity .25s ease}
@@ -703,7 +679,6 @@ async function tmdbAutoTrailer(item, silent = false) {
         tmp.innerHTML = trHtml(key, ed.cover);
         let fl = $('#fl');
         cvr.insertBefore(tmp.firstElementChild, fl || null);
-        initTrailerPlayer(key);
       }
     }
   } catch (e) {}
@@ -713,10 +688,10 @@ async function preloadTrailers() {
   let tk = getTmdbToken();
   if (!tk) return;
   let missing = D.filter(x => !x.trailer && x.title && !x._noTr);
-  for (let item of missing.slice(0, 15)) {
+  for (let item of missing.slice(0, 5)) {
     if (ed) break;
     await tmdbAutoTrailer(item, true);
-    await new Promise(r => setTimeout(r, 250));
+    await new Promise(r => setTimeout(r, 600));
   }
 }
 
@@ -771,7 +746,7 @@ const SE = () => {
 
 function E2() {
   ITMDB();
-  destroyYt();
+  clearTrTimer();
   if (!ed.ca) ed.ca = AC(ed).map(a => ({ ...a }));
   if (!ed.dr) ed.dr = (ed.dir || '').split('/').map(s => s.trim()).filter(Boolean).map(n => ({ n, r: '' }));
   if (!ed.gr) ed.gr = (ed.genre || '').split(',').map(s => s.trim()).filter(Boolean).map(n => ({ n, r: '' }));
@@ -811,7 +786,6 @@ ${s ? SE() : I('fn', 'Nota', x.score ?? '', 'inputmode="decimal"')}
   let tt = $('#ft');
   tt.style.height = 'auto';
   tt.style.height = tt.scrollHeight + 'px';
-  if (x.trailer) initTrailerPlayer(x.trailer);
 }
 
 function pc(inp) {
@@ -860,7 +834,7 @@ const ts = v => {
 };
 const ae = i => { rd(); ed.seasons[i].eps.push({ s: null }); E2(); };
 const de = (i, j) => { rd(); ed.seasons[i].eps.splice(j, 1); E2(); };
-const cl = () => { destroyYt(); tmClose(); gmClose(); $('#m').innerHTML = ''; ed = null; tge = null; };
+const cl = () => { clearTrTimer(); tmClose(); gmClose(); $('#m').innerHTML = ''; ed = null; tge = null; };
 
 const LK = { a: 'ca', d: 'dr', g: 'gr' };
 const TG = k => ed[LK[k]].map((a, i) => {
@@ -1337,7 +1311,6 @@ document.addEventListener('click', () => {
 })();
 
 (async () => {
-  ensureYtApi();
   try {
     let db = await dbp;
     let v = await new Promise((ok, err) => {
