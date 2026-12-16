@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
-const VER = 'v30 · tráiler estable';
+const VER = 'v33 · tráiler estable';
 
 let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
 let trTimer = null;
