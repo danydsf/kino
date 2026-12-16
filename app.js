@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
-const VER = 'v43 · Correción general del tráiler, estilo de volúmen y altura de los trailers';
+const VER = 'v44 · iconos minimalistas en navegación';
 const TR_VER = 7;
 
 const isTouchMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
@@ -10,6 +10,13 @@ const isTouchMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
 const SVG_MUTE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>';
 const SVG_UNMUTE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
 const SVG_CYCLE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-15-6.7L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15 6.7l3-2.7"/><path d="M16 16h5v5"/></svg>';
+
+const NAV_ICONS = {
+  l: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="M7 4.5v15M17 4.5v15M2.5 9.5h4.5M2.5 14.5h4.5M17 9.5h4.5M17 14.5h4.5"/></svg>',
+  p: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21l-6-4-6 4V4.5Z"/></svg>',
+  t: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 19v-6M12 19V5M18 19v-9"/></svg>',
+  c: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>'
+};
 
 let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
 let trPoll = null, trWatchdog = null, ytPlayer = null, trResizeObs = null, trWantMute = isTouchMobile, prewarmId = 0;
@@ -504,6 +511,8 @@ function ISTY() {
   let st = document.createElement('style');
   st.id = 'tgst';
   st.textContent = `
+    #nv button span{display:inline-flex;align-items:center;justify-content:center;height:22px}
+    #nv button svg{display:block}
     .tb .tag[data-k]{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;cursor:pointer}
     .tag.tph{background:transparent;border:2px dashed var(--m);box-sizing:border-box;padding:0}
     .tag.dragc{position:fixed;margin:0;z-index:40;pointer-events:none;transform:scale(1.08);box-shadow:0 8px 22px #0006}
@@ -670,10 +679,10 @@ function R() {
   let l = tab == 'l' || tab == 'p';
   $('#h').style.display = $('#fab').style.display = l ? '' : 'none';
   $('#nv').innerHTML = [
-    ['l', '🎞️', 'Vistas'],
-    ['p', '🍿', 'Pendientes'],
-    ['t', '📊', 'Stats'],
-    ['c', '💾', 'Copia']
+    ['l', NAV_ICONS.l, 'Vistas'],
+    ['p', NAV_ICONS.p, 'Pendientes'],
+    ['t', NAV_ICONS.t, 'Stats'],
+    ['c', NAV_ICONS.c, 'Copia']
   ].map(([k, i, t]) => `<button class="${tab == k || (k == 't' && tab == 'h') ? 'on' : ''}" onclick="tab='${k}';yo=false;R()"><span>${i}</span>${t}</button>`).join('');
 
   $('#ch').innerHTML = [
