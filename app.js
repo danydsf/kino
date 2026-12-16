@@ -1,11 +1,22 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
-const VER = 'v50 · reproducción automática en móvil HD';
+const USERS_KEY = 'kino_users_v1';
+const ACTIVE_UID_KEY = 'kino_active_uid';
+const VER = 'v51 · cuentas de usuario y apartado Viendo';
 const TR_VER = 9;
 
 const isTouchMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+const AVATAR_COLORS = [
+  ['#6366f1', '#8b5cf6'],
+  ['#ec4899', '#f43f5e'],
+  ['#10b981', '#059669'],
+  ['#f59e0b', '#ea580c'],
+  ['#06b6d4', '#2563eb'],
+  ['#64748b', '#334155']
+];
 
 const SVG_MUTE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>';
 const SVG_UNMUTE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
@@ -15,10 +26,12 @@ const NAV_ICONS = {
   l: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="M7 4.5v15M17 4.5v15M2.5 9.5h4.5M2.5 14.5h4.5M17 9.5h4.5M17 14.5h4.5"/></svg>',
   p: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21l-6-4-6 4V4.5Z"/></svg>',
   t: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 19v-6M12 19V5M18 19v-9"/></svg>',
-  c: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>'
+  w: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="10 8.5 16 12 10 15.5 10 8.5"/></svg>'
 };
 
-let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
+let D = [], USERS = [], curUser = null, legacyData = null;
+let tab = 'l', prevTab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
+let accMode = 'create', accColorIdx = 0, accLoginUid = '', accEditOpen = false, accDelConfirm = false;
 let trTimers = [], ytPlayer = null, ytReady = false, ytInitStarted = false, pendingYtKey = '', trResizeObs = null, trWantMute = isTouchMobile, prewarmId = 0, vidClearing = false, mediaUnlocked = false;
 
 function clearTrTimers() {
@@ -143,19 +156,246 @@ const dbp = new Promise((ok, err) => {
   r.onerror = () => err(r.error);
 });
 
+const dbGet = async key => {
+  let db = await dbp;
+  return new Promise((ok, err) => {
+    let r = db.transaction('kv').objectStore('kv').get(key);
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => err(r.error);
+  });
+};
+
+const dbPut = async (key, val) => {
+  let db = await dbp;
+  return new Promise((ok, err) => {
+    let tx = db.transaction('kv', 'readwrite');
+    tx.objectStore('kv').put(val, key);
+    tx.oncomplete = ok;
+    tx.onerror = () => err(tx.error);
+  });
+};
+
+const dbDel = async key => {
+  let db = await dbp;
+  return new Promise((ok, err) => {
+    let tx = db.transaction('kv', 'readwrite');
+    tx.objectStore('kv').delete(key);
+    tx.oncomplete = ok;
+    tx.onerror = () => err(tx.error);
+  });
+};
+
+const userDataKey = uid => `${K}_u_${uid}`;
+
 const save = async () => {
+  if (!curUser) return;
   try {
-    let db = await dbp;
-    await new Promise((ok, err) => {
-      let tx = db.transaction('kv', 'readwrite');
-      tx.objectStore('kv').put(D, K);
-      tx.oncomplete = ok;
-      tx.onerror = () => err(tx.error);
-    });
+    await dbPut(userDataKey(curUser.id), D);
   } catch (e) {
     toast('No se pudo guardar');
   }
 };
+
+const saveUsers = async () => {
+  try {
+    await dbPut(USERS_KEY, USERS);
+  } catch (e) {
+    toast('No se pudo guardar el usuario');
+  }
+};
+
+async function hashPin(pin) {
+  let s = String(pin || '').trim();
+  if (!s) return '';
+  try {
+    if (window.crypto && crypto.subtle) {
+      let buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('kino:' + s));
+      return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+  } catch (e) {}
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+  return 'fb_' + h;
+}
+
+const normHandle = raw => {
+  let s = String(raw || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/^@+/, '')
+    .replace(/[^a-z0-9._-]+/g, '')
+    .slice(0, 22);
+  return s;
+};
+
+const userGrad = u => {
+  let pair = AVATAR_COLORS[(u?.colorIdx ?? 0) % AVATAR_COLORS.length] || AVATAR_COLORS[0];
+  return `linear-gradient(135deg,${pair[0]},${pair[1]})`;
+};
+
+const userInitial = u => E((u?.name || u?.handle || 'U').trim().slice(0, 1).toUpperCase());
+
+function openAccountTab() {
+  if (tab !== 'u') prevTab = tab;
+  tab = 'u';
+  yo = false;
+  accEditOpen = false;
+  accDelConfirm = false;
+  R();
+  scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function closeAccountTab() {
+  tab = prevTab && prevTab !== 'u' ? prevTab : 'l';
+  accEditOpen = false;
+  accDelConfirm = false;
+  R();
+}
+
+async function activateUser(user) {
+  curUser = user;
+  try {
+    localStorage.setItem(ACTIVE_UID_KEY, user.id);
+  } catch (e) {}
+  try {
+    let data = await dbGet(userDataKey(user.id));
+    D = Array.isArray(data) ? data : [];
+  } catch (e) {
+    D = [];
+  }
+  tab = 'l';
+  prevTab = 'l';
+  f = 'all';
+  gf = '';
+  yf = '';
+  q = '';
+  if ($('#s')) $('#s').value = '';
+  R();
+  preloadTrailers();
+}
+
+function logoutUser() {
+  parkTrailerHost();
+  curUser = null;
+  D = [];
+  try {
+    localStorage.removeItem(ACTIVE_UID_KEY);
+  } catch (e) {}
+  accMode = USERS.length ? 'pick' : 'create';
+  accLoginUid = '';
+  R();
+}
+
+function suggestHandle(nameVal) {
+  let hInp = $('#acc-handle');
+  if (!hInp || hInp.dataset.touched === '1') return;
+  hInp.value = normHandle(nameVal);
+}
+
+async function createAccount(e) {
+  if (e) e.preventDefault();
+  let name = ($('#acc-name')?.value || '').trim();
+  let handle = normHandle($('#acc-handle')?.value || name);
+  let pin = ($('#acc-pin')?.value || '').trim();
+  if (!name) return toast('Escribe tu nombre');
+  if (!handle || handle.length < 2) return toast('El usuario debe tener al menos 2 caracteres');
+  if (USERS.some(u => u.handle === handle)) return toast('Ese @usuario ya existe');
+
+  let pinHash = await hashPin(pin);
+  let newUser = {
+    id: 'u_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+    name,
+    handle,
+    colorIdx: accColorIdx,
+    pinHash,
+    createdAt: Date.now()
+  };
+
+  let initialData = [];
+  if (USERS.length === 0 && Array.isArray(legacyData) && legacyData.length > 0) {
+    initialData = legacyData;
+    legacyData = null;
+    try {
+      await dbDel(K);
+      localStorage.removeItem(K);
+    } catch (err) {}
+  }
+
+  USERS.push(newUser);
+  await saveUsers();
+  await dbPut(userDataKey(newUser.id), initialData);
+  toast(`Cuenta @${handle} creada`);
+  await activateUser(newUser);
+}
+
+async function loginAccount(uid) {
+  let u = USERS.find(x => x.id === uid);
+  if (!u) return;
+  if (u.pinHash) {
+    if (accLoginUid !== uid) {
+      accLoginUid = uid;
+      R();
+      setTimeout(() => $('#acc-login-pin')?.focus(), 30);
+      return;
+    }
+    let typed = ($('#acc-login-pin')?.value || '').trim();
+    if (!typed) return toast('Introduce tu contraseña o PIN');
+    let h = await hashPin(typed);
+    if (h !== u.pinHash) return toast('Contraseña incorrecta');
+  }
+  accLoginUid = '';
+  toast(`Hola, ${u.name}`);
+  await activateUser(u);
+}
+
+async function saveProfileChanges(e) {
+  if (e) e.preventDefault();
+  if (!curUser) return;
+  let name = ($('#ed-u-name')?.value || '').trim();
+  let handle = normHandle($('#ed-u-handle')?.value || '');
+  let newPin = ($('#ed-u-pin')?.value || '').trim();
+  let clearPin = $('#ed-u-clearpin')?.checked;
+
+  if (!name) return toast('Falta el nombre');
+  if (!handle || handle.length < 2) return toast('Usuario no válido');
+  if (USERS.some(u => u.id !== curUser.id && u.handle === handle)) {
+    return toast('Ese @usuario ya está en uso');
+  }
+
+  curUser.name = name;
+  curUser.handle = handle;
+  curUser.colorIdx = accColorIdx;
+  if (clearPin) {
+    curUser.pinHash = '';
+  } else if (newPin) {
+    curUser.pinHash = await hashPin(newPin);
+  }
+
+  let idx = USERS.findIndex(u => u.id === curUser.id);
+  if (idx >= 0) USERS[idx] = curUser;
+  await saveUsers();
+  accEditOpen = false;
+  toast('Perfil actualizado');
+  R();
+}
+
+async function deleteCurrentAccount(btn) {
+  if (!curUser) return;
+  if (!accDelConfirm) {
+    accDelConfirm = true;
+    if (btn) btn.textContent = 'Pulsa otra vez para eliminar cuenta';
+    return;
+  }
+  let delId = curUser.id;
+  USERS = USERS.filter(u => u.id !== delId);
+  await saveUsers();
+  try {
+    await dbDel(userDataKey(delId));
+  } catch (e) {}
+  toast('Cuenta eliminada');
+  logoutUser();
+}
 
 const av = a => {
   a = a.filter(x => x != null);
@@ -498,6 +738,28 @@ function ISTY() {
     st.textContent = `
       #nv button span{display:inline-flex;align-items:center;justify-content:center;height:22px}
       #nv button svg{display:block}
+      .s-row{display:flex;align-items:center;gap:8px;width:100%}
+      .s-row #s{flex:1;min-width:0;margin:0}
+      .u-pill{flex:none;height:44px;border:1px solid var(--l);border-radius:12px;background:var(--c);color:var(--t);font:inherit;font-size:13px;font-weight:600;padding:0 11px 0 6px;display:inline-flex;align-items:center;gap:7px;cursor:pointer;max-width:140px}
+      .u-pill:active{transform:scale(.97)}
+      .u-pill span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .u-av{width:30px;height:30px;border-radius:99px;color:#fff;font-weight:700;font-size:13px;display:inline-flex;align-items:center;justify-content:center;flex:none;box-shadow:0 2px 8px #0003}
+      .u-av.lg{width:54px;height:54px;font-size:22px}
+      .acc-card{background:var(--c);border:1px solid var(--l);border-radius:16px;padding:16px;margin-bottom:14px}
+      .acc-hd{display:flex;align-items:center;gap:14px}
+      .acc-meta{min-width:0;flex:1}
+      .acc-meta h2{margin:0;font-size:19px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .acc-meta p{margin:3px 0 0;font-size:13px;color:var(--m)}
+      .acc-swatches{display:flex;gap:8px;margin:8px 0 4px}
+      .acc-sw{width:30px;height:30px;border-radius:99px;border:2px solid transparent;padding:0;cursor:pointer}
+      .acc-sw.on{border-color:var(--t);transform:scale(1.12)}
+      .acc-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--l);border-radius:12px;background:var(--c);margin-top:8px;cursor:pointer}
+      .acc-item.act{border-color:var(--a)}
+      .acc-item-l{display:flex;align-items:center;gap:10px;min-width:0}
+      .acc-item-tx{min-width:0}
+      .acc-item-tx b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .acc-item-tx small{font-size:12px;color:var(--m)}
+      .acc-mig{background:var(--l);border-radius:12px;padding:10px 12px;font-size:13px;margin:10px 0}
       .tb .tag[data-k]{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;cursor:pointer}
       .tag.tph{background:transparent;border:2px dashed var(--m);box-sizing:border-box;padding:0}
       .tag.dragc{position:fixed;margin:0;z-index:40;pointer-events:none;transform:scale(1.08);box-shadow:0 8px 22px #0006}
@@ -553,6 +815,33 @@ function ISTY() {
   ensureTrailerHost();
 }
 ISTY();
+
+function ensureUserPill() {
+  let sInp = $('#s');
+  if (!sInp) return;
+  let row = sInp.closest('.s-row');
+  if (!row) {
+    row = document.createElement('div');
+    row.className = 's-row';
+    sInp.parentNode.insertBefore(row, sInp);
+    row.appendChild(sInp);
+  }
+  let pill = $('#u-pill');
+  if (!pill) {
+    pill = document.createElement('button');
+    pill.id = 'u-pill';
+    pill.type = 'button';
+    pill.className = 'u-pill';
+    pill.onclick = () => openAccountTab();
+    row.appendChild(pill);
+  }
+  if (curUser) {
+    pill.style.display = 'inline-flex';
+    pill.innerHTML = `<i class="u-av" style="background:${userGrad(curUser)}">${userInitial(curUser)}</i><span>@${E(curUser.handle)}</span>`;
+  } else {
+    pill.style.display = 'none';
+  }
+}
 
 function toast(t) {
   let e = $('#to');
@@ -621,12 +910,18 @@ function TGY() {
   RYS();
 }
 
+const matchTab = x =>
+  tab == 'p' ? x.st == 'p' :
+  tab == 'w' ? x.st == 'w' :
+  (x.st != 'p' && x.st != 'w');
+
 function RYS() {
   IYS();
   let w = $('#yw');
   if (!w) return;
 
-  let cur = D.filter(x => (tab == 'p') == (x.st == 'p') && (f == 'all' || x.type == f));
+  let effType = tab == 'w' ? 's' : f;
+  let cur = D.filter(x => matchTab(x) && (effType == 'all' || x.type == effType));
 
   let allYears = cur.map(x => parseInt(String(x.year || '').trim(), 10)).filter(y => !isNaN(y));
   let decs = [...new Set(allYears.map(y => Math.floor(y / 10) * 10))].sort((a, b) => b - a);
@@ -666,21 +961,192 @@ function RYS() {
   w.innerHTML = `<button type="button" id="yb" class="yb${yf ? ' on' : ''}" onclick="TGY()"><span>${yf || 'Años'}</span><i>${yo ? '▴' : '▾'}</i></button>${menu}`;
 }
 
+function renderAuthScreen() {
+  $('#h').style.display = 'none';
+  $('#fab').style.display = 'none';
+  $('#nv').style.display = 'none';
+
+  let legCount = Array.isArray(legacyData) ? legacyData.length : 0;
+  let hasUsers = USERS.length > 0;
+  if (!hasUsers) accMode = 'create';
+
+  let existingList = hasUsers ? `
+    <div class="acc-card">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+        <b>Cuentas disponibles</b>
+        <small class="su">${USERS.length} ${USERS.length === 1 ? 'usuario' : 'usuarios'}</small>
+      </div>
+      ${USERS.map(u => `
+        <div class="acc-item" onclick="loginAccount('${u.id}')">
+          <div class="acc-item-l">
+            <i class="u-av" style="background:${userGrad(u)}">${userInitial(u)}</i>
+            <div class="acc-item-tx">
+              <b>${E(u.name)}</b>
+              <small>@${E(u.handle)}${u.pinHash ? ' · Protegida con PIN' : ''}</small>
+            </div>
+          </div>
+          <span class="su">${accLoginUid === u.id ? '▾' : 'Entrar ›'}</span>
+        </div>
+        ${accLoginUid === u.id ? `
+          <div class="row2" style="margin-top:8px" onclick="event.stopPropagation()">
+            <input id="acc-login-pin" type="password" placeholder="PIN o contraseña" onkeydown="if(event.key=='Enter')loginAccount('${u.id}')">
+            <button type="button" class="btn" onclick="loginAccount('${u.id}')">Entrar</button>
+          </div>
+        ` : ''}
+      `).join('')}
+    </div>
+  ` : '';
+
+  let createCard = `
+    <form class="acc-card" onsubmit="createAccount(event)">
+      <h2 style="margin:0 0 4px;font-size:18px">Crear cuenta</h2>
+      <p class="su" style="margin:0 0 10px">Cada usuario tiene su propia biblioteca, listas y copias de seguridad.</p>
+      ${legCount > 0 ? `<div class="acc-mig">Hemos encontrado <b>${legCount} títulos</b> guardados en este dispositivo. Se vincularán automáticamente a esta cuenta.</div>` : ''}
+      <label>Nombre<input id="acc-name" placeholder="Tu nombre" oninput="suggestHandle(this.value)" required></label>
+      <label>Usuario (@)<input id="acc-handle" placeholder="tuusuario" oninput="this.dataset.touched='1'" autocapitalize="none" autocorrect="off" required></label>
+      <label>Contraseña o PIN (opcional)<input id="acc-pin" type="password" placeholder="Déjalo vacío para entrar directo"></label>
+      <p class="su" style="margin:10px 0 4px">Color del avatar</p>
+      <div class="acc-swatches">
+        ${AVATAR_COLORS.map((pair, idx) => `<button type="button" class="acc-sw${accColorIdx === idx ? ' on' : ''}" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})" onclick="accColorIdx=${idx};R()"></button>`).join('')}
+      </div>
+      <button type="submit" class="btn" style="margin-top:14px">Crear cuenta y entrar</button>
+    </form>
+  `;
+
+  $('#v').innerHTML = `
+    <div style="max-width:460px;margin:12px auto 32px">
+      <h1 style="margin-bottom:4px">Kino</h1>
+      <p class="su" style="margin-bottom:16px">Elige tu perfil o crea una cuenta nueva.</p>
+      ${existingList}
+      ${createCard}
+    </div>
+  `;
+}
+
+function renderAccountView() {
+  let u = curUser;
+  let vistasCount = D.filter(x => x.st != 'p' && x.st != 'w').length;
+  let viendoCount = D.filter(x => x.st == 'w').length;
+  let pendCount = D.filter(x => x.st == 'p').length;
+  let otherUsers = USERS.filter(x => x.id !== u.id);
+
+  let editBlock = accEditOpen ? `
+    <form class="acc-card" onsubmit="saveProfileChanges(event)">
+      <h3 style="margin-top:0">Editar perfil</h3>
+      <label>Nombre<input id="ed-u-name" value="${E(u.name)}" required></label>
+      <label>Usuario (@)<input id="ed-u-handle" value="${E(u.handle)}" autocapitalize="none" autocorrect="off" required></label>
+      <p class="su" style="margin:10px 0 4px">Color del avatar</p>
+      <div class="acc-swatches">
+        ${AVATAR_COLORS.map((pair, idx) => `<button type="button" class="acc-sw${(u.colorIdx ?? 0) === idx && accColorIdx === idx ? ' on' : (accColorIdx === idx ? ' on' : '')}" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})" onclick="accColorIdx=${idx};R()"></button>`).join('')}
+      </div>
+      <label>Nueva contraseña o PIN<input id="ed-u-pin" type="password" placeholder="${u.pinHash ? 'Escribe para cambiarla' : 'Añadir protección (opcional)'}"></label>
+      ${u.pinHash ? `<label style="display:flex;align-items:center;gap:8px;margin-top:8px;cursor:pointer"><input id="ed-u-clearpin" type="checkbox" style="width:auto;margin:0"> Quitar contraseña/PIN</label>` : ''}
+      <div class="row2" style="margin-top:12px">
+        <button type="submit" class="btn">Guardar cambios</button>
+        <button type="button" class="btn alt" onclick="accEditOpen=false;R()">Cancelar</button>
+      </div>
+    </form>
+  ` : '';
+
+  return `
+    <button class="sm" onclick="closeAccountTab()">← Volver</button>
+    <h1 style="margin-top:10px">Cuenta</h1>
+
+    <div class="acc-card">
+      <div class="acc-hd">
+        <i class="u-av lg" style="background:${userGrad(u)}">${userInitial(u)}</i>
+        <div class="acc-meta">
+          <h2>${E(u.name)}</h2>
+          <p>@${E(u.handle)} · ${vistasCount} vistas · ${viendoCount} viendo · ${pendCount} pendientes</p>
+        </div>
+      </div>
+      <div class="row2" style="margin-top:14px">
+        <button type="button" class="btn alt" onclick="accColorIdx=${u.colorIdx ?? 0};accEditOpen=!accEditOpen;R()">${accEditOpen ? 'Cerrar edición' : 'Editar perfil'}</button>
+        <button type="button" class="btn alt" onclick="logoutUser()">Cambiar / Salir</button>
+      </div>
+    </div>
+
+    ${editBlock}
+
+    ${otherUsers.length ? `
+      <div class="acc-card">
+        <b>Otras cuentas en este dispositivo</b>
+        ${otherUsers.map(ou => `
+          <div class="acc-item" onclick="loginAccount('${ou.id}')">
+            <div class="acc-item-l">
+              <i class="u-av" style="background:${userGrad(ou)}">${userInitial(ou)}</i>
+              <div class="acc-item-tx">
+                <b>${E(ou.name)}</b>
+                <small>@${E(ou.handle)}</small>
+              </div>
+            </div>
+            <span class="su">${accLoginUid === ou.id ? '▾' : 'Cambiar ›'}</span>
+          </div>
+          ${accLoginUid === ou.id ? `
+            <div class="row2" style="margin-top:8px" onclick="event.stopPropagation()">
+              <input id="acc-login-pin" type="password" placeholder="PIN o contraseña" onkeydown="if(event.key=='Enter')loginAccount('${ou.id}')">
+              <button type="button" class="btn" onclick="loginAccount('${ou.id}')">Entrar</button>
+            </div>
+          ` : ''}
+        `).join('')}
+      </div>
+    ` : ''}
+
+    <div class="acc-card">
+      <h3 style="margin-top:0">Copia de seguridad (@${E(u.handle)})</h3>
+      <p class="su" style="margin-bottom:10px">Tus datos se guardan en este dispositivo dentro de tu cuenta. Haz copias de seguridad de vez en cuando.</p>
+      <p class="su">Genera la copia, guárdala (por ejemplo en Notas) y pégala aquí para restaurarla.</p>
+      <textarea id="bk" rows="6"></textarea>
+      <div class="row2">
+        <button class="btn" onclick="ex()">Generar y copiar</button>
+        <button class="btn alt" onclick="im()">Importar y reemplazar</button>
+      </div>
+      <div class="row2" style="margin-top:8px">
+        <button class="btn" onclick="dw()">Descargar archivo</button>
+        <button class="btn alt" onclick="$('#fi').click()">Cargar archivo</button>
+        <input id="fi" type="file" accept=".json,application/json" hidden onchange="lf(this)">
+      </div>
+    </div>
+
+    <div class="acc-card">
+      <h3 style="margin-top:0">Versión y app</h3>
+      <p class="su">Kino ${VER}</p>
+      <button class="btn alt" onclick="upd()">Buscar actualización</button>
+      <p class="su" style="font-size:12px;margin-top:6px">Borra la copia guardada de la app y la vuelve a descargar. No toca tus datos.</p>
+      <h3 style="margin-top:14px">Instalar en el iPhone</h3>
+      <p class="su" style="margin-bottom:0">En Safari: Compartir → Añadir a pantalla de inicio.</p>
+    </div>
+
+    <button type="button" class="btn alt" style="width:100%;margin-bottom:24px" onclick="deleteCurrentAccount(this)">Eliminar esta cuenta</button>
+  `;
+}
+
 function R() {
-  let l = tab == 'l' || tab == 'p';
-  $('#h').style.display = $('#fab').style.display = l ? '' : 'none';
+  ensureUserPill();
+  if (!curUser) {
+    renderAuthScreen();
+    return;
+  }
+
+  $('#nv').style.display = '';
+  let isListTab = tab == 'l' || tab == 'p' || tab == 'w';
+  $('#h').style.display = $('#fab').style.display = isListTab ? '' : 'none';
+
   $('#nv').innerHTML = [
     ['l', NAV_ICONS.l, 'Vistas'],
     ['p', NAV_ICONS.p, 'Pendientes'],
     ['t', NAV_ICONS.t, 'Stats'],
-    ['c', NAV_ICONS.c, 'Copia']
+    ['w', NAV_ICONS.w, 'Viendo']
   ].map(([k, i, t]) => `<button class="${tab == k || (k == 't' && tab == 'h') ? 'on' : ''}" onclick="tab='${k}';yo=false;R()"><span>${i}</span>${t}</button>`).join('');
 
-  $('#ch').innerHTML = [
-    ['all', 'Todo'],
-    ['m', 'Películas'],
-    ['s', 'Series']
-  ].map(([k, t]) => `<button class="chip${f == k ? ' on' : ''}" onclick="f='${k}';R()">${t}</button>`).join('');
+  if ($('#ch')) {
+    $('#ch').style.display = tab == 'w' ? 'none' : '';
+    $('#ch').innerHTML = [
+      ['all', 'Todo'],
+      ['m', 'Películas'],
+      ['s', 'Series']
+    ].map(([k, t]) => `<button class="chip${f == k ? ' on' : ''}" onclick="f='${k}';R()">${t}</button>`).join('');
+  }
 
   let gm = new Map();
   D.map(mainGenre).filter(Boolean).forEach(g => {
@@ -693,13 +1159,28 @@ function R() {
 
   RYS();
 
-  $('#v').innerHTML = (tab == 'l' || tab == 'p' || tab == 'c' ? BN() : '') + (tab == 't' ? ST() : tab == 'h' ? HS() : tab == 'c' ? CP() : LS());
+  $('#v').innerHTML =
+    (isListTab ? BN() : '') +
+    (tab == 'u' ? renderAccountView() :
+     tab == 't' ? ST() :
+     tab == 'h' ? HS() :
+     LS());
 }
 
+const seriesProgressBadge = x => {
+  if (x.type != 's') return '';
+  if (x.st != 'w') return '<i class="tg">Serie</i>';
+  let seasons = Array.isArray(x.seasons) ? x.seasons : [];
+  let tot = seasons.reduce((a, s) => a + (Array.isArray(s.eps) ? s.eps.length : 0), 0);
+  let done = seasons.reduce((a, s) => a + (Array.isArray(s.eps) ? s.eps.filter(e => e.s != null).length : 0), 0);
+  return tot > 0 ? `<i class="tg">${done}/${tot} ep.</i>` : '<i class="tg">Viendo</i>';
+};
+
 function LS() {
+  let effType = tab == 'w' ? 's' : f;
   let L = D.filter(x =>
-    (tab == 'p') == (x.st == 'p') &&
-    (f == 'all' || x.type == f) &&
+    matchTab(x) &&
+    (effType == 'all' || x.type == effType) &&
     (!gf || mainGenre(x).toLowerCase() === gf.toLowerCase()) &&
     my(x.year) &&
     (!q || [x.title, x.dir, x.cast, x.genre, x.year].join(' ').toLowerCase().includes(q))
@@ -712,14 +1193,20 @@ function LS() {
     (a, b) => b.t - a.t
   );
 
+  let emptyMsg = tab == 'w'
+    ? 'No tienes ninguna serie en curso. Abre una serie y cambia su estado a «Viendo».'
+    : 'Nada por aquí todavía. Pulsa + para añadir un título.';
+
   return L.length
-    ? `<p class="su" style="margin-bottom:10px">${L.length} títulos</p><div class="g">${L.map(x => `<div class="cd" onpointerenter="prewarmTrailer(${x.id})" onpointerdown="prewarmTrailer(${x.id})" onclick="op(${x.id})"><div class="cv">${cov(x)}${sc(x) != null ? `<b class="bd">${fm(sc(x))}</b>` : ''}${x.type == 's' ? '<i class="tg">Serie</i>' : ''}</div><p class="ti">${E(x.title)}</p><p class="su">${E([x.dir, x.year].filter(Boolean).join(' · '))}</p></div>`).join('')}</div>`
-    : '<p class="em">Nada por aquí todavía. Pulsa + para añadir un título.</p>';
+    ? `<p class="su" style="margin-bottom:10px">${L.length} ${tab == 'w' ? (L.length === 1 ? 'serie en curso' : 'series en curso') : 'títulos'}</p><div class="g">${L.map(x => `<div class="cd" onpointerenter="prewarmTrailer(${x.id})" onpointerdown="prewarmTrailer(${x.id})" onclick="op(${x.id})"><div class="cv">${cov(x)}${sc(x) != null ? `<b class="bd">${fm(sc(x))}</b>` : ''}${seriesProgressBadge(x)}</div><p class="ti">${E(x.title)}</p><p class="su">${E([x.dir, x.year].filter(Boolean).join(' · '))}</p></div>`).join('')}</div>`
+    : `<p class="em">${emptyMsg}</p>`;
 }
+
+const isFinished = x => x.st != 'p' && x.st != 'w';
 
 const grp = fn => {
   let m = {};
-  D.filter(x => x.st != 'p' && sc(x) != null).forEach(x =>
+  D.filter(x => isFinished(x) && sc(x) != null).forEach(x =>
     fn(x).map(s => s.trim()).filter(Boolean).forEach(k => (m[k] = m[k] || []).push(sc(x)))
   );
   return Object.entries(m)
@@ -734,7 +1221,7 @@ const AC = x => x.act || (x.cast || '').split(',').map(s => s.trim()).filter(Boo
 
 const cnt = k => {
   let m = {};
-  D.filter(x => x.st != 'p').forEach(x =>
+  D.filter(isFinished).forEach(x =>
     (k == 'd' ? (x.dir || '').split('/').map(s => ({ n: s.trim(), r: '' })) : AC(x))
       .filter(a => a.n)
       .forEach(a => {
@@ -755,7 +1242,11 @@ const TC = k => {
   return `<div onclick="hk='${k}';tab='h';R()" style="cursor:pointer"><b style="font-size:18px">${t ? E(t[0]) : '–'}</b>${k == 'd' ? 'Director' : 'Actor'} que más has visto${t ? ` (${t[1].length})` : ''}<br><small>Ver historial</small></div>`;
 };
 
-const HS = () => `<button class="sm" onclick="tab='t';R()">← Estadísticas</button><h1>Historial de ${hk == 'd' ? 'directores' : 'actores'}</h1>${cnt(hk).map(([a, L, p, c, r]) => `<details class="ro" style="display:block"><summary style="display:flex;justify-content:space-between;cursor:pointer"><span>${E(a)}${p || c ? ` <small>(${p} prot. · ${c} co-prot.)</small>` : ''}</span><b>${L.length} ${L.length > 1 ? 'veces' : 'vez'}</b></summary>${L.map((x, j) => `<p class="su" style="margin:6px 0 0 8px">${E(x.title)}${sc(x) != null ? ' · ' + fm(sc(x)) : ''}${r[j] ? ` <span class="tag ${r[j]}" style="font-size:11px;padding:1px 9px">${RL[r[j]]}</span>` : ''}</p>`).join('')}</details>`).join('') || '<p class="em">Todavía no hay datos.</p>'}`;
+const topUserBar = () => curUser
+  ? `<button type="button" class="u-pill" onclick="openAccountTab()"><i class="u-av" style="background:${userGrad(curUser)}">${userInitial(curUser)}</i><span>@${E(curUser.handle)}</span></button>`
+  : '';
+
+const HS = () => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><button class="sm" onclick="tab='t';R()">← Estadísticas</button>${topUserBar()}</div><h1>Historial de ${hk == 'd' ? 'directores' : 'actores'}</h1>${cnt(hk).map(([a, L, p, c, r]) => `<details class="ro" style="display:block"><summary style="display:flex;justify-content:space-between;cursor:pointer"><span>${E(a)}${p || c ? ` <small>(${p} prot. · ${c} co-prot.)</small>` : ''}</span><b>${L.length} ${L.length > 1 ? 'veces' : 'vez'}</b></summary>${L.map((x, j) => `<p class="su" style="margin:6px 0 0 8px">${E(x.title)}${sc(x) != null ? ' · ' + fm(sc(x)) : ''}${r[j] ? ` <span class="tag ${r[j]}" style="font-size:11px;padding:1px 9px">${RL[r[j]]}</span>` : ''}</p>`).join('')}</details>`).join('') || '<p class="em">Todavía no hay datos.</p>'}`;
 
 const TT = L => {
   if (!L.length) return '';
@@ -768,15 +1259,14 @@ const TT = L => {
 };
 
 function ST() {
-  let V = D.filter(x => x.st != 'p' && sc(x) != null);
+  let V = D.filter(x => isFinished(x) && sc(x) != null);
   let top = [...V].sort((a, b) => sc(b) - sc(a) || (a.ro ?? 1e9) - (b.ro ?? 1e9)).slice(0, 10);
-  return `<h1>Estadísticas</h1><div class="kp" style="grid-template-columns:repeat(3,1fr)"><div><b>${V.length}</b>valoradas</div><div><b>${D.filter(x => x.type == 's').length}</b>series</div><div><b>${D.filter(x => x.st == 'p').length}</b>pendientes</div></div><div class="kp">${TC('d')}${TC('a')}</div>` + TT(top);
+  return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><h1 style="margin:0">Estadísticas</h1>${topUserBar()}</div><div class="kp" style="grid-template-columns:repeat(4,1fr)"><div><b>${V.length}</b>valoradas</div><div><b>${D.filter(x => x.st == 'w').length}</b>viendo</div><div><b>${D.filter(x => x.type == 's').length}</b>series</div><div><b>${D.filter(x => x.st == 'p').length}</b>pendientes</div></div><div class="kp">${TC('d')}${TC('a')}</div>` + TT(top);
 }
-
-const CP = () => `<h1>Copia de seguridad</h1><p class="su" style="margin-bottom:10px">Tus datos se guardan en este dispositivo. Haz copias de seguridad de vez en cuando.</p><p class="su">Genera la copia, guárdala (por ejemplo en Notas) y pégala aquí para restaurarla.</p><textarea id="bk" rows="8"></textarea><div class="row2"><button class="btn" onclick="ex()">Generar y copiar</button><button class="btn alt" onclick="im()">Importar y reemplazar</button></div><div class="row2" style="margin-top:8px"><button class="btn" onclick="dw()">Descargar archivo</button><button class="btn alt" onclick="$('#fi').click()">Cargar archivo</button><input id="fi" type="file" accept=".json,application/json" hidden onchange="lf(this)"></div><h3>Versión</h3><p class="su">Kino ${VER}</p><button class="btn alt" onclick="upd()">Buscar actualización</button><p class="su" style="font-size:12px;margin-top:6px">Borra la copia guardada de la app y la vuelve a descargar. No toca tus datos.</p><h3>Instalar en el iPhone</h3><p class="su">En Safari: Compartir → Añadir a pantalla de inicio.</p>`;
 
 function ex() {
   let t = $('#bk');
+  if (!t) return;
   t.value = JSON.stringify(D);
   t.select();
   try {
@@ -1209,6 +1699,7 @@ async function tmdbPick(tmdbId, mediaType) {
     ed.st = $('#fs')?.value || ed.st;
     ed.rev = $('#fr')?.value || ed.rev;
     ed.type = mediaType === 'tv' ? 's' : 'm';
+    if (ed.type === 'm' && ed.st === 'w') ed.st = 'v';
     ed.title = f.title || f.name || '';
     let origTitle = f.original_title || f.original_name || '';
     ed.year = (f.release_date || f.first_air_date || '').slice(0, 4);
@@ -1345,6 +1836,7 @@ async function tmdbAutoTrailer(item, silent = false) {
 async function preloadTrailers() {
   let missing = D.filter(x => x.title && x.type !== 's' && x._trv !== TR_VER);
   for (let i = 0; i < missing.length; i++) {
+    if (!curUser) break;
     while (ed) await new Promise(r => setTimeout(r, 1200));
     let item = missing[i];
     if (item && item._trv !== TR_VER) {
@@ -1365,9 +1857,13 @@ function tmdbSetPoster(url) {
 
 function op(id) {
   trWantMute = isTouchMobile;
-  ed = id
-    ? JSON.parse(JSON.stringify(D.find(x => x.id == id)))
-    : { id: 0, type: 'm', title: '', dir: '', year: '', genre: '', cast: '', rev: '', score: null, m: null, seasons: [], cover: '', trailer: '', trailers: [], mp4Trailer: '', mp4Trailers: [], st: tab == 'p' ? 'p' : 'v', t: Date.now() };
+  if (id) {
+    ed = JSON.parse(JSON.stringify(D.find(x => x.id == id)));
+  } else if (tab == 'w') {
+    ed = { id: 0, type: 's', title: '', dir: '', year: '', genre: '', cast: '', rev: '', score: null, m: null, seasons: [{ m: null, eps: [] }], cover: '', trailer: '', trailers: [], mp4Trailer: '', mp4Trailers: [], st: 'w', t: Date.now() };
+  } else {
+    ed = { id: 0, type: 'm', title: '', dir: '', year: '', genre: '', cast: '', rev: '', score: null, m: null, seasons: [], cover: '', trailer: '', trailers: [], mp4Trailer: '', mp4Trailers: [], st: tab == 'p' ? 'p' : 'v', t: Date.now() };
+  }
   let needRefresh = !!(id && ed.title && ed._trv !== TR_VER);
   E2();
   if (needRefresh) tmdbAutoTrailer(ed, false);
@@ -1385,6 +1881,7 @@ function rd() {
   ed.genre = ed.gr.map(g => g.n).join(', ');
   ed.rev = g('fr');
   ed.st = g('fs');
+  if (ed.type !== 's' && ed.st === 'w') ed.st = 'v';
   if ($('#fn')) ed.score = n(g('fn'));
 }
 
@@ -1413,10 +1910,15 @@ function E2() {
   if (!ed.gr) ed.gr = (ed.genre || '').split(',').map(s => s.trim()).filter(Boolean).map(n => ({ n, r: '' }));
   let x = ed;
   let s = x.type == 's';
+  if (!s && x.st == 'w') x.st = 'v';
   let I = (i, l, v, e = '') => `<label>${l}<input id="${i}" value="${E(v)}" ${e}></label>`;
   let postersHtml = (x.tmdbPosters && x.tmdbPosters.length > 1)
     ? `<div class="tmdb-ps">${x.tmdbPosters.map(u => `<img src="${u}" class="${x.cover === u ? 'on' : ''}" onclick="tmdbSetPoster('${u}')" alt="">`).join('')}</div>`
     : '';
+
+  let statusOptions = s
+    ? `<option value="v" ${x.st != 'p' && x.st != 'w' ? 'selected' : ''}>Terminada</option><option value="w" ${x.st == 'w' ? 'selected' : ''}>Viendo</option><option value="p" ${x.st == 'p' ? 'selected' : ''}>Pendiente</option>`
+    : `<option value="v" ${x.st != 'p' ? 'selected' : ''}>Terminada</option><option value="p" ${x.st == 'p' ? 'selected' : ''}>Pendiente</option>`;
 
   $('#m').innerHTML = `<div class="sh"><div class="hd" style="justify-content:flex-end"><button class="x" onclick="cl()">✕</button></div>
 ${x.id ? '' : `<div class="row2" style="margin-top:10px"><button class="chip${s ? '' : ' on'}" onclick="ty('m')">Película</button><button class="chip${s ? ' on' : ''}" onclick="ty('s')">Serie</button></div>`}
@@ -1440,7 +1942,7 @@ ${postersHtml}
 <p id="gh" class="su" style="font-size:12px;margin:4px 0 0;display:${x.gr.length > 1 ? 'block' : 'none'}">El género destacado es el <b>principal</b> para los filtros. Toca otro para cambiarlo.</p>
 <p class="su" style="margin:12px 0 4px">Actores principales</p><div class="tb" onclick="$('#faca').focus()"><span id="tga">${TG('a')}</span><input id="faca" onkeydown="ak(event,'a')" onblur="ab('a')" enterkeyhint="done" autocomplete="off"></div><p id="th" class="su" style="font-size:12px;margin:4px 0 0;display:${x.ca.length ? 'block' : 'none'}">Toca un nombre para elegir su rol (<b>protagonista</b> en tono intenso, <b>co-protagonista</b> en tono medio) o editarlo. Arrástralo para cambiar el orden.</p>
 <label>Reseña<textarea id="fr" rows="3">${E(x.rev)}</textarea></label>
-<label>Estado<select id="fs"><option value="v" ${x.st != 'p' ? 'selected' : ''}>Terminada</option><option value="p" ${x.st == 'p' ? 'selected' : ''}>Pendiente</option></select></label>
+<label>Estado<select id="fs">${statusOptions}</select></label>
 ${s ? SE() : I('fn', 'Nota', x.score ?? '', 'inputmode="decimal"')}
 <div class="row2" style="margin-top:16px"><button class="btn" onclick="sv()">Guardar</button>${x.id ? '<button class="btn alt" onclick="dl()">Eliminar</button>' : ''}</div></div>`;
 
@@ -1482,6 +1984,7 @@ const qc = () => { ed.cover = ''; pvr(); pm(0); };
 const ty = t => {
   rd();
   ed.type = t;
+  if (t == 'm' && ed.st == 'w') ed.st = 'v';
   if (t == 's' && !ed.seasons.length) ed.seasons = [{ m: null, eps: [] }];
   E2();
 };
@@ -1804,7 +2307,7 @@ function sv() {
   } else {
     let i = D.findIndex(x => x.id == ed.id);
     if (i >= 0) {
-      if (D[i].st === 'p' && ed.st !== 'p') ed.t = Date.now();
+      if ((D[i].st === 'p' || D[i].st === 'w') && ed.st === 'v') ed.t = Date.now();
       if (D[i].score !== ed.score) delete ed.ro;
     }
     i < 0 ? D.push(ed) : D[i] = ed;
@@ -1844,9 +2347,10 @@ async function upd() {
 }
 
 function dw() {
+  let slug = curUser ? `-${curUser.handle}` : '';
   let a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(D)], { type: 'application/json' }));
-  a.download = 'kino-copia.json';
+  a.download = `kino-copia${slug}.json`;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -1875,6 +2379,7 @@ function lf(i) {
 }
 
 const home = () => {
+  if (!curUser) return;
   tab = 'l';
   f = 'all';
   gf = '';
@@ -1977,25 +2482,35 @@ document.addEventListener('click', () => {
 
 (async () => {
   try {
-    let db = await dbp;
-    let v = await new Promise((ok, err) => {
-      let r = db.transaction('kv').objectStore('kv').get(K);
-      r.onsuccess = () => ok(r.result);
-      r.onerror = () => err(r.error);
-    });
-    if (Array.isArray(v)) {
-      D = v;
-    } else {
-      let old = JSON.parse(localStorage.getItem(K));
-      if (Array.isArray(old)) {
-        D = old;
-        await save();
-        localStorage.removeItem(K);
-      }
+    let uList = await dbGet(USERS_KEY);
+    if (Array.isArray(uList)) USERS = uList;
+
+    let oldData = await dbGet(K);
+    if (!Array.isArray(oldData)) {
+      try {
+        let lsOld = JSON.parse(localStorage.getItem(K));
+        if (Array.isArray(lsOld)) oldData = lsOld;
+      } catch (e) {}
+    }
+    if (Array.isArray(oldData) && oldData.length > 0) {
+      legacyData = oldData;
+    }
+
+    let activeUid = '';
+    try {
+      activeUid = localStorage.getItem(ACTIVE_UID_KEY) || '';
+    } catch (e) {}
+    curUser = USERS.find(u => u.id === activeUid) || null;
+
+    if (curUser) {
+      let uData = await dbGet(userDataKey(curUser.id));
+      D = Array.isArray(uData) ? uData : [];
     }
   } catch (e) {}
+
   R();
-  preloadTrailers();
+  if (curUser) preloadTrailers();
+
   try {
     if (localStorage.getItem('kino_ver') !== VER) {
       localStorage.setItem('kino_ver', VER);
