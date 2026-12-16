@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
-const VER = 'v30 · tráiler corregido';
+const VER = 'v31 · Estilo de los tráiler solucionado';
 
 let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
 
@@ -71,6 +71,20 @@ const cov = x => x.cover
 
 const mainGenre = x => (x.genre || '').split(',')[0]?.trim() || '';
 
+const trHtml = key => key
+  ? `<div class="trw"><iframe src="https://www.youtube.com/embed/${E(key)}?autoplay=1&mute=1&playsinline=1&loop=1&playlist=${E(key)}&controls=0&modestbranding=1&rel=0&iv_load_policy=3&disablekb=1&fs=0&enablejsapi=1" title="Tráiler" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe><button type="button" class="trm" data-m="1" onclick="trMute(this)" aria-label="Activar o silenciar sonido">🔇</button></div>`
+  : '';
+
+function trMute(btn) {
+  let ifr = btn.parentElement?.querySelector('iframe');
+  if (!ifr || !ifr.contentWindow) return;
+  let muted = btn.dataset.m !== '0';
+  ifr.contentWindow.postMessage(JSON.stringify({ event: 'command', func: muted ? 'unMute' : 'mute', args: [] }), '*');
+  if (muted) ifr.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'setVolume', args: [100] }), '*');
+  btn.dataset.m = muted ? '0' : '1';
+  btn.textContent = muted ? '🔊' : '🔇';
+}
+
 function ISTY() {
   if ($('#tgst')) return;
   let st = document.createElement('style');
@@ -81,10 +95,15 @@ function ISTY() {
     .tag.dragc{position:fixed;margin:0;z-index:40;pointer-events:none;transform:scale(1.08);box-shadow:0 8px 22px #0006}
     .tag.ed{padding:0 6px}
     .sh .tb .tag input.te{font:inherit;color:inherit;background:transparent;border:0;outline:0;padding:5px 6px;margin:0;min-width:0;width:auto;flex:none;border-radius:99px}
-    .sh .cvr{display:flex;align-items:center;gap:12px}
+    .sh .cvr{display:flex;align-items:center;gap:14px;width:100%}
     .sh .cvr .pw{flex:none}
-    .sh .trw{flex:1;min-width:0;max-width:295px;min-height:115px;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:#000;border:1px solid var(--l)}
-    .sh .trw iframe{width:100%;height:100%;border:0;display:block}
+    .sh .trw{container-type:size;position:relative;flex:1;min-width:0;min-height:115px;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:#000}
+    @media (min-width:640px){
+      .sh .cvr .pv{width:136px;height:204px}
+      .sh .trw{aspect-ratio:auto;height:clamp(210px,22vw,310px)}
+    }
+    .sh .trw iframe{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:134%;height:134%;width:max(134cqw,calc(134cqh * 16 / 9));height:max(134cqh,calc(134cqw * 9 / 16));border:0;pointer-events:none}
+    .sh .trm{position:absolute;right:8px;bottom:8px;z-index:2;width:30px;height:30px;border-radius:99px;border:1px solid #fff3;background:#0008;color:#fff;font-size:14px;display:flex;align-items:center;justify-content:center;padding:0;margin:0;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
     .sh .ag-row{display:grid;grid-template-columns:86px minmax(0,1fr);gap:10px;margin-top:12px;align-items:start}
     .sh .ag-col{display:flex;flex-direction:column;min-width:0}
     .sh .ag-lbl{font-size:13px;color:var(--m);margin:0 0 4px;line-height:1.2}
@@ -571,11 +590,10 @@ async function tmdbAutoTrailer(item) {
       ed.trailer = key;
       let cvr = $('#m .cvr');
       if (cvr && !cvr.querySelector('.trw')) {
-        let div = document.createElement('div');
-        div.className = 'trw';
-        div.innerHTML = `<iframe src="https://www.youtube.com/embed/${E(key)}?rel=0&playsinline=1" title="Tráiler" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`;
+        let tmp = document.createElement('div');
+        tmp.innerHTML = trHtml(key);
         let fl = $('#fl');
-        cvr.insertBefore(div, fl || null);
+        cvr.insertBefore(tmp.firstElementChild, fl || null);
       }
     }
   } catch (e) {}
@@ -638,9 +656,6 @@ function E2() {
   let x = ed;
   let s = x.type == 's';
   let I = (i, l, v, e = '') => `<label>${l}<input id="${i}" value="${E(v)}" ${e}></label>`;
-  let trailerHtml = x.trailer
-    ? `<div class="trw"><iframe src="https://www.youtube.com/embed/${E(x.trailer)}?rel=0&playsinline=1" title="Tráiler" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>`
-    : '';
   let postersHtml = (x.tmdbPosters && x.tmdbPosters.length > 1)
     ? `<div class="tmdb-ps">${x.tmdbPosters.map(u => `<img src="${u}" class="${x.cover === u ? 'on' : ''}" onclick="tmdbSetPoster('${u}')" alt="">`).join('')}</div>`
     : '';
@@ -648,7 +663,7 @@ function E2() {
   $('#m').innerHTML = `<div class="sh"><div class="hd" style="justify-content:flex-end"><button class="x" onclick="cl()">✕</button></div>
 ${x.id ? '' : `<div class="row2" style="margin-top:10px"><button class="chip${s ? '' : ' on'}" onclick="ty('m')">Película</button><button class="chip${s ? ' on' : ''}" onclick="ty('s')">Serie</button></div>`}
 <div class="tmdb-w"><textarea id="ft" class="ttl" rows="1" placeholder="Título" oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px';tmdbSearch(this.value)" onkeydown="if(event.key=='Enter'){event.preventDefault();$('#tmdb-dd').style.display='none';this.blur()}else if(event.key=='Escape'){$('#tmdb-dd').style.display='none'}">${E(x.title)}</textarea><div id="tmdb-dd" class="tmdb-dd"></div></div>
-<div class="cvr"><div class="pw"><div class="pv" id="pv" onclick="pk()">${x.cover ? `<img src="${x.cover}" alt="">` : '<span class="plus">+</span>'}</div><div id="pm" class="pm"><button onclick="vc()">Ver portada</button><button onclick="cc()">Cambiar portada</button><button onclick="qc()">Quitar portada</button></div></div>${trailerHtml}<input id="fl" type="file" accept="image/*" hidden onchange="pc(this)"></div>
+<div class="cvr"><div class="pw"><div class="pv" id="pv" onclick="pk()">${x.cover ? `<img src="${x.cover}" alt="">` : '<span class="plus">+</span>'}</div><div id="pm" class="pm"><button onclick="vc()">Ver portada</button><button onclick="cc()">Cambiar portada</button><button onclick="qc()">Quitar portada</button></div></div>${trHtml(x.trailer)}<input id="fl" type="file" accept="image/*" hidden onchange="pc(this)"></div>
 ${postersHtml}
 <p class="su" style="margin:12px 0 4px">Director/es</p><div class="tb" onclick="$('#facd').focus()"><span id="tgd">${TG('d')}</span><input id="facd" onkeydown="ak(event,'d')" onblur="ab('d')" enterkeyhint="done" autocomplete="off"></div>
 <div class="ag-row">
