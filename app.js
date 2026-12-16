@@ -1,16 +1,20 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
-const VER = 'v40 · tráiler instantáneo con audio';
-const TR_VER = 4;
+const VER = 'v41 · tráiler limpio en móvil';
+const TR_VER = 5;
 
 let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
-let trPoll = null, trWantMute = false, prewarmId = 0;
+let trPoll = null, trRevealTimer = null, trWantMute = true, prewarmId = 0;
 
 function clearTrTimers() {
   if (trPoll) {
     clearInterval(trPoll);
     trPoll = null;
+  }
+  if (trRevealTimer) {
+    clearTimeout(trRevealTimer);
+    trRevealTimer = null;
   }
 }
 
@@ -124,14 +128,17 @@ const trHtml = (x, deferYt = false) => {
   let switchBtn = cands.length > 1
     ? `<button type="button" class="trc" onclick="event.stopPropagation();trCycle()" aria-label="Cambiar tráiler" title="Cambiar tráiler">↻</button>`
     : '';
-  let mutedInit = trWantMute ? '1' : '0';
-  let iconInit = trWantMute ? '🔇' : '🔊';
   if (cur.type === 'mp4') {
-    return `<div class="trw" id="trw" onclick="trTap()"><video id="tr-vid" src="${E(cur.url)}" autoplay${trWantMute ? ' muted' : ''} loop playsinline webkit-playsinline preload="auto" onvolumechange="syncTrBtn()" onerror="trVidErr()"></video>${switchBtn}<button type="button" class="trm" data-m="${mutedInit}" onclick="event.stopPropagation();trMute(this)" aria-label="Activar o silenciar sonido">${iconInit}</button></div>`;
+    return `<div class="trw" id="trw" onclick="trTap()"><video id="tr-vid" src="${E(cur.url)}" autoplay muted loop playsinline webkit-playsinline preload="auto" onloadeddata="startTrailerPlayback()" onvolumechange="syncTrBtn()" onerror="trVidErr()"></video>${switchBtn}<button type="button" class="trm" data-m="1" onclick="event.stopPropagation();trMute(this)" aria-label="Activar o silenciar sonido">🔇</button></div>`;
   }
   let key = E(cur.key);
-  return `<div class="trw" id="trw" onclick="trTap()"><iframe id="tr-ifr" data-key="${key}" src="https://www.youtube.com/embed/${key}?autoplay=1&mute=${trWantMute ? 1 : 0}&playsinline=1&loop=1&playlist=${key}&controls=0&modestbranding=1&rel=0&iv_load_policy=3&disablekb=1&fs=0&enablejsapi=1&origin=${encodeURIComponent(location.origin)}" title="Tráiler" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" onload="trBoot()"></iframe>${switchBtn}<button type="button" class="trm" data-m="${mutedInit}" onclick="event.stopPropagation();trMute(this)" aria-label="Activar o silenciar sonido">${iconInit}</button></div>`;
+  return `<div class="trw" id="trw" onclick="trTap()"><iframe id="tr-ifr" class="yt-boot" data-key="${key}" src="https://www.youtube.com/embed/${key}?autoplay=1&mute=1&playsinline=1&loop=1&playlist=${key}&controls=0&modestbranding=1&rel=0&iv_load_policy=3&disablekb=1&fs=0&enablejsapi=1&origin=${encodeURIComponent(location.origin)}" title="Tráiler" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" onload="trBoot()"></iframe>${switchBtn}<button type="button" class="trm" data-m="1" onclick="event.stopPropagation();trMute(this)" aria-label="Activar o silenciar sonido">🔇</button></div>`;
 };
+
+function revealYtIframe() {
+  let ifr = document.getElementById('tr-ifr');
+  if (ifr) ifr.classList.remove('yt-boot');
+}
 
 function syncTrBtn() {
   let btn = document.querySelector('#trw .trm');
@@ -151,12 +158,10 @@ function startTrailerPlayback() {
   let p = vid.play();
   if (p && typeof p.catch === 'function') {
     p.catch(() => {
-      if (!vid.muted) {
-        vid.muted = true;
-        trWantMute = true;
-        syncTrBtn();
-        vid.play().catch(() => {});
-      }
+      vid.muted = true;
+      trWantMute = true;
+      syncTrBtn();
+      vid.play().catch(() => {});
     });
   }
 }
@@ -220,6 +225,7 @@ function trBoot() {
   let ifr = document.getElementById('tr-ifr');
   if (!ifr) return;
   clearTrTimers();
+  trRevealTimer = setTimeout(revealYtIframe, 1100);
   let tries = 0;
   const ping = () => {
     let fEl = document.getElementById('tr-ifr');
@@ -234,7 +240,10 @@ function trBoot() {
       trCmd('setVolume', [100]);
     }
     trCmd('playVideo');
-    if (++tries >= 8) clearTrTimers();
+    if (++tries >= 10) {
+      clearInterval(trPoll);
+      trPoll = null;
+    }
   };
   ping();
   trPoll = setInterval(ping, 250);
@@ -258,20 +267,12 @@ window.addEventListener('message', e => {
     return;
   }
   let state = data.event === 'onStateChange' ? data.info : data.info?.playerState;
+  if (state === 1) revealYtIframe();
   if (state === 0) trCmd('playVideo');
-  if (state === 2 && !trWantMute) {
-    trWantMute = true;
-    trCmd('mute');
-    trCmd('playVideo');
-    let btn = document.querySelector('#trw .trm');
-    if (btn) {
-      btn.dataset.m = '1';
-      btn.textContent = '🔇';
-    }
-  }
 });
 
 function trTap() {
+  let btn = document.querySelector('#trw .trm');
   let vid = document.getElementById('tr-vid');
   if (vid) {
     if (vid.muted) {
@@ -283,11 +284,11 @@ function trTap() {
     vid.play().catch(() => {});
     return;
   }
+  revealYtIframe();
   if (trWantMute) {
     trWantMute = false;
     trCmd('unMute');
     trCmd('setVolume', [100]);
-    let btn = document.querySelector('#trw .trm');
     if (btn) {
       btn.dataset.m = '0';
       btn.textContent = '🔊';
@@ -318,6 +319,7 @@ function trMute(btn) {
     syncTrBtn();
     return;
   }
+  revealYtIframe();
   let nextMuted = btn.dataset.m === '0';
   trWantMute = nextMuted;
   if (!nextMuted) {
@@ -356,7 +358,8 @@ function ISTY() {
       .sh .trw{aspect-ratio:auto;height:clamp(278px,31.5vw,330px)}
     }
     .sh .trw video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;background:#000;pointer-events:none}
-    .sh .trw iframe{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:134%;height:134%;width:max(134cqw,calc(134cqh * 16 / 9));height:max(134cqh,calc(134cqw * 9 / 16));border:0;pointer-events:none}
+    .sh .trw iframe{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:152%;height:152%;width:max(152cqw,calc(152cqh * 16 / 9));height:max(152cqh,calc(152cqw * 9 / 16));border:0;pointer-events:none;transition:opacity .25s ease}
+    .sh .trw iframe.yt-boot{opacity:0}
     .sh .trm,.sh .trc{position:absolute;bottom:8px;z-index:2;width:30px;height:30px;border-radius:99px;border:1px solid #fff3;background:#0008;color:#fff;font-size:14px;display:flex;align-items:center;justify-content:center;padding:0;margin:0;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
     .sh .trm{right:8px}
     .sh .trc{right:44px;font-size:15px}
@@ -949,7 +952,7 @@ async function tmdbPick(tmdbId, mediaType) {
     ed._trv = TR_VER;
     ed._trIdx = 0;
     delete ed._badYt;
-    trWantMute = false;
+    trWantMute = true;
 
     if (ed.type === 's') {
       let validSeasons = (f.seasons || []).filter(s => s.season_number > 0 && s.episode_count > 0);
@@ -1067,7 +1070,7 @@ function tmdbSetPoster(url) {
 // ===== Fin integración TMDB + Tráiler =====
 
 function op(id) {
-  trWantMute = false;
+  trWantMute = true;
   ed = id
     ? JSON.parse(JSON.stringify(D.find(x => x.id == id)))
     : { id: 0, type: 'm', title: '', dir: '', year: '', genre: '', cast: '', rev: '', score: null, m: null, seasons: [], cover: '', trailer: '', trailers: [], mp4Trailer: '', st: tab == 'p' ? 'p' : 'v', t: Date.now() };
