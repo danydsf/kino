@@ -1,15 +1,37 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
-const VER = 'v33 · tráiler estable';
+const VER = 'v34 · Corrección de errores en tráilers';
 
 let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
-let trTimer = null;
+let trTimer = null, trPoll = null;
 
-function clearTrTimer() {
+function clearTrTimers() {
   if (trTimer) {
     clearTimeout(trTimer);
     trTimer = null;
+  }
+  if (trPoll) {
+    clearInterval(trPoll);
+    trPoll = null;
+  }
+}
+
+function stopTrailerMedia() {
+  clearTrTimers();
+  let vid = document.getElementById('tr-vid');
+  if (vid) {
+    try {
+      vid.pause();
+      vid.removeAttribute('src');
+      vid.load();
+    } catch (e) {}
+  }
+  let ifr = document.getElementById('tr-ifr');
+  if (ifr) {
+    try {
+      ifr.src = 'about:blank';
+    } catch (e) {}
   }
 }
 
@@ -79,9 +101,42 @@ const cov = x => x.cover
 
 const mainGenre = x => (x.genre || '').split(',')[0]?.trim() || '';
 
-const trHtml = (key, cover) => key
-  ? `<div class="trw" id="trw"><iframe id="tr-ifr" src="https://www.youtube.com/embed/${E(key)}?autoplay=1&mute=1&playsinline=1&controls=0&modestbranding=1&rel=0&iv_load_policy=3&disablekb=1&fs=0&loop=1&playlist=${E(key)}&enablejsapi=1&origin=${encodeURIComponent(location.origin)}" title="Tráiler" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" onload="trBoot()"></iframe><div class="tr-curt" onclick="trTap()" aria-label="Reproducir tráiler">${cover ? `<img src="${E(cover)}" alt="">` : ''}<span class="tr-ic">▶</span></div><button type="button" class="trm" data-m="1" onclick="trMute(this)" aria-label="Activar o silenciar sonido">🔇</button></div>`
-  : '';
+const trHtml = (x) => {
+  if (x.mp4Trailer) {
+    return `<div class="trw" id="trw" onclick="trTap()"><video id="tr-vid" src="${E(x.mp4Trailer)}" autoplay muted loop playsinline preload="auto" onplaying="trVidPlay()" onerror="trVidErr()"></video><div class="tr-curt" aria-label="Reproducir tráiler">${x.cover ? `<img src="${E(x.cover)}" alt="">` : ''}<span class="tr-ic">▶</span></div><button type="button" class="trm" data-m="1" onclick="event.stopPropagation();trMute(this)" aria-label="Activar o silenciar sonido">🔇</button></div>`;
+  }
+  if (x.trailer) {
+    let key = E(x.trailer);
+    return `<div class="trw" id="trw" onclick="trTap()"><iframe id="tr-ifr" src="https://www.youtube-nocookie.com/embed/${key}?autoplay=1&mute=1&playsinline=1&controls=0&modestbranding=1&rel=0&iv_load_policy=3&disablekb=1&fs=0&loop=1&playlist=${key}&enablejsapi=1&origin=${encodeURIComponent(location.origin)}" title="Tráiler" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin" onload="trBoot()"></iframe><div class="tr-curt" aria-label="Reproducir tráiler">${x.cover ? `<img src="${E(x.cover)}" alt="">` : ''}<span class="tr-ic">▶</span></div><button type="button" class="trm" data-m="1" onclick="event.stopPropagation();trMute(this)" aria-label="Activar o silenciar sonido">🔇</button></div>`;
+  }
+  return '';
+};
+
+function trVidPlay() {
+  clearTrTimers();
+  let w = document.getElementById('trw');
+  if (w) w.classList.add('playing');
+}
+
+function trVidErr() {
+  if (!ed) return;
+  ed.mp4Trailer = '';
+  let orig = D.find(x => x.id == ed.id);
+  if (orig) {
+    orig.mp4Trailer = '';
+    save();
+  }
+  let w = document.getElementById('trw');
+  if (w) {
+    if (ed.trailer) {
+      let tmp = document.createElement('div');
+      tmp.innerHTML = trHtml(ed);
+      if (tmp.firstElementChild) w.replaceWith(tmp.firstElementChild);
+    } else {
+      w.remove();
+    }
+  }
+}
 
 function trCmd(func, args = []) {
   let ifr = document.getElementById('tr-ifr');
@@ -95,12 +150,23 @@ function trBoot() {
   let ifr = document.getElementById('tr-ifr');
   let w = document.getElementById('trw');
   if (!ifr || !w) return;
-  try {
-    ifr.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1 }), '*');
-  } catch (e) {}
-  trCmd('mute');
-  trCmd('playVideo');
-  clearTrTimer();
+  clearTrTimers();
+  let tries = 0;
+  const ping = () => {
+    let fEl = document.getElementById('tr-ifr');
+    if (!fEl || !fEl.contentWindow) return clearTrTimers();
+    try {
+      fEl.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1 }), '*');
+    } catch (e) {}
+    trCmd('mute');
+    trCmd('playVideo');
+    if (++tries >= 8) {
+      clearInterval(trPoll);
+      trPoll = null;
+    }
+  };
+  ping();
+  trPoll = setInterval(ping, 250);
   trTimer = setTimeout(() => {
     let wrap = document.getElementById('trw');
     if (wrap && !wrap.classList.contains('playing')) {
@@ -108,7 +174,7 @@ function trBoot() {
       trCmd('playVideo');
       wrap.classList.add('playing');
     }
-  }, 1900);
+  }, 1500);
 }
 
 window.addEventListener('message', e => {
@@ -122,33 +188,42 @@ window.addEventListener('message', e => {
   if (!data || typeof data !== 'object') return;
   let state = data.event === 'onStateChange' ? data.info : data.info?.playerState;
   if (state === 1) {
-    clearTrTimer();
+    clearTrTimers();
     trTimer = setTimeout(() => {
       let wrap = document.getElementById('trw');
       if (wrap) wrap.classList.add('playing');
-    }, 480);
-  } else if (state === 2 || state === 3) {
-    clearTrTimer();
-    w.classList.remove('playing');
-    if (state === 2) trCmd('playVideo');
+    }, 450);
   } else if (state === 0) {
     trCmd('playVideo');
   }
 });
 
 function trTap() {
+  let vid = document.getElementById('tr-vid');
+  if (vid) {
+    vid.muted = true;
+    vid.play().then(() => trVidPlay()).catch(() => {});
+    return;
+  }
   trCmd('mute');
   trCmd('playVideo');
-  clearTrTimer();
+  clearTrTimers();
   trTimer = setTimeout(() => {
     let w = document.getElementById('trw');
     if (w) w.classList.add('playing');
-  }, 450);
+  }, 400);
 }
 
 function trMute(btn) {
   let muted = btn.dataset.m !== '0';
-  if (muted) {
+  let vid = document.getElementById('tr-vid');
+  if (vid) {
+    vid.muted = !muted;
+    if (muted) {
+      vid.volume = 1;
+      vid.play().catch(() => {});
+    }
+  } else if (muted) {
     trCmd('unMute');
     trCmd('setVolume', [100]);
     trCmd('playVideo');
@@ -177,14 +252,14 @@ function ISTY() {
       .sh .cvr .pv{width:clamp(185px,21vw,220px);height:clamp(278px,31.5vw,330px);border-radius:14px}
       .sh .trw{aspect-ratio:auto;height:clamp(278px,31.5vw,330px)}
     }
-    .sh .trw iframe{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:174%;height:174%;border:0;pointer-events:none;opacity:0;transition:opacity .3s ease}
-    .sh .trw.playing iframe{opacity:1}
-    .sh .tr-curt{position:absolute;inset:0;z-index:1;display:flex;align-items:center;justify-content:center;background:#111;cursor:pointer;transition:opacity .3s ease}
+    .sh .trw video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;background:#000;pointer-events:none}
+    .sh .trw iframe{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:174%;height:174%;border:0;pointer-events:none}
+    .sh .tr-curt{position:absolute;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;background:#111;cursor:pointer;transition:opacity .3s ease}
     .sh .tr-curt img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(14px) brightness(.45);transform:scale(1.15)}
-    .sh .tr-ic{position:relative;z-index:1;width:36px;height:36px;border-radius:99px;background:#0007;border:1px solid #fff3;color:#fff;font-size:13px;display:flex;align-items:center;justify-content:center;padding-left:2px;opacity:0;animation:trPulse .2s ease 1.2s forwards}
+    .sh .tr-ic{position:relative;z-index:1;width:36px;height:36px;border-radius:99px;background:#0007;border:1px solid #fff3;color:#fff;font-size:13px;display:flex;align-items:center;justify-content:center;padding-left:2px;opacity:0;animation:trPulse .2s ease 1.3s forwards}
     @keyframes trPulse{to{opacity:1}}
     .sh .trw.playing .tr-curt{opacity:0;pointer-events:none}
-    .sh .trm{position:absolute;right:8px;bottom:8px;z-index:2;width:30px;height:30px;border-radius:99px;border:1px solid #fff3;background:#0008;color:#fff;font-size:14px;display:flex;align-items:center;justify-content:center;padding:0;margin:0;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);opacity:0;pointer-events:none;transition:opacity .25s ease}
+    .sh .trm{position:absolute;right:8px;bottom:8px;z-index:3;width:30px;height:30px;border-radius:99px;border:1px solid #fff3;background:#0008;color:#fff;font-size:14px;display:flex;align-items:center;justify-content:center;padding:0;margin:0;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);opacity:0;pointer-events:none;transition:opacity .25s ease}
     .sh .trw.playing .trm{opacity:1;pointer-events:auto}
     .sh .ag-row{display:grid;grid-template-columns:86px minmax(0,1fr);gap:10px;margin-top:12px;align-items:start}
     .sh .ag-col{display:flex;flex-direction:column;min-width:0}
@@ -466,7 +541,7 @@ function im() {
   }
 }
 
-// ===== Integración TMDB en Título =====
+// ===== Integración TMDB + Tráiler directo sin anuncios =====
 let tmdbTimer = null;
 
 const getTmdbToken = () =>
@@ -513,6 +588,75 @@ function pickTrailer(videos) {
   };
   yt.sort((a, b) => rank(b) - rank(a));
   return yt[0].key;
+}
+
+async function fetchAppleTrailer(title, year, type, altTitle = '') {
+  const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  let queries = [...new Set([title, altTitle].map(s => String(s || '').trim()).filter(Boolean))];
+  if (!queries.length) return '';
+  const targetYear = parseInt(String(year || '').trim(), 10);
+  const entities = type === 's' ? ['tvSeason', 'movie'] : ['movie'];
+  const countries = ['es', 'us'];
+
+  for (let qTerm of queries) {
+    let targetTitle = norm(qTerm);
+    for (let country of countries) {
+      for (let entity of entities) {
+        try {
+          let url = `https://itunes.apple.com/search?term=${encodeURIComponent(qTerm)}&country=${country}&media=${entity === 'movie' ? 'movie' : 'tvShow'}&entity=${entity}&limit=10`;
+          let res = await fetch(url);
+          if (!res.ok) continue;
+          let data = await res.json();
+          let results = (data.results || []).filter(r => r.previewUrl);
+          if (!results.length) continue;
+
+          let best = null, bestScore = -1;
+          for (let r of results) {
+            let rName = norm(r.trackName || r.collectionName || '');
+            let rYear = parseInt(String(r.releaseDate || '').slice(0, 4), 10);
+            let score = 0;
+            if (rName === targetTitle) score += 50;
+            else if (rName.includes(targetTitle) || targetTitle.includes(rName)) score += 25;
+            else continue;
+
+            if (!isNaN(targetYear) && !isNaN(rYear)) {
+              let diff = Math.abs(rYear - targetYear);
+              if (diff === 0) score += 40;
+              else if (diff === 1) score += 25;
+              else if (diff <= 2) score += 5;
+              else score -= 35;
+            }
+            if (score > bestScore) {
+              bestScore = score;
+              best = r;
+            }
+          }
+          if (best && bestScore >= 35) return best.previewUrl;
+        } catch (e) {}
+      }
+    }
+  }
+  return '';
+}
+
+function mountTrailerSlot(item) {
+  if (!ed || ed.id != item.id) return;
+  let cvr = $('#m .cvr');
+  if (!cvr) return;
+  let html = trHtml(item);
+  if (!html) return;
+  let tmp = document.createElement('div');
+  tmp.innerHTML = html;
+  let nextEl = tmp.firstElementChild;
+  if (!nextEl) return;
+  let old = cvr.querySelector('.trw');
+  if (old) {
+    stopTrailerMedia();
+    old.replaceWith(nextEl);
+  } else {
+    let fl = $('#fl');
+    cvr.insertBefore(nextEl, fl || null);
+  }
 }
 
 function ITMDB() {
@@ -611,6 +755,7 @@ async function tmdbPick(tmdbId, mediaType) {
     ed.rev = $('#fr')?.value || ed.rev;
     ed.type = mediaType === 'tv' ? 's' : 'm';
     ed.title = f.title || f.name || '';
+    let origTitle = f.original_title || f.original_name || '';
     ed.year = (f.release_date || f.first_air_date || '').slice(0, 4);
 
     let rawGenres = (f.genres || []).map(g => g.name);
@@ -630,6 +775,7 @@ async function tmdbPick(tmdbId, mediaType) {
     if (posters.length) ed.cover = posters[0];
 
     ed.trailer = pickTrailer(vData.results || []);
+    ed.mp4Trailer = await fetchAppleTrailer(ed.title, ed.year, ed.type, origTitle);
 
     if (ed.type === 's') {
       let validSeasons = (f.seasons || []).filter(s => s.season_number > 0 && s.episode_count > 0);
@@ -646,52 +792,85 @@ async function tmdbPick(tmdbId, mediaType) {
 }
 
 async function tmdbAutoTrailer(item, silent = false) {
-  let tk = getTmdbToken();
-  if (!tk || !item || !item.title) return;
-  let mediaType = item.type === 's' ? 'tv' : 'movie';
-  try {
-    let qUrl = `https://api.themoviedb.org/3/search/${mediaType}?query=${encodeURIComponent(item.title)}&language=es-ES${item.year ? `&${mediaType === 'movie' ? 'year' : 'first_air_date_year'}=${encodeURIComponent(item.year)}` : ''}`;
-    let sRes = await fetch(qUrl, { headers: { Authorization: `Bearer ${tk}` } });
-    if (!sRes.ok) return;
-    let sData = await sRes.json();
-    let hit = (sData.results || [])[0];
-    if (!hit) return;
-    let vRes = await fetch(`https://api.themoviedb.org/3/${mediaType}/${hit.id}/videos`, {
-      headers: { Authorization: `Bearer ${tk}` }
-    });
-    if (!vRes.ok) return;
-    let vData = await vRes.json();
-    let key = pickTrailer(vData.results || []);
-    let orig = D.find(x => x.id == item.id);
-    if (!key) {
-      if (orig) orig._noTr = 1;
-      return;
-    }
-    if (orig && !orig.trailer) {
-      orig.trailer = key;
-      save();
-    }
-    if (!silent && ed && ed.id == item.id && !ed.trailer) {
-      ed.trailer = key;
-      let cvr = $('#m .cvr');
-      if (cvr && !cvr.querySelector('.trw')) {
-        let tmp = document.createElement('div');
-        tmp.innerHTML = trHtml(key, ed.cover);
-        let fl = $('#fl');
-        cvr.insertBefore(tmp.firstElementChild, fl || null);
+  if (!item || !item.title) return;
+  let orig = D.find(x => x.id == item.id);
+  let changed = false;
+
+  if (!item.mp4Trailer && !item._noMp4) {
+    let mp4 = await fetchAppleTrailer(item.title, item.year, item.type);
+    if (mp4) {
+      item.mp4Trailer = mp4;
+      if (orig) {
+        orig.mp4Trailer = mp4;
+        changed = true;
       }
+    } else if (orig) {
+      orig._noMp4 = 1;
+      changed = true;
     }
-  } catch (e) {}
+  }
+
+  let tk = getTmdbToken();
+  if (tk && !item.trailer && !item._noTr) {
+    let mediaType = item.type === 's' ? 'tv' : 'movie';
+    try {
+      let qUrl = `https://api.themoviedb.org/3/search/${mediaType}?query=${encodeURIComponent(item.title)}&language=es-ES${item.year ? `&${mediaType === 'movie' ? 'year' : 'first_air_date_year'}=${encodeURIComponent(item.year)}` : ''}`;
+      let sRes = await fetch(qUrl, { headers: { Authorization: `Bearer ${tk}` } });
+      if (sRes.ok) {
+        let sData = await sRes.json();
+        let hit = (sData.results || [])[0];
+        if (hit) {
+          if (!item.mp4Trailer && hit.original_title && hit.original_title !== item.title) {
+            let mp4Alt = await fetchAppleTrailer(hit.original_title, item.year, item.type);
+            if (mp4Alt) {
+              item.mp4Trailer = mp4Alt;
+              if (orig) {
+                orig.mp4Trailer = mp4Alt;
+                delete orig._noMp4;
+                changed = true;
+              }
+            }
+          }
+          let vRes = await fetch(`https://api.themoviedb.org/3/${mediaType}/${hit.id}/videos`, {
+            headers: { Authorization: `Bearer ${tk}` }
+          });
+          if (vRes.ok) {
+            let vData = await vRes.json();
+            let key = pickTrailer(vData.results || []);
+            if (key) {
+              item.trailer = key;
+              if (orig && !orig.trailer) {
+                orig.trailer = key;
+                changed = true;
+              }
+            } else if (orig) {
+              orig._noTr = 1;
+              changed = true;
+            }
+          }
+        }
+      }
+    } catch (e) {}
+  }
+
+  if (changed) save();
+  if (!silent && ed && ed.id == item.id) {
+    let hadMp4 = !!ed.mp4Trailer;
+    let hadYt = !!ed.trailer;
+    if ((!hadMp4 && item.mp4Trailer) || (!hadYt && item.trailer)) {
+      ed.mp4Trailer = item.mp4Trailer || ed.mp4Trailer;
+      ed.trailer = item.trailer || ed.trailer;
+      mountTrailerSlot(ed);
+    }
+  }
 }
 
 async function preloadTrailers() {
-  let tk = getTmdbToken();
-  if (!tk) return;
-  let missing = D.filter(x => !x.trailer && x.title && !x._noTr);
-  for (let item of missing.slice(0, 5)) {
+  let missing = D.filter(x => x.title && ((!x.mp4Trailer && !x._noMp4) || (!x.trailer && !x._noTr)));
+  for (let item of missing.slice(0, 6)) {
     if (ed) break;
     await tmdbAutoTrailer(item, true);
-    await new Promise(r => setTimeout(r, 600));
+    await new Promise(r => setTimeout(r, 500));
   }
 }
 
@@ -702,14 +881,16 @@ function tmdbSetPoster(url) {
     img.classList.toggle('on', img.src === url);
   });
 }
-// ===== Fin integración TMDB =====
+// ===== Fin integración TMDB + Tráiler =====
 
 function op(id) {
   ed = id
     ? JSON.parse(JSON.stringify(D.find(x => x.id == id)))
-    : { id: 0, type: 'm', title: '', dir: '', year: '', genre: '', cast: '', rev: '', score: null, m: null, seasons: [], cover: '', trailer: '', st: tab == 'p' ? 'p' : 'v', t: Date.now() };
+    : { id: 0, type: 'm', title: '', dir: '', year: '', genre: '', cast: '', rev: '', score: null, m: null, seasons: [], cover: '', trailer: '', mp4Trailer: '', st: tab == 'p' ? 'p' : 'v', t: Date.now() };
   E2();
-  if (id && !ed.trailer && ed.title) tmdbAutoTrailer(ed, false);
+  if (id && ed.title && ((!ed.mp4Trailer && !ed._noMp4) || (!ed.trailer && !ed._noTr))) {
+    tmdbAutoTrailer(ed, false);
+  }
 }
 
 function rd() {
@@ -746,7 +927,7 @@ const SE = () => {
 
 function E2() {
   ITMDB();
-  clearTrTimer();
+  stopTrailerMedia();
   if (!ed.ca) ed.ca = AC(ed).map(a => ({ ...a }));
   if (!ed.dr) ed.dr = (ed.dir || '').split('/').map(s => s.trim()).filter(Boolean).map(n => ({ n, r: '' }));
   if (!ed.gr) ed.gr = (ed.genre || '').split(',').map(s => s.trim()).filter(Boolean).map(n => ({ n, r: '' }));
@@ -760,7 +941,7 @@ function E2() {
   $('#m').innerHTML = `<div class="sh"><div class="hd" style="justify-content:flex-end"><button class="x" onclick="cl()">✕</button></div>
 ${x.id ? '' : `<div class="row2" style="margin-top:10px"><button class="chip${s ? '' : ' on'}" onclick="ty('m')">Película</button><button class="chip${s ? ' on' : ''}" onclick="ty('s')">Serie</button></div>`}
 <div class="tmdb-w"><textarea id="ft" class="ttl" rows="1" placeholder="Título" oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px';tmdbSearch(this.value)" onkeydown="if(event.key=='Enter'){event.preventDefault();$('#tmdb-dd').style.display='none';this.blur()}else if(event.key=='Escape'){$('#tmdb-dd').style.display='none'}">${E(x.title)}</textarea><div id="tmdb-dd" class="tmdb-dd"></div></div>
-<div class="cvr"><div class="pw"><div class="pv" id="pv" onclick="pk()">${x.cover ? `<img src="${x.cover}" alt="">` : '<span class="plus">+</span>'}</div><div id="pm" class="pm"><button onclick="vc()">Ver portada</button><button onclick="cc()">Cambiar portada</button><button onclick="qc()">Quitar portada</button></div></div>${trHtml(x.trailer, x.cover)}<input id="fl" type="file" accept="image/*" hidden onchange="pc(this)"></div>
+<div class="cvr"><div class="pw"><div class="pv" id="pv" onclick="pk()">${x.cover ? `<img src="${x.cover}" alt="">` : '<span class="plus">+</span>'}</div><div id="pm" class="pm"><button onclick="vc()">Ver portada</button><button onclick="cc()">Cambiar portada</button><button onclick="qc()">Quitar portada</button></div></div>${trHtml(x)}<input id="fl" type="file" accept="image/*" hidden onchange="pc(this)"></div>
 ${postersHtml}
 <p class="su" style="margin:12px 0 4px">Director/es</p><div class="tb" onclick="$('#facd').focus()"><span id="tgd">${TG('d')}</span><input id="facd" onkeydown="ak(event,'d')" onblur="ab('d')" enterkeyhint="done" autocomplete="off"></div>
 <div class="ag-row">
@@ -834,7 +1015,7 @@ const ts = v => {
 };
 const ae = i => { rd(); ed.seasons[i].eps.push({ s: null }); E2(); };
 const de = (i, j) => { rd(); ed.seasons[i].eps.splice(j, 1); E2(); };
-const cl = () => { clearTrTimer(); tmClose(); gmClose(); $('#m').innerHTML = ''; ed = null; tge = null; };
+const cl = () => { stopTrailerMedia(); tmClose(); gmClose(); $('#m').innerHTML = ''; ed = null; tge = null; };
 
 const LK = { a: 'ca', d: 'dr', g: 'gr' };
 const TG = k => ed[LK[k]].map((a, i) => {
@@ -1132,6 +1313,7 @@ function sv() {
   delete ed.gr;
   delete ed.tmdbPosters;
   delete ed._noTr;
+  delete ed._noMp4;
   if (!ed.id) {
     ed.id = Date.now();
     ed.t = Date.now();
