@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
-const VER = 'v36 · tráiler HD limpio';
+const VER = 'v38 · Correción de tráilers y portadas';
 
 let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
 
@@ -97,10 +97,11 @@ function ISTY() {
     .sh .tb .tag input.te{font:inherit;color:inherit;background:transparent;border:0;outline:0;padding:5px 6px;margin:0;min-width:0;width:auto;flex:none;border-radius:99px}
     .sh .cvr{display:flex;align-items:center;gap:14px;width:100%}
     .sh .cvr .pw{flex:none}
-    .sh .trw{container-type:size;position:relative;flex:1;min-width:0;min-height:115px;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:#000}
+    .sh .trw{container-type:size;position:relative;flex:1;min-width:0;min-height:135px;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:#000}
     @media (min-width:640px){
-      .sh .cvr .pv{width:136px;height:204px}
-      .sh .trw{aspect-ratio:auto;height:clamp(210px,22vw,310px)}
+      .sh .cvr{gap:18px}
+      .sh .cvr .pv{width:clamp(185px,21vw,220px);height:clamp(278px,31.5vw,330px);border-radius:14px}
+      .sh .trw{aspect-ratio:auto;height:clamp(278px,31.5vw,330px)}
     }
     .sh .trw iframe{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:134%;height:134%;width:max(134cqw,calc(134cqh * 16 / 9));height:max(134cqh,calc(134cqw * 9 / 16));border:0;pointer-events:none}
     .sh .trm{position:absolute;right:8px;bottom:8px;z-index:2;width:30px;height:30px;border-radius:99px;border:1px solid #fff3;background:#0008;color:#fff;font-size:14px;display:flex;align-items:center;justify-content:center;padding:0;margin:0;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
