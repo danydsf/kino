@@ -1,11 +1,15 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
-const VER = 'v42 · tráiler sin botones y arranque inmediato';
-const TR_VER = 6;
+const VER = 'v33 · tráiler automático, más alto e icono minimalista';
+const TR_VER = 7;
 
 const isTouchMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+const SVG_MUTE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>';
+const SVG_UNMUTE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
+const SVG_CYCLE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-15-6.7L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15 6.7l3-2.7"/><path d="M16 16h5v5"/></svg>';
 
 let D = [], tab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
 let trPoll = null, trWatchdog = null, ytPlayer = null, trResizeObs = null, trWantMute = isTouchMobile, prewarmId = 0;
@@ -39,7 +43,7 @@ function stopTrailerMedia() {
       vid.load();
     } catch (e) {}
   }
-  let ifr = document.getElementById('tr-ifr');
+  let ifr = document.querySelector('#trw iframe');
   if (ifr) {
     try {
       ifr.src = 'about:blank';
@@ -124,13 +128,15 @@ function loadYtApi() {
 }
 
 window.onYouTubeIframeAPIReady = () => {
-  if (document.getElementById('tr-ifr')) attachYtPlayer();
+  let host = document.getElementById('tr-yt');
+  if (host && host.tagName === 'DIV') createYtPlayer(host);
 };
 
 function fitTrailerFrame() {
   let trw = document.getElementById('trw');
-  let ifr = document.getElementById('tr-ifr');
-  if (!trw || !ifr) return;
+  if (!trw) return;
+  let ifr = trw.querySelector('iframe');
+  if (!ifr) return;
   let r = trw.getBoundingClientRect();
   if (!r.width || !r.height) return;
   let sc = Math.max((r.width * 1.44) / 720, (r.height * 1.44) / 405);
@@ -161,23 +167,22 @@ const trHtml = (x, deferYt = false) => {
     return `<div class="trw" id="trw"></div>`;
   }
   let switchBtn = cands.length > 1
-    ? `<button type="button" class="trc" onclick="event.stopPropagation();trCycle()" aria-label="Cambiar tráiler" title="Cambiar tráiler">↻</button>`
+    ? `<button type="button" class="trc" onclick="event.stopPropagation();trCycle()" aria-label="Cambiar tráiler" title="Cambiar tráiler">${SVG_CYCLE}</button>`
     : '';
   let mutedInit = trWantMute ? '1' : '0';
-  let iconInit = trWantMute ? '🔇' : '🔊';
+  let iconInit = trWantMute ? SVG_MUTE : SVG_UNMUTE;
   if (cur.type === 'mp4') {
     return `<div class="trw" id="trw" onclick="trTap()"><video id="tr-vid" src="${E(cur.url)}" autoplay${trWantMute ? ' muted' : ''} loop playsinline webkit-playsinline preload="auto" onloadeddata="startTrailerPlayback()" onvolumechange="syncTrBtn()" onerror="trVidErr()"></video>${switchBtn}<button type="button" class="trm" data-m="${mutedInit}" onclick="event.stopPropagation();trMute(this)" aria-label="Activar o silenciar sonido">${iconInit}</button></div>`;
   }
   let key = E(cur.key);
-  let muteParam = trWantMute ? 1 : 0;
-  return `<div class="trw" id="trw" onclick="trTap()"><iframe id="tr-ifr" data-key="${key}" src="https://www.youtube.com/embed/${key}?autoplay=1&mute=${muteParam}&playsinline=1&loop=1&playlist=${key}&controls=0&modestbranding=1&rel=0&iv_load_policy=3&disablekb=1&fs=0&enablejsapi=1&origin=${encodeURIComponent(location.origin)}" title="Tráiler" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" onload="trBoot()"></iframe>${switchBtn}<button type="button" class="trm" data-m="${mutedInit}" onclick="event.stopPropagation();trMute(this)" aria-label="Activar o silenciar sonido">${iconInit}</button></div>`;
+  return `<div class="trw" id="trw" onclick="trTap()"><div id="tr-yt" data-key="${key}"></div>${switchBtn}<button type="button" class="trm" data-m="${mutedInit}" onclick="event.stopPropagation();trMute(this)" aria-label="Activar o silenciar sonido">${iconInit}</button></div>`;
 };
 
 function updateMuteUi(muted) {
   let btn = document.querySelector('#trw .trm');
   if (!btn) return;
   btn.dataset.m = muted ? '1' : '0';
-  btn.textContent = muted ? '🔇' : '🔊';
+  btn.innerHTML = muted ? SVG_MUTE : SVG_UNMUTE;
 }
 
 function syncTrBtn() {
@@ -186,8 +191,86 @@ function syncTrBtn() {
   updateMuteUi(vid.muted);
 }
 
+function createYtPlayer(host) {
+  if (!host || !window.YT || !window.YT.Player || ytPlayer) return;
+  let key = host.dataset.key;
+  if (!key) return;
+  try {
+    ytPlayer = new YT.Player('tr-yt', {
+      width: '720',
+      height: '405',
+      videoId: key,
+      playerVars: {
+        autoplay: 1,
+        mute: trWantMute ? 1 : 0,
+        playsinline: 1,
+        loop: 1,
+        playlist: key,
+        controls: 0,
+        modestbranding: 1,
+        rel: 0,
+        iv_load_policy: 3,
+        disablekb: 1,
+        fs: 0,
+        origin: location.origin
+      },
+      events: {
+        onReady: ev => {
+          fitTrailerFrame();
+          if (trWantMute) {
+            ev.target.mute();
+            ev.target.playVideo();
+          } else {
+            ev.target.unMute();
+            ev.target.setVolume(100);
+            ev.target.playVideo();
+          }
+          clearTimeout(trWatchdog);
+          trWatchdog = setTimeout(() => {
+            try {
+              if (ytPlayer && typeof ytPlayer.getPlayerState === 'function' && ytPlayer.getPlayerState() !== 1) {
+                trWantMute = true;
+                updateMuteUi(true);
+                ytPlayer.mute();
+                ytPlayer.playVideo();
+              }
+            } catch (err) {}
+          }, 900);
+        },
+        onStateChange: ev => {
+          if (ev.data === 0) {
+            ev.target.playVideo();
+          } else if (ev.data === 1) {
+            clearInterval(trPoll);
+            trPoll = null;
+            if (!trWantMute && typeof ev.target.isMuted === 'function' && ev.target.isMuted()) {
+              trWantMute = true;
+              updateMuteUi(true);
+            }
+          } else if (ev.data === 2 && !trWantMute) {
+            trWantMute = true;
+            updateMuteUi(true);
+            ev.target.mute();
+            ev.target.playVideo();
+          }
+        },
+        onError: () => {
+          if (!ed) return;
+          let curEl = document.getElementById('tr-yt');
+          let badKey = curEl?.dataset?.key || key;
+          if (badKey) {
+            ed._badYt = [...new Set([...(ed._badYt || []), badKey])];
+            ed._trIdx = 0;
+            mountTrailerSlot(ed);
+          }
+        }
+      }
+    });
+    setTimeout(fitTrailerFrame, 0);
+  } catch (e) {}
+}
+
 function setupTrailerBox() {
-  fitTrailerFrame();
   let trw = document.getElementById('trw');
   if (trw && typeof ResizeObserver !== 'undefined') {
     if (trResizeObs) {
@@ -196,11 +279,20 @@ function setupTrailerBox() {
     trResizeObs = new ResizeObserver(fitTrailerFrame);
     trResizeObs.observe(trw);
   }
-  if (document.getElementById('tr-ifr')) {
+  let host = document.getElementById('tr-yt');
+  if (host) {
     loadYtApi();
-    attachYtPlayer();
-    trBoot();
+    if (window.YT && window.YT.Player) {
+      createYtPlayer(host);
+    } else {
+      let key = E(host.dataset.key || '');
+      let muteParam = trWantMute ? 1 : 0;
+      host.outerHTML = `<iframe id="tr-ifr" data-key="${key}" src="https://www.youtube.com/embed/${key}?autoplay=1&mute=${muteParam}&playsinline=1&loop=1&playlist=${key}&controls=0&modestbranding=1&rel=0&iv_load_policy=3&disablekb=1&fs=0&enablejsapi=1&origin=${encodeURIComponent(location.origin)}" title="Tráiler" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" onload="trBoot()"></iframe>`;
+      fitTrailerFrame();
+      trBoot();
+    }
   }
+  fitTrailerFrame();
   startTrailerPlayback();
 }
 
@@ -276,70 +368,10 @@ function trCmd(func, args = []) {
       return;
     } catch (e) {}
   }
-  let ifr = document.getElementById('tr-ifr');
+  let ifr = document.querySelector('#trw iframe');
   if (!ifr || !ifr.contentWindow) return;
   try {
     ifr.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
-  } catch (e) {}
-}
-
-function attachYtPlayer() {
-  let ifr = document.getElementById('tr-ifr');
-  if (!ifr || !window.YT || !window.YT.Player || ytPlayer) return;
-  try {
-    ytPlayer = new YT.Player('tr-ifr', {
-      events: {
-        onReady: ev => {
-          fitTrailerFrame();
-          if (trWantMute) {
-            ev.target.mute();
-            ev.target.playVideo();
-          } else {
-            ev.target.unMute();
-            ev.target.setVolume(100);
-            ev.target.playVideo();
-          }
-          clearTimeout(trWatchdog);
-          trWatchdog = setTimeout(() => {
-            try {
-              if (ytPlayer && typeof ytPlayer.getPlayerState === 'function' && ytPlayer.getPlayerState() !== 1) {
-                trWantMute = true;
-                updateMuteUi(true);
-                ytPlayer.mute();
-                ytPlayer.playVideo();
-              }
-            } catch (err) {}
-          }, 950);
-        },
-        onStateChange: ev => {
-          if (ev.data === 0) {
-            ev.target.playVideo();
-          } else if (ev.data === 1) {
-            clearInterval(trPoll);
-            trPoll = null;
-            if (!trWantMute && typeof ev.target.isMuted === 'function' && ev.target.isMuted()) {
-              trWantMute = true;
-              updateMuteUi(true);
-            }
-          } else if (ev.data === 2 && !trWantMute) {
-            trWantMute = true;
-            updateMuteUi(true);
-            ev.target.mute();
-            ev.target.playVideo();
-          }
-        },
-        onError: () => {
-          if (!ed) return;
-          let curIfr = document.getElementById('tr-ifr');
-          let badKey = curIfr?.dataset?.key;
-          if (badKey) {
-            ed._badYt = [...new Set([...(ed._badYt || []), badKey])];
-            ed._trIdx = 0;
-            mountTrailerSlot(ed);
-          }
-        }
-      }
-    });
   } catch (e) {}
 }
 
@@ -347,8 +379,6 @@ function trBoot() {
   let ifr = document.getElementById('tr-ifr');
   if (!ifr) return;
   fitTrailerFrame();
-  loadYtApi();
-  attachYtPlayer();
   if (trPoll) {
     clearInterval(trPoll);
     trPoll = null;
@@ -361,7 +391,6 @@ function trBoot() {
       trPoll = null;
       return;
     }
-    attachYtPlayer();
     try {
       fEl.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1 }), '*');
     } catch (e) {}
@@ -389,7 +418,7 @@ window.addEventListener('message', e => {
   }
   if (!data || typeof data !== 'object') return;
   if (data.event === 'onError' && ed) {
-    let ifr = document.getElementById('tr-ifr');
+    let ifr = document.querySelector('#trw iframe');
     let badKey = ifr?.dataset?.key;
     if (badKey) {
       ed._badYt = [...new Set([...(ed._badYt || []), badKey])];
@@ -464,8 +493,9 @@ function trMute(btn) {
 }
 
 function ISTY() {
+  loadYtApi();
   if ($('#tgst')) return;
-  ['https://www.youtube.com', 'https://itunes.apple.com', 'https://video-ssl.itunes.apple.com', 'https://audio-ssl.itunes.apple.com'].forEach(href => {
+  ['https://www.youtube.com', 'https://s.ytimg.com', 'https://itunes.apple.com', 'https://video-ssl.itunes.apple.com', 'https://audio-ssl.itunes.apple.com'].forEach(href => {
     let lk = document.createElement('link');
     lk.rel = 'preconnect';
     lk.href = href;
@@ -479,19 +509,21 @@ function ISTY() {
     .tag.dragc{position:fixed;margin:0;z-index:40;pointer-events:none;transform:scale(1.08);box-shadow:0 8px 22px #0006}
     .tag.ed{padding:0 6px}
     .sh .tb .tag input.te{font:inherit;color:inherit;background:transparent;border:0;outline:0;padding:5px 6px;margin:0;min-width:0;width:auto;flex:none;border-radius:99px}
-    .sh .cvr{display:flex;align-items:center;gap:14px;width:100%}
-    .sh .cvr .pw{flex:none}
-    .sh .trw{position:relative;flex:1;min-width:0;min-height:135px;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:#0d0d0f}
+    .sh .cvr{display:flex;align-items:stretch;gap:12px;width:100%}
+    .sh .cvr .pw{flex:none;display:flex}
+    .sh .cvr .pv{width:124px;height:186px;border-radius:14px}
+    .sh .trw{position:relative;flex:1;min-width:0;min-height:186px;border-radius:14px;overflow:hidden;background:#0d0d0f}
     @media (min-width:640px){
       .sh .cvr{gap:18px}
       .sh .cvr .pv{width:clamp(185px,21vw,220px);height:clamp(278px,31.5vw,330px);border-radius:14px}
-      .sh .trw{aspect-ratio:auto;height:clamp(278px,31.5vw,330px)}
+      .sh .trw{min-height:0;height:clamp(278px,31.5vw,330px)}
     }
     .sh .trw video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;background:#000;pointer-events:none}
-    .sh .trw iframe{position:absolute;top:50%;left:50%;width:720px;height:405px;transform:translate(-50%,-50%) scale(.38);transform-origin:center center;border:0;pointer-events:none}
-    .sh .trm,.sh .trc{position:absolute;bottom:8px;z-index:2;width:30px;height:30px;border-radius:99px;border:1px solid #fff3;background:#0008;color:#fff;font-size:14px;display:flex;align-items:center;justify-content:center;padding:0;margin:0;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-    .sh .trm{right:8px}
-    .sh .trc{right:44px;font-size:15px}
+    .sh .trw iframe{position:absolute;top:50%;left:50%;width:720px;height:405px;transform:translate(-50%,-50%) scale(.46);transform-origin:center center;border:0;pointer-events:none}
+    .sh .trm,.sh .trc{position:absolute;bottom:9px;z-index:2;width:28px;height:28px;border-radius:99px;border:1px solid rgba(255,255,255,.18);background:rgba(12,12,15,.55);color:rgba(255,255,255,.92);display:flex;align-items:center;justify-content:center;padding:0;margin:0;cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:background .15s,transform .15s}
+    .sh .trm:active,.sh .trc:active{transform:scale(.92)}
+    .sh .trm{right:9px}
+    .sh .trc{right:43px}
     .sh .ag-row{display:grid;grid-template-columns:86px minmax(0,1fr);gap:10px;margin-top:12px;align-items:start}
     .sh .ag-col{display:flex;flex-direction:column;min-width:0}
     .sh .ag-lbl{font-size:13px;color:var(--m);margin:0 0 4px;line-height:1.2}
