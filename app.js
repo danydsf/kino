@@ -1,8 +1,8 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
-const VER = 'v46 · tráilers Apple MP4 sin bloqueos';
-const TR_VER = 10;
+const VER = 'v47 · arranque instantáneo de tráilers';
+const TR_VER = 11;
 
 const isTouchMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -169,16 +169,11 @@ function getTrailerCandidates(x) {
   return list;
 }
 
-const trHtml = (x, deferYt = false) => {
+const trHtml = x => {
   let cands = getTrailerCandidates(x);
-  if (!cands.length) {
-    return (deferYt && x.title) ? `<div class="trw" id="trw"></div>` : '';
-  }
+  if (!cands.length) return '';
   let idx = Math.max(0, Math.min(x._trIdx || 0, cands.length - 1));
   let cur = cands[idx];
-  if (cur.type !== 'mp4' && deferYt && x.title) {
-    return `<div class="trw" id="trw"></div>`;
-  }
   let switchBtn = cands.length > 1
     ? `<button type="button" class="trc" onclick="event.stopPropagation();trCycle()" aria-label="Cambiar tráiler" title="Cambiar tráiler">${SVG_CYCLE}</button>`
     : '';
@@ -248,7 +243,7 @@ function createYtPlayer(host) {
                 ytPlayer.playVideo();
               }
             } catch (err) {}
-          }, 900);
+          }, 850);
         },
         onStateChange: ev => {
           if (ev.data === 0) {
@@ -343,8 +338,11 @@ function prewarmTrailer(id) {
       document.head.appendChild(lk);
     }
     if (lk.href !== firstMp4) lk.href = firstMp4;
-  } else if (item.title && (!item._lastTry || Date.now() - item._lastTry > 45000)) {
-    tmdbAutoTrailer(item, true);
+  } else {
+    loadYtApi();
+    if (item.title && item._trv !== TR_VER) {
+      tmdbAutoTrailer(item, true);
+    }
   }
 }
 
@@ -520,7 +518,7 @@ function trMute(btn) {
 function ISTY() {
   loadYtApi();
   if ($('#tgst')) return;
-  ['https://www.youtube.com', 'https://s.ytimg.com', 'https://itunes.apple.com', 'https://video-ssl.itunes.apple.com', 'https://audio-ssl.itunes.apple.com'].forEach(href => {
+  ['https://www.youtube.com', 'https://s.ytimg.com', 'https://i.ytimg.com', 'https://itunes.apple.com', 'https://video-ssl.itunes.apple.com'].forEach(href => {
     let lk = document.createElement('link');
     lk.rel = 'preconnect';
     lk.href = href;
@@ -1056,7 +1054,7 @@ function mountTrailerSlot(item) {
   if (!ed || ed.id != item.id) return;
   let cvr = $('#m .cvr');
   if (!cvr) return;
-  let html = trHtml(item, false);
+  let html = trHtml(item);
   let old = cvr.querySelector('.trw');
   if (!html) {
     if (old) old.remove();
@@ -1208,7 +1206,7 @@ async function tmdbPick(tmdbId, mediaType) {
         : [{ m: null, eps: [] }];
     }
 
-    E2(false);
+    E2();
     toast('Datos cargados');
   } catch (e) {
     toast('No se pudo cargar la ficha');
@@ -1217,9 +1215,9 @@ async function tmdbPick(tmdbId, mediaType) {
 
 async function tmdbAutoTrailer(item, silent = false) {
   if (!item || !item.title) return;
-  item._lastTry = Date.now();
   let orig = D.find(x => x.id == item.id);
-  if (orig) orig._lastTry = item._lastTry;
+  let hadMp4 = !!((Array.isArray(item.mp4Trailers) && item.mp4Trailers.length) || item.mp4Trailer);
+  let prevKey = item.trailer || '';
   let origTitle = '';
   let tk = getTmdbToken();
 
@@ -1290,13 +1288,17 @@ async function tmdbAutoTrailer(item, silent = false) {
   }
 
   if (!silent && ed && ed.id == item.id) {
+    let gotNewMp4 = !hadMp4 && !!item.mp4Trailer;
+    let gotFirstTrailer = !prevKey && !hadMp4 && !!(item.mp4Trailer || item.trailer);
     ed.mp4Trailers = item.mp4Trailers;
     ed.mp4Trailer = item.mp4Trailer;
     ed.trailers = item.trailers || ed.trailers;
     ed.trailer = item.trailer || ed.trailer;
     ed._trv = TR_VER;
     ed._trIdx = 0;
-    mountTrailerSlot(ed);
+    if (gotNewMp4 || gotFirstTrailer) {
+      mountTrailerSlot(ed);
+    }
   }
 }
 
@@ -1326,10 +1328,8 @@ function op(id) {
   ed = id
     ? JSON.parse(JSON.stringify(D.find(x => x.id == id)))
     : { id: 0, type: 'm', title: '', dir: '', year: '', genre: '', cast: '', rev: '', score: null, m: null, seasons: [], cover: '', trailer: '', trailers: [], mp4Trailer: '', mp4Trailers: [], st: tab == 'p' ? 'p' : 'v', t: Date.now() };
-  let hasMp4 = !!((Array.isArray(ed.mp4Trailers) && ed.mp4Trailers.length) || ed.mp4Trailer);
-  let recentlyTried = !!(ed._lastTry && Date.now() - ed._lastTry < 30000);
-  let needRefresh = !!(id && ed.title && (ed._trv !== TR_VER || (!hasMp4 && !recentlyTried)));
-  E2(needRefresh);
+  let needRefresh = !!(id && ed.title && ed._trv !== TR_VER);
+  E2();
   if (needRefresh) tmdbAutoTrailer(ed, false);
 }
 
@@ -1365,7 +1365,7 @@ const SE = () => {
     `<button class="btn alt" onclick="asn()">+ Temporada</button>`;
 };
 
-function E2(deferYt = false) {
+function E2() {
   ITMDB();
   stopTrailerMedia();
   if (!ed.ca) ed.ca = AC(ed).map(a => ({ ...a }));
@@ -1381,7 +1381,7 @@ function E2(deferYt = false) {
   $('#m').innerHTML = `<div class="sh"><div class="hd" style="justify-content:flex-end"><button class="x" onclick="cl()">✕</button></div>
 ${x.id ? '' : `<div class="row2" style="margin-top:10px"><button class="chip${s ? '' : ' on'}" onclick="ty('m')">Película</button><button class="chip${s ? ' on' : ''}" onclick="ty('s')">Serie</button></div>`}
 <div class="tmdb-w"><textarea id="ft" class="ttl" rows="1" placeholder="Título" oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px';tmdbSearch(this.value)" onkeydown="if(event.key=='Enter'){event.preventDefault();$('#tmdb-dd').style.display='none';this.blur()}else if(event.key=='Escape'){$('#tmdb-dd').style.display='none'}">${E(x.title)}</textarea><div id="tmdb-dd" class="tmdb-dd"></div></div>
-<div class="cvr"><div class="pw"><div class="pv" id="pv" onclick="pk()">${x.cover ? `<img src="${x.cover}" alt="">` : '<span class="plus">+</span>'}</div><div id="pm" class="pm"><button onclick="vc()">Ver portada</button><button onclick="cc()">Cambiar portada</button><button onclick="qc()">Quitar portada</button></div></div>${trHtml(x, deferYt)}<input id="fl" type="file" accept="image/*" hidden onchange="pc(this)"></div>
+<div class="cvr"><div class="pw"><div class="pv" id="pv" onclick="pk()">${x.cover ? `<img src="${x.cover}" alt="">` : '<span class="plus">+</span>'}</div><div id="pm" class="pm"><button onclick="vc()">Ver portada</button><button onclick="cc()">Cambiar portada</button><button onclick="qc()">Quitar portada</button></div></div>${trHtml(x)}<input id="fl" type="file" accept="image/*" hidden onchange="pc(this)"></div>
 ${postersHtml}
 <p class="su" style="margin:12px 0 4px">Director/es</p><div class="tb" onclick="$('#facd').focus()"><span id="tgd">${TG('d')}</span><input id="facd" onkeydown="ak(event,'d')" onblur="ab('d')" enterkeyhint="done" autocomplete="off"></div>
 <div class="ag-row">
