@@ -1,8 +1,8 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
-const VER = 'v46 · tráilers directos sin anuncios (Apple + puente MP4)';
-const TR_VER = 9;
+const VER = 'v45 · tráilers MP4 ampliados (ES y países angloparlantes)';
+const TR_VER = 8;
 
 const isTouchMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -212,7 +212,6 @@ function createYtPlayer(host) {
     ytPlayer = new YT.Player('tr-yt', {
       width: '720',
       height: '405',
-      host: 'https://www.youtube-nocookie.com',
       videoId: key,
       playerVars: {
         autoplay: 1,
@@ -301,7 +300,7 @@ function setupTrailerBox() {
     } else {
       let key = E(host.dataset.key || '');
       let muteParam = trWantMute ? 1 : 0;
-      host.outerHTML = `<iframe id="tr-ifr" data-key="${key}" src="https://www.youtube-nocookie.com/embed/${key}?autoplay=1&mute=${muteParam}&playsinline=1&loop=1&playlist=${key}&controls=0&modestbranding=1&rel=0&iv_load_policy=3&disablekb=1&fs=0&enablejsapi=1&origin=${encodeURIComponent(location.origin)}" title="Tráiler" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" onload="trBoot()"></iframe>`;
+      host.outerHTML = `<iframe id="tr-ifr" data-key="${key}" src="https://www.youtube.com/embed/${key}?autoplay=1&mute=${muteParam}&playsinline=1&loop=1&playlist=${key}&controls=0&modestbranding=1&rel=0&iv_load_policy=3&disablekb=1&fs=0&enablejsapi=1&origin=${encodeURIComponent(location.origin)}" title="Tráiler" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" onload="trBoot()"></iframe>`;
       fitTrailerFrame();
       trBoot();
     }
@@ -521,7 +520,7 @@ function trMute(btn) {
 function ISTY() {
   loadYtApi();
   if ($('#tgst')) return;
-  ['https://www.youtube-nocookie.com', 'https://itunes.apple.com', 'https://video-ssl.itunes.apple.com'].forEach(href => {
+  ['https://www.youtube.com', 'https://s.ytimg.com', 'https://itunes.apple.com', 'https://video-ssl.itunes.apple.com', 'https://audio-ssl.itunes.apple.com'].forEach(href => {
     let lk = document.createElement('link');
     lk.rel = 'preconnect';
     lk.href = href;
@@ -914,7 +913,7 @@ function itunesJsonp(url) {
       if (sc.parentNode) sc.remove();
       resolve(data);
     };
-    let timer = setTimeout(() => finish(null), 3800);
+    let timer = setTimeout(() => finish(null), 4200);
     window[cb] = data => {
       clearTimeout(timer);
       finish(data);
@@ -928,8 +927,13 @@ function itunesJsonp(url) {
   });
 }
 
+const ITUNES_PRIMARY_COUNTRIES = ['es', 'us', 'gb', 'au', 'nz', 'ca', 'ie'];
+const ITUNES_ENGLISH_EXTRA = [
+  'za', 'sg', 'in', 'ph', 'mt', 'jm', 'tt', 'bs', 'bb', 'bz', 'gy',
+  'ng', 'ke', 'gh', 'ug', 'zw', 'bw', 'na', 'mu', 'fj', 'pg'
+];
+
 async function fetchAppleTrailers(title, year, type, altTitle = '') {
-  if (type === 's') return [];
   const norm = s => String(s || '')
     .replace(/\([^)]*\)/g, ' ')
     .replace(/\[[^\]]*\]/g, ' ')
@@ -940,62 +944,102 @@ async function fetchAppleTrailers(title, year, type, altTitle = '') {
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
 
+  const stripSeason = s => s
+    .replace(/\b(season|series|temporada|vol|volume|part|parte)\s*\d+\b/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
   let rawTerms = [title, altTitle];
   for (let s of [title, altTitle]) {
     let str = String(s || '').trim();
     if (str.includes(':')) rawTerms.push(str.split(':')[0].trim());
+    if (str.includes(' - ')) rawTerms.push(str.split(' - ')[0].trim());
   }
-  let queries = [...new Set(rawTerms.map(s => String(s || '').trim()).filter(Boolean))].slice(0, 2);
+  let queries = [...new Set(rawTerms.map(s => String(s || '').trim()).filter(Boolean))].slice(0, 3);
   if (!queries.length) return [];
 
   let fullTargets = [...new Set([title, altTitle].map(norm).filter(Boolean))];
   let baseTargets = [...new Set(queries.map(norm).filter(Boolean))];
   const targetYear = parseInt(String(year || '').trim(), 10);
-  const countries = ['es', 'us', 'gb'];
 
-  let tasks = [];
-  for (let qTerm of queries) {
-    for (let country of countries) {
-      let url = `https://itunes.apple.com/search?term=${encodeURIComponent(qTerm)}&country=${country}&media=movie&limit=8`;
-      tasks.push(itunesJsonp(url).then(data => ({ data, country })));
+  const regionBonus = c =>
+    c === 'es' ? 8 :
+    (c === 'us' || c === 'gb') ? 5 :
+    (c === 'au' || c === 'nz' || c === 'ca' || c === 'ie') ? 4 : 2;
+
+  const scoreItem = (r, country) => {
+    if (!r || typeof r.previewUrl !== 'string' || !r.previewUrl.startsWith('http')) return -1;
+    if (/\.m4a(\?|$)/i.test(r.previewUrl)) return -1;
+
+    let rYear = parseInt(String(r.releaseDate || '').slice(0, 4), 10);
+    let rTrack = norm(r.trackName || '');
+    let rCol = stripSeason(norm(r.collectionName || ''));
+    let candidates = type === 's' ? [rCol, rTrack].filter(Boolean) : [rTrack, rCol].filter(Boolean);
+    if (!candidates.length) return -1;
+
+    let titleScore = 0;
+    for (let cand of candidates) {
+      if (fullTargets.includes(cand)) {
+        titleScore = Math.max(titleScore, 60);
+      } else if (baseTargets.includes(cand)) {
+        titleScore = Math.max(titleScore, 48);
+      } else if (cand.length >= 5 && baseTargets.some(t => t.length >= 5 && (cand.includes(t) || t.includes(cand)))) {
+        titleScore = Math.max(titleScore, 26);
+      }
     }
-  }
+    if (!titleScore) return -1;
 
-  let resList = await Promise.all(tasks);
-  let hits = [];
-
-  for (let { data, country } of resList) {
-    let results = data && Array.isArray(data.results) ? data.results : [];
-    for (let r of results) {
-      if (!r || typeof r.previewUrl !== 'string' || !r.previewUrl.startsWith('http')) continue;
-      if (/\.m4a(\?|$)/i.test(r.previewUrl)) continue;
-
-      let rYear = parseInt(String(r.releaseDate || '').slice(0, 4), 10);
-      let rTrack = norm(r.trackName || '');
-      if (!rTrack) continue;
-
-      let titleScore = 0;
-      if (fullTargets.includes(rTrack)) titleScore = 60;
-      else if (baseTargets.includes(rTrack)) titleScore = 48;
-      else if (rTrack.length >= 5 && baseTargets.some(t => t.length >= 5 && (rTrack.includes(t) || t.includes(rTrack)))) titleScore = 26;
-      if (!titleScore) continue;
-
-      let yearScore = 10;
-      if (!isNaN(targetYear) && !isNaN(rYear)) {
+    let yearScore = 0;
+    if (!isNaN(targetYear) && !isNaN(rYear)) {
+      if (type === 's') {
+        if (rYear < targetYear - 1 || rYear > targetYear + 12) return -1;
         let diff = Math.abs(rYear - targetYear);
-        if (diff > 2) continue;
+        yearScore = diff === 0 ? 42 : diff === 1 ? 30 : 16;
+      } else {
+        let diff = Math.abs(rYear - targetYear);
+        if (diff > 2) return -1;
         yearScore = diff === 0 ? 45 : diff === 1 ? 32 : 16;
       }
+    } else {
+      yearScore = 10;
+    }
 
-      let regBonus = country === 'es' ? 8 : country === 'us' ? 5 : 4;
-      let scVal = titleScore + yearScore + regBonus;
-      if (scVal >= 65) {
-        hits.push({
-          url: String(r.previewUrl).replace(/^http:\/\//i, 'https://'),
-          score: scVal
-        });
+    return titleScore + yearScore + regionBonus(country);
+  };
+
+  let hits = [];
+  const runBatch = async (countries, queryList) => {
+    let urls = [];
+    for (let qTerm of queryList) {
+      for (let country of countries) {
+        if (type === 's') {
+          urls.push({ country, url: `https://itunes.apple.com/search?term=${encodeURIComponent(qTerm)}&country=${country}&media=tvShow&entity=tvSeason&limit=8` });
+          urls.push({ country, url: `https://itunes.apple.com/search?term=${encodeURIComponent(qTerm)}&country=${country}&media=tvShow&limit=8` });
+        } else {
+          urls.push({ country, url: `https://itunes.apple.com/search?term=${encodeURIComponent(qTerm)}&country=${country}&media=movie&limit=10` });
+        }
       }
     }
+    for (let i = 0; i < urls.length; i += 8) {
+      let chunk = urls.slice(i, i + 8);
+      let resList = await Promise.all(chunk.map(u => itunesJsonp(u.url).then(data => ({ data, country: u.country }))));
+      for (let { data, country } of resList) {
+        let results = data && Array.isArray(data.results) ? data.results : [];
+        for (let r of results) {
+          let scVal = scoreItem(r, country);
+          if (scVal >= 65) {
+            let cleanUrl = String(r.previewUrl).replace(/^http:\/\//i, 'https://');
+            hits.push({ url: cleanUrl, score: scVal });
+          }
+        }
+      }
+      if (hits.some(h => h.score >= 95)) break;
+    }
+  };
+
+  await runBatch(ITUNES_PRIMARY_COUNTRIES, queries.slice(0, 2));
+  if (!hits.some(h => h.score >= 85)) {
+    await runBatch(ITUNES_ENGLISH_EXTRA, queries);
   }
 
   hits.sort((a, b) => b.score - a.score);
@@ -1008,87 +1052,7 @@ async function fetchAppleTrailers(title, year, type, altTitle = '') {
       uniqueUrls.push(h.url);
     }
   }
-  return uniqueUrls.slice(0, 3);
-}
-
-const PIPED_NODES = [
-  'https://pipedapi.kavin.rocks',
-  'https://pipedapi.adminforge.de',
-  'https://api.piped.private.coffee'
-];
-
-const INVIDIOUS_NODES = [
-  'https://inv.nadeko.net',
-  'https://yewtu.be'
-];
-
-async function fetchJsonTimeout(url, ms = 3600) {
-  let ctrl = new AbortController();
-  let t = setTimeout(() => ctrl.abort(), ms);
-  try {
-    let r = await fetch(url, { signal: ctrl.signal });
-    if (!r.ok) return null;
-    return await r.json();
-  } catch (e) {
-    return null;
-  } finally {
-    clearTimeout(t);
-  }
-}
-
-async function resolveYtKeyToMp4(key) {
-  if (!key) return '';
-
-  const fromPiped = async base => {
-    let data = await fetchJsonTimeout(`${base}/streams/${encodeURIComponent(key)}`, 3600);
-    if (!data || !Array.isArray(data.videoStreams)) return '';
-    let muxed = data.videoStreams.filter(s =>
-      s && s.url && !s.videoOnly &&
-      (s.format === 'MPEG_4' || /mp4/i.test(s.mimeType || ''))
-    );
-    if (!muxed.length) return '';
-    const qRank = q => {
-      let n = parseInt(String(q || ''), 10);
-      if (n === 720) return 30;
-      if (n === 480) return 25;
-      if (n === 1080) return 20;
-      if (n === 360) return 15;
-      return 10;
-    };
-    muxed.sort((a, b) => qRank(b.quality) - qRank(a.quality));
-    return muxed[0].url || '';
-  };
-
-  const fromInvidious = async base => {
-    let data = await fetchJsonTimeout(`${base}/api/v1/videos/${encodeURIComponent(key)}`, 3600);
-    if (!data || !Array.isArray(data.formatStreams)) return '';
-    let mp4s = data.formatStreams.filter(s => s && s.url && s.container === 'mp4');
-    if (!mp4s.length) return '';
-    mp4s.sort((a, b) => (parseInt(b.qualityLabel, 10) || 0) - (parseInt(a.qualityLabel, 10) || 0));
-    return mp4s[0].url || '';
-  };
-
-  let tasks = [
-    ...PIPED_NODES.map(b => fromPiped(b).then(u => u ? u : Promise.reject())),
-    ...INVIDIOUS_NODES.map(b => fromInvidious(b).then(u => u ? u : Promise.reject()))
-  ];
-
-  try {
-    return await Promise.any(tasks);
-  } catch (e) {
-    return '';
-  }
-}
-
-async function fetchDirectYtMp4s(ytKeys) {
-  let keys = (ytKeys || []).filter(Boolean).slice(0, 2);
-  let out = [];
-  for (let k of keys) {
-    let url = await resolveYtKeyToMp4(k);
-    if (url && !out.includes(url)) out.push(url);
-    if (out.length >= 2) break;
-  }
-  return out;
+  return uniqueUrls.slice(0, 4);
 }
 
 function mountTrailerSlot(item) {
@@ -1232,12 +1196,8 @@ async function tmdbPick(tmdbId, mediaType) {
 
     ed.trailers = pickTrailers(vData.results || [], ed.title, origTitle);
     ed.trailer = ed.trailers[0] || '';
-    let mp4s = await fetchAppleTrailers(ed.title, ed.year, ed.type, origTitle);
-    if (!mp4s.length && ed.trailers.length) {
-      mp4s = await fetchDirectYtMp4s(ed.trailers);
-    }
-    ed.mp4Trailers = mp4s;
-    ed.mp4Trailer = mp4s[0] || '';
+    ed.mp4Trailers = await fetchAppleTrailers(ed.title, ed.year, ed.type, origTitle);
+    ed.mp4Trailer = ed.mp4Trailers[0] || '';
     ed._trv = TR_VER;
     ed._trIdx = 0;
     delete ed._badYt;
@@ -1261,6 +1221,8 @@ async function tmdbPick(tmdbId, mediaType) {
 async function tmdbAutoTrailer(item, silent = false) {
   if (!item || !item.title) return;
   let orig = D.find(x => x.id == item.id);
+  let hadMp4 = !!((Array.isArray(item.mp4Trailers) && item.mp4Trailers.length) || item.mp4Trailer);
+  let prevKey = item.trailer || '';
   let origTitle = '';
   let tk = getTmdbToken();
 
@@ -1315,9 +1277,6 @@ async function tmdbAutoTrailer(item, silent = false) {
   }
 
   let mp4s = await fetchAppleTrailers(item.title, item.year, item.type, origTitle);
-  if (!mp4s.length && Array.isArray(item.trailers) && item.trailers.length) {
-    mp4s = await fetchDirectYtMp4s(item.trailers);
-  }
   item.mp4Trailers = mp4s;
   item.mp4Trailer = mp4s[0] || '';
   item._trv = TR_VER;
@@ -1334,24 +1293,28 @@ async function tmdbAutoTrailer(item, silent = false) {
   }
 
   if (!silent && ed && ed.id == item.id) {
+    let gotNewMp4 = !hadMp4 && !!item.mp4Trailer;
+    let gotFirstTrailer = !prevKey && !hadMp4 && !!(item.mp4Trailer || item.trailer);
     ed.mp4Trailers = item.mp4Trailers;
     ed.mp4Trailer = item.mp4Trailer;
     ed.trailers = item.trailers || ed.trailers;
     ed.trailer = item.trailer || ed.trailer;
     ed._trv = TR_VER;
     ed._trIdx = 0;
-    mountTrailerSlot(ed);
+    if (gotNewMp4 || gotFirstTrailer) {
+      mountTrailerSlot(ed);
+    }
   }
 }
 
 async function preloadTrailers() {
   let missing = D.filter(x => x.title && x._trv !== TR_VER);
   for (let i = 0; i < missing.length; i++) {
-    while (ed) await new Promise(r => setTimeout(r, 900));
+    while (ed) await new Promise(r => setTimeout(r, 800));
     let item = missing[i];
     if (item && item._trv !== TR_VER) {
       await tmdbAutoTrailer(item, true);
-      await new Promise(r => setTimeout(r, 1400));
+      await new Promise(r => setTimeout(r, 650));
     }
   }
 }
@@ -1371,7 +1334,7 @@ function op(id) {
     ? JSON.parse(JSON.stringify(D.find(x => x.id == id)))
     : { id: 0, type: 'm', title: '', dir: '', year: '', genre: '', cast: '', rev: '', score: null, m: null, seasons: [], cover: '', trailer: '', trailers: [], mp4Trailer: '', mp4Trailers: [], st: tab == 'p' ? 'p' : 'v', t: Date.now() };
   let needRefresh = !!(id && ed.title && ed._trv !== TR_VER);
-  E2(needRefresh);
+  E2(false);
   if (needRefresh) tmdbAutoTrailer(ed, false);
 }
 
