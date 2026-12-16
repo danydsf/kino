@@ -1,8 +1,8 @@
 const $ = s => document.querySelector(s);
 const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const K = 'cine1';
-const VER = 'v44 · iconos minimalistas en navegación';
-const TR_VER = 7;
+const VER = 'v45 · tráilers MP4 ampliados (ES y países angloparlantes)';
+const TR_VER = 8;
 
 const isTouchMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -152,13 +152,19 @@ function fitTrailerFrame() {
 
 function getTrailerCandidates(x) {
   let list = [];
-  if (x.mp4Trailer) list.push({ type: 'mp4', url: x.mp4Trailer });
+  let mp4s = Array.isArray(x.mp4Trailers) && x.mp4Trailers.length
+    ? x.mp4Trailers
+    : (x.mp4Trailer ? [x.mp4Trailer] : []);
+  let badMp4 = x._badMp4 || [];
+  mp4s.forEach(u => {
+    if (u && !badMp4.includes(u)) list.push({ type: 'mp4', url: u });
+  });
   let ytKeys = Array.isArray(x.trailers) && x.trailers.length
     ? x.trailers
     : (x.trailer ? [x.trailer] : []);
-  let bad = x._badYt || [];
+  let badYt = x._badYt || [];
   ytKeys.forEach(k => {
-    if (k && !bad.includes(k)) list.push({ type: 'yt', key: k });
+    if (k && !badYt.includes(k)) list.push({ type: 'yt', key: k });
   });
   return list;
 }
@@ -326,7 +332,8 @@ function prewarmTrailer(id) {
   prewarmId = id;
   let item = D.find(x => x.id == id);
   if (!item) return;
-  if (item.mp4Trailer) {
+  let firstMp4 = (Array.isArray(item.mp4Trailers) && item.mp4Trailers[0]) || item.mp4Trailer;
+  if (firstMp4) {
     let lk = document.getElementById('tr-pre');
     if (!lk) {
       lk = document.createElement('link');
@@ -335,7 +342,7 @@ function prewarmTrailer(id) {
       lk.as = 'video';
       document.head.appendChild(lk);
     }
-    if (lk.href !== item.mp4Trailer) lk.href = item.mp4Trailer;
+    if (lk.href !== firstMp4) lk.href = firstMp4;
   } else if (item.title && item._trv !== TR_VER) {
     tmdbAutoTrailer(item, true);
   }
@@ -343,11 +350,22 @@ function prewarmTrailer(id) {
 
 function trVidErr() {
   if (!ed) return;
-  ed.mp4Trailer = '';
+  let vid = document.getElementById('tr-vid');
+  let badUrl = vid?.getAttribute('src') || ed.mp4Trailer;
+  if (badUrl) {
+    ed._badMp4 = [...new Set([...(ed._badMp4 || []), badUrl])];
+  }
+  if (Array.isArray(ed.mp4Trailers)) {
+    ed.mp4Trailers = ed.mp4Trailers.filter(u => u && !(ed._badMp4 || []).includes(u));
+    ed.mp4Trailer = ed.mp4Trailers[0] || '';
+  } else {
+    ed.mp4Trailer = '';
+  }
   ed._trIdx = 0;
   let orig = D.find(x => x.id == ed.id);
   if (orig) {
-    orig.mp4Trailer = '';
+    orig.mp4Trailers = ed.mp4Trailers || [];
+    orig.mp4Trailer = ed.mp4Trailer;
     orig._trIdx = 0;
     save();
   }
@@ -895,7 +913,7 @@ function itunesJsonp(url) {
       if (sc.parentNode) sc.remove();
       resolve(data);
     };
-    let timer = setTimeout(() => finish(null), 4000);
+    let timer = setTimeout(() => finish(null), 4200);
     window[cb] = data => {
       clearTimeout(timer);
       finish(data);
@@ -909,72 +927,132 @@ function itunesJsonp(url) {
   });
 }
 
-async function fetchAppleTrailer(title, year, type, altTitle = '') {
+const ITUNES_PRIMARY_COUNTRIES = ['es', 'us', 'gb', 'au', 'nz', 'ca', 'ie'];
+const ITUNES_ENGLISH_EXTRA = [
+  'za', 'sg', 'in', 'ph', 'mt', 'jm', 'tt', 'bs', 'bb', 'bz', 'gy',
+  'ng', 'ke', 'gh', 'ug', 'zw', 'bw', 'na', 'mu', 'fj', 'pg'
+];
+
+async function fetchAppleTrailers(title, year, type, altTitle = '') {
   const norm = s => String(s || '')
-    .replace(/\([^)]*\)/g, '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
-    .replace(/&/g, ' ')
+    .replace(/&/g, ' and ')
     .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+
+  const stripSeason = s => s
+    .replace(/\b(season|series|temporada|vol|volume|part|parte)\s*\d+\b/g, '')
+    .replace(/\s+/g, ' ')
     .trim();
 
   let rawTerms = [title, altTitle];
   for (let s of [title, altTitle]) {
     let str = String(s || '').trim();
     if (str.includes(':')) rawTerms.push(str.split(':')[0].trim());
+    if (str.includes(' - ')) rawTerms.push(str.split(' - ')[0].trim());
   }
   let queries = [...new Set(rawTerms.map(s => String(s || '').trim()).filter(Boolean))].slice(0, 3);
-  if (!queries.length) return '';
+  if (!queries.length) return [];
 
+  let fullTargets = [...new Set([title, altTitle].map(norm).filter(Boolean))];
+  let baseTargets = [...new Set(queries.map(norm).filter(Boolean))];
   const targetYear = parseInt(String(year || '').trim(), 10);
-  const entities = type === 's' ? ['tvSeason', 'movie'] : ['movie'];
-  const countries = ['es', 'us'];
 
-  let tasks = [];
-  for (let qTerm of queries) {
-    let targetTitle = norm(qTerm);
-    if (!targetTitle) continue;
-    for (let country of countries) {
-      for (let entity of entities) {
-        let media = entity === 'movie' ? 'movie' : 'tvShow';
-        let url = `https://itunes.apple.com/search?term=${encodeURIComponent(qTerm)}&country=${country}&media=${media}&entity=${entity}&limit=10`;
-        tasks.push(itunesJsonp(url).then(data => ({ data, targetTitle, country })));
+  const regionBonus = c =>
+    c === 'es' ? 8 :
+    (c === 'us' || c === 'gb') ? 5 :
+    (c === 'au' || c === 'nz' || c === 'ca' || c === 'ie') ? 4 : 2;
+
+  const scoreItem = (r, country) => {
+    if (!r || typeof r.previewUrl !== 'string' || !r.previewUrl.startsWith('http')) return -1;
+    if (/\.m4a(\?|$)/i.test(r.previewUrl)) return -1;
+
+    let rYear = parseInt(String(r.releaseDate || '').slice(0, 4), 10);
+    let rTrack = norm(r.trackName || '');
+    let rCol = stripSeason(norm(r.collectionName || ''));
+    let candidates = type === 's' ? [rCol, rTrack].filter(Boolean) : [rTrack, rCol].filter(Boolean);
+    if (!candidates.length) return -1;
+
+    let titleScore = 0;
+    for (let cand of candidates) {
+      if (fullTargets.includes(cand)) {
+        titleScore = Math.max(titleScore, 60);
+      } else if (baseTargets.includes(cand)) {
+        titleScore = Math.max(titleScore, 48);
+      } else if (cand.length >= 5 && baseTargets.some(t => t.length >= 5 && (cand.includes(t) || t.includes(cand)))) {
+        titleScore = Math.max(titleScore, 26);
       }
     }
-  }
+    if (!titleScore) return -1;
 
-  let responses = await Promise.all(tasks);
-  let best = null, bestScore = -1;
-
-  for (let { data, targetTitle, country } of responses) {
-    let results = (data && Array.isArray(data.results) ? data.results : []).filter(r => r && r.previewUrl);
-    for (let r of results) {
-      let rName = norm(r.trackName || r.collectionName || '');
-      let rYear = parseInt(String(r.releaseDate || '').slice(0, 4), 10);
-      if (!isNaN(targetYear) && !isNaN(rYear) && Math.abs(rYear - targetYear) > 2) continue;
-
-      let score = country === 'es' ? 4 : 0;
-      if (rName === targetTitle) score += 50;
-      else if (rName.includes(targetTitle) || targetTitle.includes(rName)) score += 25;
-      else continue;
-
-      if (!isNaN(targetYear) && !isNaN(rYear)) {
+    let yearScore = 0;
+    if (!isNaN(targetYear) && !isNaN(rYear)) {
+      if (type === 's') {
+        if (rYear < targetYear - 1 || rYear > targetYear + 12) return -1;
         let diff = Math.abs(rYear - targetYear);
-        if (diff === 0) score += 45;
-        else if (diff === 1) score += 30;
-        else score += 5;
+        yearScore = diff === 0 ? 42 : diff === 1 ? 30 : 16;
+      } else {
+        let diff = Math.abs(rYear - targetYear);
+        if (diff > 2) return -1;
+        yearScore = diff === 0 ? 45 : diff === 1 ? 32 : 16;
       }
-      if (score > bestScore) {
-        bestScore = score;
-        best = r;
+    } else {
+      yearScore = 10;
+    }
+
+    return titleScore + yearScore + regionBonus(country);
+  };
+
+  let hits = [];
+  const runBatch = async (countries, queryList) => {
+    let urls = [];
+    for (let qTerm of queryList) {
+      for (let country of countries) {
+        if (type === 's') {
+          urls.push({ country, url: `https://itunes.apple.com/search?term=${encodeURIComponent(qTerm)}&country=${country}&media=tvShow&entity=tvSeason&limit=8` });
+          urls.push({ country, url: `https://itunes.apple.com/search?term=${encodeURIComponent(qTerm)}&country=${country}&media=tvShow&limit=8` });
+        } else {
+          urls.push({ country, url: `https://itunes.apple.com/search?term=${encodeURIComponent(qTerm)}&country=${country}&media=movie&limit=10` });
+        }
       }
     }
+    for (let i = 0; i < urls.length; i += 8) {
+      let chunk = urls.slice(i, i + 8);
+      let resList = await Promise.all(chunk.map(u => itunesJsonp(u.url).then(data => ({ data, country: u.country }))));
+      for (let { data, country } of resList) {
+        let results = data && Array.isArray(data.results) ? data.results : [];
+        for (let r of results) {
+          let scVal = scoreItem(r, country);
+          if (scVal >= 65) {
+            let cleanUrl = String(r.previewUrl).replace(/^http:\/\//i, 'https://');
+            hits.push({ url: cleanUrl, score: scVal });
+          }
+        }
+      }
+      if (hits.some(h => h.score >= 95)) break;
+    }
+  };
+
+  await runBatch(ITUNES_PRIMARY_COUNTRIES, queries.slice(0, 2));
+  if (!hits.some(h => h.score >= 85)) {
+    await runBatch(ITUNES_ENGLISH_EXTRA, queries);
   }
 
-  return (best && bestScore >= 40)
-    ? String(best.previewUrl).replace(/^http:\/\//i, 'https://')
-    : '';
+  hits.sort((a, b) => b.score - a.score);
+  let seenFiles = new Set();
+  let uniqueUrls = [];
+  for (let h of hits) {
+    let fileKey = h.url.split('?')[0].split('/').pop() || h.url;
+    if (!seenFiles.has(fileKey)) {
+      seenFiles.add(fileKey);
+      uniqueUrls.push(h.url);
+    }
+  }
+  return uniqueUrls.slice(0, 4);
 }
 
 function mountTrailerSlot(item) {
@@ -1118,10 +1196,12 @@ async function tmdbPick(tmdbId, mediaType) {
 
     ed.trailers = pickTrailers(vData.results || [], ed.title, origTitle);
     ed.trailer = ed.trailers[0] || '';
-    ed.mp4Trailer = await fetchAppleTrailer(ed.title, ed.year, ed.type, origTitle);
+    ed.mp4Trailers = await fetchAppleTrailers(ed.title, ed.year, ed.type, origTitle);
+    ed.mp4Trailer = ed.mp4Trailers[0] || '';
     ed._trv = TR_VER;
     ed._trIdx = 0;
     delete ed._badYt;
+    delete ed._badMp4;
     trWantMute = isTouchMobile;
 
     if (ed.type === 's') {
@@ -1141,7 +1221,7 @@ async function tmdbPick(tmdbId, mediaType) {
 async function tmdbAutoTrailer(item, silent = false) {
   if (!item || !item.title) return;
   let orig = D.find(x => x.id == item.id);
-  let hadMp4 = !!item.mp4Trailer;
+  let hadMp4 = !!((Array.isArray(item.mp4Trailers) && item.mp4Trailers.length) || item.mp4Trailer);
   let prevKey = item.trailer || '';
   let origTitle = '';
   let tk = getTmdbToken();
@@ -1196,12 +1276,14 @@ async function tmdbAutoTrailer(item, silent = false) {
     }
   }
 
-  let mp4 = await fetchAppleTrailer(item.title, item.year, item.type, origTitle);
-  item.mp4Trailer = mp4 || '';
+  let mp4s = await fetchAppleTrailers(item.title, item.year, item.type, origTitle);
+  item.mp4Trailers = mp4s;
+  item.mp4Trailer = mp4s[0] || '';
   item._trv = TR_VER;
   item._trIdx = 0;
 
   if (orig) {
+    orig.mp4Trailers = item.mp4Trailers;
     orig.mp4Trailer = item.mp4Trailer;
     if (item.trailers) orig.trailers = item.trailers;
     if (item.trailer) orig.trailer = item.trailer;
@@ -1213,6 +1295,7 @@ async function tmdbAutoTrailer(item, silent = false) {
   if (!silent && ed && ed.id == item.id) {
     let gotNewMp4 = !hadMp4 && !!item.mp4Trailer;
     let gotFirstTrailer = !prevKey && !hadMp4 && !!(item.mp4Trailer || item.trailer);
+    ed.mp4Trailers = item.mp4Trailers;
     ed.mp4Trailer = item.mp4Trailer;
     ed.trailers = item.trailers || ed.trailers;
     ed.trailer = item.trailer || ed.trailer;
@@ -1226,12 +1309,12 @@ async function tmdbAutoTrailer(item, silent = false) {
 
 async function preloadTrailers() {
   let missing = D.filter(x => x.title && x._trv !== TR_VER);
-  for (let i = 0; i < missing.length; i += 2) {
+  for (let i = 0; i < missing.length; i++) {
     while (ed) await new Promise(r => setTimeout(r, 800));
-    let batch = missing.slice(i, i + 2).filter(x => x._trv !== TR_VER);
-    if (batch.length) {
-      await Promise.all(batch.map(item => tmdbAutoTrailer(item, true)));
-      await new Promise(r => setTimeout(r, 500));
+    let item = missing[i];
+    if (item && item._trv !== TR_VER) {
+      await tmdbAutoTrailer(item, true);
+      await new Promise(r => setTimeout(r, 650));
     }
   }
 }
@@ -1249,7 +1332,7 @@ function op(id) {
   trWantMute = isTouchMobile;
   ed = id
     ? JSON.parse(JSON.stringify(D.find(x => x.id == id)))
-    : { id: 0, type: 'm', title: '', dir: '', year: '', genre: '', cast: '', rev: '', score: null, m: null, seasons: [], cover: '', trailer: '', trailers: [], mp4Trailer: '', st: tab == 'p' ? 'p' : 'v', t: Date.now() };
+    : { id: 0, type: 'm', title: '', dir: '', year: '', genre: '', cast: '', rev: '', score: null, m: null, seasons: [], cover: '', trailer: '', trailers: [], mp4Trailer: '', mp4Trailers: [], st: tab == 'p' ? 'p' : 'v', t: Date.now() };
   let needRefresh = !!(id && ed.title && ed._trv !== TR_VER);
   E2(false);
   if (needRefresh) tmdbAutoTrailer(ed, false);
@@ -1676,6 +1759,7 @@ function sv() {
   delete ed.gr;
   delete ed.tmdbPosters;
   delete ed._badYt;
+  delete ed._badMp4;
   if (!ed.id) {
     ed.id = Date.now();
     ed.t = Date.now();
