@@ -5,14 +5,14 @@ const USERS_KEY = 'kino_users_v1';
 const ACTIVE_UID_KEY = 'kino_active_uid';
 const CLOUD_SESS_KEY = 'kino_cloud_session_v1';
 
-const SUPABASE_URL = 'https://dyyxeapygcihpjtmahjs.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_Dva0I0pV14Cx-UP81_zZng_HDQBFPsg';
+const SUPABASE_URL = '';
+const SUPABASE_KEY = '';
 const AUTH_DOMAIN = 'usuarios.danydsf.github.io';
 const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v56 · Pop-up de copia de seguridad';
+const VER = 'v56 · Orden barra inferior (Viendo / Stats)';
 const TR_VER = 9;
 
 const isTouchMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
@@ -2153,7 +2153,7 @@ function R() {
   $('#nv').innerHTML = [
     ['l', NAV_ICONS.l, 'Vistas'],
     ['p', NAV_ICONS.p, 'Pendientes'],
-    ['w', NAV_ICONS.w, 'Viendo']
+    ['w', NAV_ICONS.w, 'Viendo'],
     ['t', NAV_ICONS.t, 'Stats']
   ].map(([k, i, t]) => `<button class="${tab == k || (k == 't' && tab == 'h') ? 'on' : ''}" onclick="tab='${k}';yo=false;closeSortMenu();R()"><span>${i}</span>${t}</button>`).join('');
 
