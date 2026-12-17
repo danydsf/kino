@@ -4,18 +4,14 @@ const K = 'cine1';
 const USERS_KEY = 'kino_users_v1';
 const ACTIVE_UID_KEY = 'kino_active_uid';
 const CLOUD_SESS_KEY = 'kino_cloud_session_v1';
-
-// ===== Sincronización en la nube (Supabase) =====
-// Rellena estas 2 líneas con los datos de tu proyecto gratuito de Supabase
-// para que cada cuenta sincronice automáticamente entre todos los dispositivos.
-// Mientras estén vacías, la app seguirá funcionando en modo local.
 const SUPABASE_URL = 'https://dyyxeapygcihpjtmahjs.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_Dva0I0pV14Cx-UP81_zZng_HDQBFPsg';
+const AUTH_DOMAIN = 'usuarios.danydsf.github.io';
 const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v52 · Perfil, cabecera y nube';
+const VER = 'v53 · Perfil arriba, sin correo y orden en filtros';
 const TR_VER = 9;
 
 const isTouchMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
@@ -43,7 +39,16 @@ const NAV_ICONS = {
 
 let D = [], USERS = [], curUser = null, legacyData = null, localCandidates = [];
 let cloudSession = null, syncState = CLOUD_ENABLED ? 'idle' : 'local', lastSyncMsg = '', syncBusy = false;
-let tab = 'l', prevTab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
+let tab = 'l', prevTab = 'l', f = 'all', sort = 'new', sortBy = { all: 'new', m: 'new', s: 'new' }, sortMenuKey = '', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
+const SORT_OPTS = [
+  ['new', 'Recientes'],
+  ['top', 'Mejor nota'],
+  ['bot', 'Peor nota'],
+  ['az', 'A-Z']
+];
+const SORT_LABELS = Object.fromEntries(SORT_OPTS);
+const SECTION_LABELS = { all: 'Todo', m: 'Películas', s: 'Series' };
+
 let authTab = 'login', accColorIdx = 0, accLoginUid = '', accEditOpen = false, delBackupDone = false;
 let trTimers = [], ytPlayer = null, ytReady = false, ytInitStarted = false, pendingYtKey = '', trResizeObs = null, trWantMute = isTouchMobile, prewarmId = 0, vidClearing = false, mediaUnlocked = false;
 
@@ -482,9 +487,6 @@ async function syncPullCloud(silent = true) {
   try {
     await flushCloudQueue();
     let remote = await cloudFetchAllItems(uid);
-    if (remote.length === 0 && D.length === 0 && localCandidates.length > 0) {
-      // No hacemos subida silenciosa si el usuario no ha pulsado; la tarjeta de migración queda visible
-    }
     D = remote;
     await dbPut(userDataKey(uid), D);
     setSyncStatus('ok', formatNowTime());
@@ -587,6 +589,12 @@ const normHandle = raw => {
   return s;
 };
 
+const toAuthEmail = raw => {
+  let s = String(raw || '').trim().toLowerCase();
+  if (s.includes('@') && !s.startsWith('@') && s.includes('.')) return s;
+  return `${normHandle(s)}@${AUTH_DOMAIN}`;
+};
+
 const userGrad = u => {
   let pair = AVATAR_COLORS[(u?.colorIdx ?? 0) % AVATAR_COLORS.length] || AVATAR_COLORS[0];
   return `linear-gradient(135deg,${pair[0]},${pair[1]})`;
@@ -598,6 +606,7 @@ function openAccountTab() {
   if (tab !== 'u') prevTab = tab;
   tab = 'u';
   yo = false;
+  closeSortMenu();
   accEditOpen = false;
   R();
   scrollTo({ top: 0, behavior: 'smooth' });
@@ -623,6 +632,7 @@ async function activateUser(user, skipPull = false) {
   tab = 'l';
   prevTab = 'l';
   f = 'all';
+  sort = sortBy.all || 'new';
   gf = '';
   yf = '';
   q = '';
@@ -637,6 +647,7 @@ async function activateUser(user, skipPull = false) {
 async function logoutUser() {
   parkTrailerHost();
   closeDeleteModal();
+  closeSortMenu();
   if (CLOUD_ENABLED && cloudSession) {
     try {
       await sbAuthReq('/auth/v1/logout', 'POST', null, cloudSession.access_token);
@@ -710,12 +721,11 @@ async function createCloudAccount(e) {
   if (e) e.preventDefault();
   let name = ($('#acc-name')?.value || '').trim();
   let handle = normHandle($('#acc-handle')?.value || name);
-  let email = ($('#acc-email')?.value || '').trim().toLowerCase();
   let password = ($('#acc-pass')?.value || '').trim();
   if (!name) return toast('Escribe tu nombre');
   if (!handle || handle.length < 2) return toast('El usuario debe tener al menos 2 caracteres');
-  if (!email || !email.includes('@')) return toast('Introduce un correo válido');
   if (password.length < 6) return toast('La contraseña debe tener al menos 6 caracteres');
+  let email = toAuthEmail(handle);
 
   let btn = e?.submitter || null;
   if (btn) { btn.disabled = true; btn.textContent = 'Creando cuenta…'; }
@@ -726,7 +736,7 @@ async function createCloudAccount(e) {
       data: { name, handle, color_idx: accColorIdx }
     });
     if (!res.access_token) {
-      toast('Revisa tu correo para confirmar la cuenta (o desactiva la confirmación en Supabase).');
+      toast('Desactiva "Confirm email" en Supabase para poder entrar sin correo.');
       authTab = 'login';
       R();
       return;
@@ -755,7 +765,9 @@ async function createCloudAccount(e) {
     toast(`Cuenta @${profile.handle} creada`);
     await activateUser(profile, true);
   } catch (err) {
-    toast(err.message || 'No se pudo crear la cuenta');
+    let msg = (err.message || '').toLowerCase();
+    if (msg.includes('already registered')) toast('Ese @usuario ya existe');
+    else toast(err.message || 'No se pudo crear la cuenta');
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'Crear cuenta y entrar'; }
   }
@@ -763,9 +775,10 @@ async function createCloudAccount(e) {
 
 async function loginCloudAccount(e) {
   if (e) e.preventDefault();
-  let email = ($('#log-email')?.value || '').trim().toLowerCase();
+  let rawUser = ($('#log-user')?.value || '').trim();
   let password = ($('#log-pass')?.value || '').trim();
-  if (!email || !password) return toast('Introduce tu correo y contraseña');
+  if (!rawUser || !password) return toast('Introduce tu usuario y contraseña');
+  let email = toAuthEmail(rawUser);
 
   let btn = e?.submitter || null;
   if (btn) { btn.disabled = true; btn.textContent = 'Entrando…'; }
@@ -782,8 +795,8 @@ async function loginCloudAccount(e) {
     await activateUser(profile, false);
   } catch (err) {
     let msg = (err.message || '').toLowerCase();
-    if (msg.includes('invalid login')) toast('Correo o contraseña incorrectos');
-    else if (msg.includes('email not confirmed')) toast('Confirma tu correo electrónico antes de entrar');
+    if (msg.includes('invalid login')) toast('Usuario o contraseña incorrectos');
+    else if (msg.includes('email not confirmed')) toast('Desactiva "Confirm email" en Supabase');
     else toast(err.message || 'No se pudo iniciar sesión');
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'Iniciar sesión'; }
@@ -850,7 +863,7 @@ async function saveProfileChanges(e) {
   if (e) e.preventDefault();
   if (!curUser) return;
   let name = ($('#ed-u-name')?.value || '').trim();
-  let handle = normHandle($('#ed-u-handle')?.value || '');
+  let handle = (CLOUD_ENABLED && cloudSession) ? curUser.handle : normHandle($('#ed-u-handle')?.value || '');
   let newPin = ($('#ed-u-pin')?.value || '').trim();
   let clearPin = $('#ed-u-clearpin')?.checked;
 
@@ -1331,14 +1344,22 @@ function ISTY() {
     st.textContent = `
       #nv button span{display:inline-flex;align-items:center;justify-content:center;height:22px}
       #nv button svg{display:block}
-      #h .h-top{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin:0 0 14px;box-sizing:border-box}
-      #h .h-top > :first-child{margin:0!important;flex:0 1 auto;min-width:0}
+      .h-top{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;width:100%!important;margin:0 0 14px!important;box-sizing:border-box!important;position:relative!important;grid-column:1/-1}
+      .h-top > :first-child{margin-top:0!important;margin-bottom:0!important;flex:0 1 auto!important;width:auto!important;min-width:0!important}
       #h .s-row{display:flex;align-items:center;gap:10px;width:100%;margin:0 0 12px;box-sizing:border-box}
       #h #s{box-sizing:border-box;width:100%;height:44px;margin:0 0 12px;display:block}
       #h .s-row > #s{flex:1;min-width:0;margin:0}
       #h .row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;width:100%;margin:0 0 12px;box-sizing:border-box}
-      #h #ch{margin-top:2px;margin-bottom:4px}
-      .u-pill{flex:none;height:40px;margin-left:auto;border:1px solid var(--l);border-radius:99px;background:var(--c);color:var(--t);font:inherit;font-size:13px;font-weight:600;padding:0 12px 0 6px;display:inline-flex;align-items:center;gap:7px;cursor:pointer;max-width:152px}
+      #h #ch{margin-top:2px;margin-bottom:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:100%}
+      #ch .chip{display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
+      #ch .chip .c-arr{font-size:10px;opacity:.72;line-height:1}
+      .sort-m{position:fixed;z-index:70;min-width:190px;max-width:calc(100vw - 16px);background:var(--c);border:1px solid var(--l);border-radius:14px;box-shadow:0 10px 28px #0006;overflow:hidden;padding:4px 0}
+      .sort-m-lb{font-size:11px;color:var(--m);padding:6px 14px 4px;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+      .sort-m button{display:flex;justify-content:space-between;align-items:center;width:100%;padding:11px 14px;border:0;background:none;color:var(--t);font:inherit;font-size:14px;text-align:left;cursor:pointer}
+      .sort-m button:hover,.sort-m button:active{background:var(--l)}
+      .sort-m button.on{font-weight:600}
+      .sort-m button + button{border-top:1px solid var(--l)}
+      .u-pill{position:static!important;flex:none!important;height:40px;margin:0 0 0 auto!important;border:1px solid var(--l);border-radius:99px;background:var(--c);color:var(--t);font:inherit;font-size:13px;font-weight:600;padding:0 12px 0 6px;display:inline-flex;align-items:center;gap:7px;cursor:pointer;max-width:min(165px,54vw);z-index:2}
       .u-pill:active{transform:scale(.97)}
       .u-pill span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .u-av{width:28px;height:28px;border-radius:99px;color:#fff;font-weight:700;font-size:12px;display:inline-flex;align-items:center;justify-content:center;flex:none;box-shadow:0 2px 8px #0003}
@@ -1429,38 +1450,110 @@ function ISTY() {
 }
 ISTY();
 
+function hideLegacySort() {
+  document.querySelectorAll('select').forEach(sel => {
+    if (sel.closest('#m, #v, #del-ov')) return;
+    if (sel.id === 'gs' || sel.id === 'ys') return;
+    let onch = sel.getAttribute('onchange') || '';
+    let optText = [...sel.options].map(o => o.textContent || '').join(' ');
+    let isSortSel =
+      /\bsort\b/i.test(onch) ||
+      /^(so|sr|srt|sort|ord|order|or|ss)$/i.test(sel.id || '') ||
+      /recient|mejor|peor|valorad|a-z|antigu|nuev|ordenar/i.test(optText);
+    if (isSortSel) {
+      sel.style.setProperty('display', 'none', 'important');
+      sel.setAttribute('aria-hidden', 'true');
+      let p = sel.parentElement;
+      if (
+        p &&
+        p.id !== 'h' &&
+        p.id !== 'ch' &&
+        !p.classList.contains('row2') &&
+        p !== document.body &&
+        p.children.length === 1 &&
+        !p.querySelector('#ch, #s, #gs, #ys, #yw')
+      ) {
+        p.style.setProperty('display', 'none', 'important');
+      }
+    }
+  });
+}
+
+function findBrandEl() {
+  let h = $('#h');
+  const isBad = el =>
+    !el ||
+    el.nodeType !== 1 ||
+    ['SELECT', 'INPUT', 'TEXTAREA', 'SCRIPT', 'STYLE', 'LINK', 'META'].includes(el.tagName) ||
+    ['s', 'ch', 'gs', 'ys', 'yw', 'u-pill', 'h-top', 'v', 'm', 'nv', 'fab', 'to', 'del-ov', 'vw', 'tr-dock'].includes(el.id) ||
+    el.classList.contains('row2') ||
+    el.classList.contains('s-row') ||
+    el.classList.contains('chip') ||
+    el.closest('#v, #m, #nv, #to, #del-ov, #vw, #tr-dock') ||
+    !!el.querySelector('#s, #gs, #ys, #yw, #ch, select, .chip');
+
+  const isLogoLike = el =>
+    el.matches('h1, img, svg, a, .logo, .brand, [onclick*="home"]') ||
+    !!el.querySelector('h1, img, svg, .logo, .brand, [onclick*="home"]') ||
+    /kino/i.test(el.textContent || '');
+
+  if (h) {
+    let direct = [...h.children].find(el => !isBad(el) && isLogoLike(el));
+    if (direct) return direct;
+
+    let prev = h.previousElementSibling;
+    if (prev && !isBad(prev) && isLogoLike(prev)) return prev;
+  }
+
+  let cands = [...document.querySelectorAll('[onclick*="home"], .logo, .brand, header h1, header img, body > h1, body > img, body > a, body > svg')];
+  return cands.find(el => !isBad(el) && !el.parentElement?.closest('[onclick*="home"], .logo, .brand')) || null;
+}
+
+function setExternalHeaderTopVisible(show) {
+  let ht = $('#h-top');
+  let h = $('#h');
+  if (ht && h && !h.contains(ht)) {
+    ht.style.setProperty('display', show ? 'flex' : 'none', 'important');
+  }
+}
+
 function ensureUserPill() {
   let h = $('#h');
   let sInp = $('#s');
   if (!h || !sInp) return;
 
-  // Quita el contenedor .s-row antiguo si existía para que el buscador ocupe todo el ancho
   let oldRow = sInp.closest('.s-row');
   if (oldRow && oldRow.parentNode) {
     oldRow.parentNode.insertBefore(sInp, oldRow);
     oldRow.remove();
   }
 
-  // Coloca el botón de perfil en la misma línea superior que el logotipo "Kino"
-  let brand = [...h.children].find(el =>
-    el.id !== 'h-top' &&
-    el.id !== 's' &&
-    el.id !== 'ch' &&
-    el.id !== 'u-pill' &&
-    !el.classList.contains('row2') &&
-    !el.classList.contains('s-row') &&
-    !el.contains(sInp)
-  );
-
   let hTop = $('#h-top');
-  if (brand) {
-    if (!hTop) {
+  if (hTop && hTop.querySelector('#ch, #s, #gs, #ys, #yw, select, .chip')) {
+    let parent = hTop.parentNode;
+    while (hTop.firstChild) {
+      let ch = hTop.firstChild;
+      if (ch.id === 'u-pill') hTop.removeChild(ch);
+      else parent.insertBefore(ch, hTop);
+    }
+    hTop.remove();
+    hTop = null;
+  }
+
+  if (!hTop) {
+    let brand = findBrandEl();
+    if (brand && brand.parentNode) {
       hTop = document.createElement('div');
       hTop.id = 'h-top';
       hTop.className = 'h-top';
-      h.insertBefore(hTop, brand);
+      brand.parentNode.insertBefore(hTop, brand);
+      hTop.appendChild(brand);
+      if (!h.contains(hTop) && h.parentElement === hTop.parentElement) {
+        let hs = getComputedStyle(h);
+        hTop.style.paddingLeft = hs.paddingLeft;
+        hTop.style.paddingRight = hs.paddingRight;
+      }
     }
-    if (brand.parentNode !== hTop) hTop.insertBefore(brand, hTop.firstChild);
   }
 
   let pill = $('#u-pill');
@@ -1474,26 +1567,98 @@ function ensureUserPill() {
     pill.onclick = () => openAccountTab();
   }
 
-  if (hTop) {
-    if (pill.parentNode !== hTop) hTop.appendChild(pill);
-  } else {
-    let row = sInp.closest('.s-row');
-    if (!row) {
-      row = document.createElement('div');
-      row.className = 's-row';
-      sInp.parentNode.insertBefore(row, sInp);
-      row.appendChild(sInp);
-    }
-    if (pill.parentNode !== row) row.appendChild(pill);
+  if (hTop && pill.parentNode !== hTop) {
+    hTop.appendChild(pill);
   }
 
-  if (curUser) {
+  let showPill = !!curUser && (tab == 'l' || tab == 'p' || tab == 'w');
+  if (showPill) {
     pill.style.display = 'inline-flex';
     pill.innerHTML = `<i class="u-av" style="background:${userGrad(curUser)}">${userInitial(curUser)}</i><span>@${E(curUser.handle)}</span>`;
   } else {
     pill.style.display = 'none';
   }
 }
+
+function syncChipArrows() {
+  document.querySelectorAll('#ch .chip').forEach(btn => {
+    let arr = btn.querySelector('.c-arr');
+    if (arr) arr.textContent = btn.dataset.f === sortMenuKey ? '▴' : '▾';
+  });
+}
+
+function closeSortMenu() {
+  let el = document.getElementById('sort-m');
+  if (el) el.remove();
+  sortMenuKey = '';
+  syncChipArrows();
+}
+
+function chipTap(k, btnEl) {
+  if (f !== k) {
+    closeSortMenu();
+    f = k;
+    sort = sortBy[f] || 'new';
+    R();
+    return;
+  }
+  if (sortMenuKey === k) {
+    closeSortMenu();
+    return;
+  }
+  openSortMenu(k, btnEl);
+}
+
+function openSortMenu(k, btnEl) {
+  closeSortMenu();
+  if (yo) {
+    yo = false;
+    RYS();
+  }
+  let anchor = btnEl || $(`#ch .chip[data-f="${k}"]`);
+  if (!anchor) return;
+  let cur = sortBy[k] || 'new';
+  let d = document.createElement('div');
+  d.id = 'sort-m';
+  d.className = 'sort-m';
+  d.innerHTML = `<div class="sort-m-lb">Ordenar · ${SECTION_LABELS[k] || ''}</div>` +
+    SORT_OPTS.map(([val, lbl]) =>
+      `<button type="button" class="${cur === val ? 'on' : ''}" onclick="setSectionSort('${k}','${val}')"><span>${lbl}</span>${cur === val ? '<span>✓</span>' : ''}</button>`
+    ).join('');
+  document.body.appendChild(d);
+  let r = anchor.getBoundingClientRect();
+  let w = d.offsetWidth;
+  let h = d.offsetHeight;
+  let left = Math.max(8, Math.min(r.left, innerWidth - w - 8));
+  let top = r.bottom + 6;
+  if (top + h > innerHeight - 8) top = Math.max(8, r.top - h - 6);
+  d.style.left = left + 'px';
+  d.style.top = top + 'px';
+  sortMenuKey = k;
+  syncChipArrows();
+}
+
+function setSectionSort(k, val) {
+  sortBy[k] = val;
+  sort = val;
+  closeSortMenu();
+  R();
+}
+
+document.addEventListener('pointerdown', e => {
+  if (sortMenuKey && !e.target.closest('#sort-m') && !e.target.closest('#ch .chip')) {
+    closeSortMenu();
+  }
+}, true);
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && sortMenuKey) closeSortMenu();
+});
+window.addEventListener('scroll', () => {
+  if (sortMenuKey) closeSortMenu();
+}, { passive: true });
+window.addEventListener('resize', () => {
+  if (sortMenuKey) closeSortMenu();
+});
 
 function toast(t) {
   let e = $('#to');
@@ -1614,6 +1779,7 @@ function RYS() {
 }
 
 function renderAuthScreen() {
+  setExternalHeaderTopVisible(false);
   $('#h').style.display = 'none';
   $('#fab').style.display = 'none';
   $('#nv').style.display = 'none';
@@ -1630,7 +1796,7 @@ function renderAuthScreen() {
       <form class="acc-card" onsubmit="loginCloudAccount(event)">
         <h2 style="margin:0 0 4px;font-size:18px">Iniciar sesión</h2>
         <p class="su" style="margin:0 0 12px">Tus películas y series se cargarán automáticamente desde la nube en cualquier dispositivo.</p>
-        <label>Correo electrónico<input id="log-email" type="email" autocomplete="email" placeholder="tu@correo.com" required></label>
+        <label>Usuario (@)<input id="log-user" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" placeholder="tuusuario" required></label>
         <label>Contraseña<input id="log-pass" type="password" autocomplete="current-password" placeholder="Tu contraseña" required></label>
         <button type="submit" class="btn" style="margin-top:14px">Iniciar sesión</button>
       </form>
@@ -1642,7 +1808,6 @@ function renderAuthScreen() {
         ${localCount > 0 ? `<div class="acc-mig">Hemos encontrado <b>${localCount} títulos</b> guardados en este dispositivo. Al crear tu cuenta se subirán automáticamente.</div>` : ''}
         <label>Nombre<input id="acc-name" placeholder="Tu nombre" oninput="suggestHandle(this.value)" required></label>
         <label>Usuario (@)<input id="acc-handle" placeholder="tuusuario" oninput="this.dataset.touched='1'" autocapitalize="none" autocorrect="off" required></label>
-        <label>Correo electrónico<input id="acc-email" type="email" autocomplete="email" placeholder="tu@correo.com" required></label>
         <label>Contraseña (mínimo 6 caracteres)<input id="acc-pass" type="password" autocomplete="new-password" minlength="6" placeholder="Crea una contraseña" required></label>
         <p class="su" style="margin:10px 0 4px">Color del avatar</p>
         <div class="acc-swatches">
@@ -1746,7 +1911,7 @@ function renderAccountView() {
     <form class="acc-card" onsubmit="saveProfileChanges(event)">
       <h3 style="margin-top:0">Editar perfil</h3>
       <label>Nombre<input id="ed-u-name" value="${E(u.name)}" required></label>
-      <label>Usuario (@)<input id="ed-u-handle" value="${E(u.handle)}" autocapitalize="none" autocorrect="off" required></label>
+      <label>Usuario (@)<input id="ed-u-handle" value="${E(u.handle)}" autocapitalize="none" autocorrect="off" ${CLOUD_ENABLED ? 'disabled' : 'required'}></label>
       <p class="su" style="margin:10px 0 4px">Color del avatar</p>
       <div class="acc-swatches">
         ${AVATAR_COLORS.map((pair, idx) => `<button type="button" class="acc-sw${accColorIdx === idx ? ' on' : ''}" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})" onclick="accColorIdx=${idx};R()"></button>`).join('')}
@@ -1769,7 +1934,7 @@ function renderAccountView() {
         <i class="u-av lg" style="background:${userGrad(u)}">${userInitial(u)}</i>
         <div class="acc-meta">
           <h2>${E(u.name)}</h2>
-          <p>@${E(u.handle)}${u.email ? ` · ${E(u.email)}` : ''}</p>
+          <p>@${E(u.handle)}</p>
           <p>${vistasCount} vistas · ${viendoCount} viendo · ${pendCount} pendientes</p>
         </div>
       </div>
@@ -1838,22 +2003,26 @@ function renderAccountView() {
 }
 
 function R() {
+  hideLegacySort();
   ensureUserPill();
   if (!curUser) {
+    closeSortMenu();
     renderAuthScreen();
     return;
   }
 
   $('#nv').style.display = '';
   let isListTab = tab == 'l' || tab == 'p' || tab == 'w';
+  if (!isListTab || tab == 'w') closeSortMenu();
   $('#h').style.display = $('#fab').style.display = isListTab ? '' : 'none';
+  setExternalHeaderTopVisible(isListTab);
 
   $('#nv').innerHTML = [
     ['l', NAV_ICONS.l, 'Vistas'],
     ['p', NAV_ICONS.p, 'Pendientes'],
     ['t', NAV_ICONS.t, 'Stats'],
     ['w', NAV_ICONS.w, 'Viendo']
-  ].map(([k, i, t]) => `<button class="${tab == k || (k == 't' && tab == 'h') ? 'on' : ''}" onclick="tab='${k}';yo=false;R()"><span>${i}</span>${t}</button>`).join('');
+  ].map(([k, i, t]) => `<button class="${tab == k || (k == 't' && tab == 'h') ? 'on' : ''}" onclick="tab='${k}';yo=false;closeSortMenu();R()"><span>${i}</span>${t}</button>`).join('');
 
   if ($('#ch')) {
     $('#ch').style.display = tab == 'w' ? 'none' : '';
@@ -1861,7 +2030,11 @@ function R() {
       ['all', 'Todo'],
       ['m', 'Películas'],
       ['s', 'Series']
-    ].map(([k, t]) => `<button class="chip${f == k ? ' on' : ''}" onclick="f='${k}';R()">${t}</button>`).join('');
+    ].map(([k, t]) => {
+      let active = f == k;
+      let arr = active ? `<span class="c-arr" aria-hidden="true">${sortMenuKey === k ? '▴' : '▾'}</span>` : '';
+      return `<button type="button" data-f="${k}" class="chip${active ? ' on' : ''}" onclick="chipTap('${k}',this)">${t}${arr}</button>`;
+    }).join('');
   }
 
   let gm = new Map();
@@ -1894,6 +2067,9 @@ const seriesProgressBadge = x => {
 
 function LS() {
   let effType = tab == 'w' ? 's' : f;
+  let curSort = sortBy[effType] || 'new';
+  sort = curSort;
+
   let L = D.filter(x =>
     matchTab(x) &&
     (effType == 'all' || x.type == effType) &&
@@ -1903,9 +2079,9 @@ function LS() {
   );
 
   L.sort(
-    sort == 'top' ? (a, b) => (sc(b) ?? -1) - (sc(a) ?? -1) :
-    sort == 'az' ? (a, b) => a.title.localeCompare(b.title, 'es') :
-    sort == 'yr' ? (a, b) => (b.year || 0) - (a.year || 0) :
+    curSort == 'top' ? (a, b) => (sc(b) ?? -1) - (sc(a) ?? -1) || (a.ro ?? 1e9) - (b.ro ?? 1e9) || b.t - a.t :
+    curSort == 'bot' ? (a, b) => (sc(a) ?? 99) - (sc(b) ?? 99) || a.title.localeCompare(b.title, 'es') :
+    curSort == 'az'  ? (a, b) => a.title.localeCompare(b.title, 'es') :
     (a, b) => b.t - a.t
   );
 
@@ -1913,10 +2089,11 @@ function LS() {
     ? 'No tienes ninguna serie en curso. Abre una serie y cambia su estado a «Viendo».'
     : 'Nada por aquí todavía. Pulsa + para añadir un título.';
 
+  let sortSuffix = curSort !== 'new' && SORT_LABELS[curSort] ? ` · ${SORT_LABELS[curSort]}` : '';
   let migCard = renderLocalMigrationCard();
 
   return migCard + (L.length
-    ? `<p class="su" style="margin-bottom:10px">${L.length} ${tab == 'w' ? (L.length === 1 ? 'serie en curso' : 'series en curso') : 'títulos'}</p><div class="g">${L.map(x => `<div class="cd" onpointerenter="prewarmTrailer(${x.id})" onpointerdown="prewarmTrailer(${x.id})" onclick="op(${x.id})"><div class="cv">${cov(x)}${sc(x) != null ? `<b class="bd">${fm(sc(x))}</b>` : ''}${seriesProgressBadge(x)}</div><p class="ti">${E(x.title)}</p><p class="su">${E([x.dir, x.year].filter(Boolean).join(' · '))}</p></div>`).join('')}</div>`
+    ? `<p class="su" style="margin-bottom:10px">${L.length} ${tab == 'w' ? (L.length === 1 ? 'serie en curso' : 'series en curso') : 'títulos'}${sortSuffix}</p><div class="g">${L.map(x => `<div class="cd" onpointerenter="prewarmTrailer(${x.id})" onpointerdown="prewarmTrailer(${x.id})" onclick="op(${x.id})"><div class="cv">${cov(x)}${sc(x) != null ? `<b class="bd">${fm(sc(x))}</b>` : ''}${seriesProgressBadge(x)}</div><p class="ti">${E(x.title)}</p><p class="su">${E([x.dir, x.year].filter(Boolean).join(' · '))}</p></div>`).join('')}</div>`
     : `<p class="em">${emptyMsg}</p>`);
 }
 
@@ -2580,6 +2757,7 @@ function tmdbSetPoster(url) {
 
 function op(id) {
   trWantMute = isTouchMobile;
+  closeSortMenu();
   if (id) {
     ed = JSON.parse(JSON.stringify(D.find(x => x.id == id)));
   } else if (tab == 'w') {
@@ -3134,10 +3312,12 @@ const home = () => {
   if (!curUser) return;
   tab = 'l';
   f = 'all';
+  sort = sortBy.all || 'new';
   gf = '';
   yf = '';
   yd = null;
   yo = false;
+  closeSortMenu();
   q = '';
   $('#s').value = '';
   R();
