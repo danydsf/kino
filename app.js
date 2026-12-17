@@ -5,11 +5,6 @@ const USERS_KEY = 'kino_users_v1';
 const ACTIVE_UID_KEY = 'kino_active_uid';
 const CLOUD_SESS_KEY = 'kino_cloud_session_v1';
 
-// ===== Sincronización en la nube (Supabase) =====
-// Rellena estas 3 líneas antes de subir el archivo a GitHub:
-// - SUPABASE_URL: Project URL (https://xxxxx.supabase.co)
-// - SUPABASE_KEY: Publishable key (sb_publishable_...)
-// - AUTH_DOMAIN: sustituye "tuusuario" por tu usuario real de GitHub
 const SUPABASE_URL = '';
 const SUPABASE_KEY = '';
 const AUTH_DOMAIN = 'usuarios.tuusuario.github.io';
