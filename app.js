@@ -7,12 +7,12 @@ const CLOUD_SESS_KEY = 'kino_cloud_session_v1';
 
 const SUPABASE_URL = 'https://dyyxeapygcihpjtmahjs.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_Dva0I0pV14Cx-UP81_zZng_HDQBFPsg';
-const AUTH_DOMAIN = 'usuarios.tuusuario.github.io';
+const AUTH_DOMAIN = 'usuarios.danydsf.github.io';
 const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v54 · Acceso por @usuario y aviso local limpio';
+const VER = 'v55 · Pop-up de copia de seguridad';
 const TR_VER = 9;
 
 const isTouchMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
@@ -729,6 +729,7 @@ async function activateUser(user, skipPull = false) {
 async function logoutUser() {
   parkTrailerHost();
   closeDeleteModal();
+  closeBackupModal();
   closeSortMenu();
   cloudLoaded = false;
   if (CLOUD_ENABLED && cloudSession) {
@@ -1057,6 +1058,35 @@ function openDeleteModal() {
 
 function closeDeleteModal() {
   let ov = document.getElementById('del-ov');
+  if (ov) ov.remove();
+}
+
+function openBackupModal() {
+  if (!curUser) return;
+  let old = document.getElementById('bk-ov');
+  if (old) old.remove();
+  let ov = document.createElement('div');
+  ov.id = 'bk-ov';
+  ov.className = 'del-ov';
+  ov.onclick = e => { if (e.target === ov) closeBackupModal(); };
+  ov.innerHTML = `
+    <div class="del-box bk-box" role="dialog" aria-modal="true" aria-labelledby="bk-ti">
+      <h2 id="bk-ti" class="bk-ti">Copia de seguridad (@${E(curUser.handle)})</h2>
+      <p class="su" style="margin:6px 0 16px;line-height:1.45">
+        ${CLOUD_ENABLED ? 'Tus datos ya se sincronizan automáticamente en la nube. Aquí puedes descargar una copia o importar un archivo (.json) para reemplazar tu biblioteca actual.' : 'Guarda tus datos en un archivo (.json) o importa una copia anterior para reemplazar tu biblioteca actual.'}
+      </p>
+      <button type="button" class="btn" style="width:100%" onclick="dw()">Descargar archivo</button>
+      <button type="button" class="btn alt" style="width:100%;margin-top:8px" onclick="$('#fi').click()">Importar archivo</button>
+      <input id="fi" type="file" accept=".json,application/json" hidden onchange="lf(this)">
+      <div class="del-sep"></div>
+      <button type="button" class="btn alt" style="width:100%" onclick="closeBackupModal()">Cerrar</button>
+    </div>
+  `;
+  document.body.appendChild(ov);
+}
+
+function closeBackupModal() {
+  let ov = document.getElementById('bk-ov');
   if (ov) ov.remove();
 }
 
@@ -1501,6 +1531,9 @@ function ISTY() {
       .del-ov{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.64);display:flex;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
       .del-box{width:100%;max-width:410px;background:var(--c);border:1px solid rgba(220,38,38,.55);border-radius:18px;padding:20px;box-shadow:0 20px 50px #0009}
       .del-ti{margin:0;font-size:20px;color:#ef4444}
+      .bk-box{border-color:var(--l)}
+      .bk-ti{margin:0;font-size:20px;color:var(--t)}
+      #to{z-index:120}
       .del-ok{margin:8px 0 0;font-size:12px;color:#22c55e;font-weight:600}
       .del-sep{height:1px;background:var(--l);margin:14px 0}
       .tb .tag[data-k]{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;cursor:pointer}
@@ -1561,7 +1594,7 @@ ISTY();
 
 function hideLegacySort() {
   document.querySelectorAll('select').forEach(sel => {
-    if (sel.closest('#m, #v, #del-ov')) return;
+    if (sel.closest('#m, #v, #del-ov, #bk-ov')) return;
     if (sel.id === 'gs' || sel.id === 'ys') return;
     let onch = sel.getAttribute('onchange') || '';
     let optText = [...sel.options].map(o => o.textContent || '').join(' ');
@@ -1594,11 +1627,11 @@ function findBrandEl() {
     !el ||
     el.nodeType !== 1 ||
     ['SELECT', 'INPUT', 'TEXTAREA', 'SCRIPT', 'STYLE', 'LINK', 'META'].includes(el.tagName) ||
-    ['s', 'ch', 'gs', 'ys', 'yw', 'u-pill', 'h-top', 'v', 'm', 'nv', 'fab', 'to', 'del-ov', 'vw', 'tr-dock'].includes(el.id) ||
+    ['s', 'ch', 'gs', 'ys', 'yw', 'u-pill', 'h-top', 'v', 'm', 'nv', 'fab', 'to', 'del-ov', 'bk-ov', 'vw', 'tr-dock'].includes(el.id) ||
     el.classList.contains('row2') ||
     el.classList.contains('s-row') ||
     el.classList.contains('chip') ||
-    el.closest('#v, #m, #nv, #to, #del-ov, #vw, #tr-dock') ||
+    el.closest('#v, #m, #nv, #to, #del-ov, #bk-ov, #vw, #tr-dock') ||
     !!el.querySelector('#s, #gs, #ys, #yw, #ch, select, .chip');
 
   const isLogoLike = el =>
@@ -1760,7 +1793,10 @@ document.addEventListener('pointerdown', e => {
   }
 }, true);
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && sortMenuKey) closeSortMenu();
+  if (e.key === 'Escape') {
+    if (document.getElementById('bk-ov')) closeBackupModal();
+    else if (sortMenuKey) closeSortMenu();
+  }
 });
 window.addEventListener('scroll', () => {
   if (sortMenuKey) closeSortMenu();
@@ -2084,21 +2120,7 @@ function renderAccountView() {
       </div>
     ` : ''}
 
-    <div class="acc-card">
-      <h3 style="margin-top:0">Copia de seguridad (@${E(u.handle)})</h3>
-      <p class="su" style="margin-bottom:10px">${CLOUD_ENABLED ? 'Tus datos ya se sincronizan automáticamente en la nube. Aquí puedes guardar o restaurar una copia extra en archivo cuando quieras.' : 'Tus datos se guardan en este dispositivo dentro de tu perfil. Haz copias de seguridad de vez en cuando.'}</p>
-      <p class="su">Genera la copia, guárdala (por ejemplo en Notas o iCloud Drive) y pégala aquí para restaurarla.</p>
-      <textarea id="bk" rows="6"></textarea>
-      <div class="row2">
-        <button class="btn" onclick="ex()">Generar y copiar</button>
-        <button class="btn alt" onclick="im()">Importar y reemplazar</button>
-      </div>
-      <div class="row2" style="margin-top:8px">
-        <button class="btn" onclick="dw()">Descargar archivo</button>
-        <button class="btn alt" onclick="$('#fi').click()">Cargar archivo</button>
-        <input id="fi" type="file" accept=".json,application/json" hidden onchange="lf(this)">
-      </div>
-    </div>
+    <button type="button" class="btn alt" style="width:100%;height:44px;margin-bottom:14px;display:flex;align-items:center;justify-content:center" onclick="openBackupModal()">Copia de seguridad</button>
 
     <div class="acc-card">
       <h3 style="margin-top:0">Versión y app</h3>
@@ -3409,6 +3431,7 @@ function lf(i) {
       } else {
         toast('Copia importada');
       }
+      closeBackupModal();
       tab = 'l';
       R();
     } catch (e) {
