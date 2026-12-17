@@ -4,14 +4,20 @@ const K = 'cine1';
 const USERS_KEY = 'kino_users_v1';
 const ACTIVE_UID_KEY = 'kino_active_uid';
 const CLOUD_SESS_KEY = 'kino_cloud_session_v1';
-const SUPABASE_URL = 'https://dyyxeapygcihpjtmahjs.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_Dva0I0pV14Cx-UP81_zZng_HDQBFPsg';
-const AUTH_DOMAIN = 'usuarios.danydsf.github.io';
+
+// ===== Sincronización en la nube (Supabase) =====
+// Rellena estas 3 líneas antes de subir el archivo a GitHub:
+// - SUPABASE_URL: Project URL (https://xxxxx.supabase.co)
+// - SUPABASE_KEY: Publishable key (sb_publishable_...)
+// - AUTH_DOMAIN: sustituye "tuusuario" por tu usuario real de GitHub
+const SUPABASE_URL = '';
+const SUPABASE_KEY = '';
+const AUTH_DOMAIN = 'usuarios.tuusuario.github.io';
 const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v53 · Perfil arriba, sin correo y orden en filtros';
+const VER = 'v54 · Acceso por @usuario y aviso local limpio';
 const TR_VER = 9;
 
 const isTouchMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
@@ -38,7 +44,7 @@ const NAV_ICONS = {
 };
 
 let D = [], USERS = [], curUser = null, legacyData = null, localCandidates = [];
-let cloudSession = null, syncState = CLOUD_ENABLED ? 'idle' : 'local', lastSyncMsg = '', syncBusy = false;
+let cloudSession = null, syncState = CLOUD_ENABLED ? 'idle' : 'local', lastSyncMsg = '', syncBusy = false, cloudLoaded = false;
 let tab = 'l', prevTab = 'l', f = 'all', sort = 'new', sortBy = { all: 'new', m: 'new', s: 'new' }, sortMenuKey = '', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
 const SORT_OPTS = [
   ['new', 'Recientes'],
@@ -291,6 +297,30 @@ async function sbAuthReq(path, method, body, token = '') {
   return data;
 }
 
+async function sbPublicRpc(fnName, params = {}) {
+  let res = await fetch(`${SB_URL}/rest/v1/rpc/${fnName}`, {
+    method: 'POST',
+    headers: { apikey: SB_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify(params)
+  });
+  let text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+  if (!res.ok) {
+    let err = new Error(data?.message || data?.error || `Error ${res.status}`);
+    err.status = res.status;
+    err.code = data?.code || '';
+    throw err;
+  }
+  return data;
+}
+
+async function lookupEmailByHandle(handle) {
+  if (!handle) return '';
+  let resolved = await sbPublicRpc('resolve_login_email', { p_handle: handle });
+  return (typeof resolved === 'string' && resolved.includes('@')) ? resolved.trim().toLowerCase() : '';
+}
+
 async function ensureCloudToken() {
   if (!CLOUD_ENABLED || !cloudSession) return '';
   let expAt = cloudSession.expires_at || 0;
@@ -476,6 +506,57 @@ async function flushCloudQueue() {
   }
 }
 
+const itemMatchKey = item =>
+  `${String(item?.title || '').trim().toLowerCase()}|${String(item?.year || '').trim()}|${item?.type || 'm'}`;
+
+const migDismissKey = uid => `kino_mig_dismissed_${uid}`;
+
+function getPendingLocalCandidates() {
+  if (!Array.isArray(localCandidates) || !localCandidates.length) return [];
+  let existingKeys = new Set(D.map(itemMatchKey));
+  let pending = localCandidates.filter(item => item && item.title && !existingKeys.has(itemMatchKey(item)));
+  if (!pending.length) return [];
+  if (curUser) {
+    try {
+      let fp = pending.map(itemMatchKey).sort().join('||');
+      if (localStorage.getItem(migDismissKey(curUser.id)) === fp) return [];
+    } catch (e) {}
+  }
+  return pending;
+}
+
+function dismissLocalMigration() {
+  let pending = getPendingLocalCandidates();
+  if (curUser && pending.length) {
+    try {
+      let fp = pending.map(itemMatchKey).sort().join('||');
+      localStorage.setItem(migDismissKey(curUser.id), fp);
+    } catch (e) {}
+  }
+  R();
+}
+
+async function clearLegacyLocalData(activeUid = '') {
+  localCandidates = [];
+  legacyData = null;
+  try { await dbDel(K); } catch (e) {}
+  try { localStorage.removeItem(K); } catch (e) {}
+  try {
+    let oldUsers = await dbGet(USERS_KEY);
+    if (Array.isArray(oldUsers)) {
+      for (let u of oldUsers) {
+        if (u && u.id && u.id !== activeUid) {
+          try { await dbDel(userDataKey(u.id)); } catch (e) {}
+        }
+      }
+    }
+    await dbDel(USERS_KEY);
+  } catch (e) {}
+  if (activeUid) {
+    try { localStorage.removeItem(migDismissKey(activeUid)); } catch (e) {}
+  }
+}
+
 async function syncPullCloud(silent = true) {
   if (!CLOUD_ENABLED || !cloudSession || !curUser) return;
   let uid = curUser.id;
@@ -489,6 +570,14 @@ async function syncPullCloud(silent = true) {
     let remote = await cloudFetchAllItems(uid);
     D = remote;
     await dbPut(userDataKey(uid), D);
+    cloudLoaded = true;
+    if (localCandidates.length) {
+      let existingKeys = new Set(D.map(itemMatchKey));
+      let reallyNew = localCandidates.filter(item => item && item.title && !existingKeys.has(itemMatchKey(item)));
+      if (!reallyNew.length) {
+        await clearLegacyLocalData(uid);
+      }
+    }
     setSyncStatus('ok', formatNowTime());
     R();
     if (!silent) toast('Biblioteca sincronizada');
@@ -505,7 +594,7 @@ async function collectLocalCandidates() {
     if (!Array.isArray(arr)) return;
     arr.forEach(item => {
       if (!item || !item.title) return;
-      let key = `${String(item.title).trim().toLowerCase()}|${item.year || ''}|${item.type || 'm'}`;
+      let key = itemMatchKey(item);
       if (!seen.has(key)) {
         seen.add(key);
         merged.push(item);
@@ -526,34 +615,31 @@ async function collectLocalCandidates() {
 }
 
 async function migrateLocalToCloud() {
-  if (!CLOUD_ENABLED || !cloudSession || !curUser || !localCandidates.length) return;
-  toast('Subiendo títulos locales…');
-  let existingKeys = new Set(D.map(item => `${String(item.title || '').trim().toLowerCase()}|${item.year || ''}|${item.type || 'm'}`));
-  let added = [];
-  localCandidates.forEach(item => {
-    let key = `${String(item.title || '').trim().toLowerCase()}|${item.year || ''}|${item.type || 'm'}`;
-    if (!existingKeys.has(key)) {
-      existingKeys.add(key);
-      let copy = cleanItemForCloud(item);
-      if (!copy.id) copy.id = Date.now() + Math.floor(Math.random() * 10000);
-      added.push(copy);
-    }
-  });
-  if (!added.length) {
-    localCandidates = [];
-    toast('Esos títulos ya estaban en tu cuenta');
+  if (!CLOUD_ENABLED || !cloudSession || !curUser) return;
+  let pending = getPendingLocalCandidates();
+  if (!pending.length) {
+    await clearLegacyLocalData(curUser.id);
+    toast('No había títulos nuevos por subir');
     R();
     return;
   }
+  toast('Subiendo títulos locales…');
+  let usedIds = new Set(D.map(x => String(x.id)));
+  let added = pending.map((item, idx) => {
+    let copy = cleanItemForCloud(item);
+    if (!copy.id || usedIds.has(String(copy.id))) {
+      copy.id = Date.now() + idx + Math.floor(Math.random() * 1000);
+    }
+    usedIds.add(String(copy.id));
+    return copy;
+  });
   try {
     await cloudUpsertBatch(curUser.id, added);
     D = [...added, ...D];
     await save();
-    localCandidates = [];
-    legacyData = null;
-    try { await dbDel(K); localStorage.removeItem(K); } catch (e) {}
+    await clearLegacyLocalData(curUser.id);
     setSyncStatus('ok', formatNowTime());
-    toast(`${added.length} títulos subidos a tu cuenta`);
+    toast(`${added.length} ${added.length === 1 ? 'título subido' : 'títulos subidos'} a tu cuenta`);
     R();
   } catch (e) {
     toast('No se pudieron subir ahora. Reinténtalo con conexión.');
@@ -620,6 +706,7 @@ function closeAccountTab() {
 
 async function activateUser(user, skipPull = false) {
   curUser = user;
+  if (CLOUD_ENABLED && cloudSession && !skipPull) cloudLoaded = false;
   try {
     localStorage.setItem(ACTIVE_UID_KEY, user.id);
   } catch (e) {}
@@ -648,6 +735,7 @@ async function logoutUser() {
   parkTrailerHost();
   closeDeleteModal();
   closeSortMenu();
+  cloudLoaded = false;
   if (CLOUD_ENABLED && cloudSession) {
     try {
       await sbAuthReq('/auth/v1/logout', 'POST', null, cloudSession.access_token);
@@ -730,15 +818,23 @@ async function createCloudAccount(e) {
   let btn = e?.submitter || null;
   if (btn) { btn.disabled = true; btn.textContent = 'Creando cuenta…'; }
   try {
+    try {
+      let existingEmail = await lookupEmailByHandle(handle);
+      if (existingEmail) {
+        toast('Ese @usuario ya existe');
+        return;
+      }
+    } catch (rpcErr) {
+      if (rpcErr.status !== 404 && rpcErr.code !== 'PGRST202') throw rpcErr;
+    }
+
     let res = await sbAuthReq('/auth/v1/signup', 'POST', {
       email,
       password,
       data: { name, handle, color_idx: accColorIdx }
     });
     if (!res.access_token) {
-      toast('Desactiva "Confirm email" en Supabase para poder entrar sin correo.');
-      authTab = 'login';
-      R();
+      toast('Desactiva "Confirm email" en Supabase (Authentication → Email) para crear cuentas sin correo.');
       return;
     }
     setCloudSession({
@@ -750,23 +846,24 @@ async function createCloudAccount(e) {
     let profile = await ensureCloudProfile(res.user, name, handle, accColorIdx);
     D = [];
     if (localCandidates.length > 0) {
-      let seeded = localCandidates.map(cleanItemForCloud).map((item, idx) => ({
-        ...item,
-        id: item.id || (Date.now() + idx)
-      }));
+      let usedIds = new Set();
+      let seeded = localCandidates.map(cleanItemForCloud).map((item, idx) => {
+        if (!item.id || usedIds.has(String(item.id))) item.id = Date.now() + idx;
+        usedIds.add(String(item.id));
+        return item;
+      });
       await cloudUpsertBatch(profile.id, seeded);
       D = seeded;
-      localCandidates = [];
-      legacyData = null;
-      try { await dbDel(K); localStorage.removeItem(K); } catch (err) {}
+      await clearLegacyLocalData(profile.id);
     }
+    cloudLoaded = true;
     await dbPut(userDataKey(profile.id), D);
     setSyncStatus('ok', formatNowTime());
     toast(`Cuenta @${profile.handle} creada`);
     await activateUser(profile, true);
   } catch (err) {
     let msg = (err.message || '').toLowerCase();
-    if (msg.includes('already registered')) toast('Ese @usuario ya existe');
+    if (msg.includes('already registered') || err.code === '23505') toast('Ese @usuario ya existe');
     else toast(err.message || 'No se pudo crear la cuenta');
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'Crear cuenta y entrar'; }
@@ -778,11 +875,27 @@ async function loginCloudAccount(e) {
   let rawUser = ($('#log-user')?.value || '').trim();
   let password = ($('#log-pass')?.value || '').trim();
   if (!rawUser || !password) return toast('Introduce tu usuario y contraseña');
-  let email = toAuthEmail(rawUser);
 
   let btn = e?.submitter || null;
   if (btn) { btn.disabled = true; btn.textContent = 'Entrando…'; }
   try {
+    let email = '';
+    if (rawUser.includes('@') && !rawUser.startsWith('@') && rawUser.includes('.')) {
+      email = rawUser.toLowerCase();
+    } else {
+      let handle = normHandle(rawUser);
+      if (!handle || handle.length < 2) {
+        toast('Introduce un usuario válido');
+        return;
+      }
+      try {
+        email = await lookupEmailByHandle(handle);
+      } catch (rpcErr) {
+        if (rpcErr.status !== 404 && rpcErr.code !== 'PGRST202') throw rpcErr;
+      }
+      if (!email) email = toAuthEmail(handle);
+    }
+
     let res = await sbAuthReq('/auth/v1/token?grant_type=password', 'POST', { email, password });
     setCloudSession({
       access_token: res.access_token,
@@ -796,7 +909,7 @@ async function loginCloudAccount(e) {
   } catch (err) {
     let msg = (err.message || '').toLowerCase();
     if (msg.includes('invalid login')) toast('Usuario o contraseña incorrectos');
-    else if (msg.includes('email not confirmed')) toast('Desactiva "Confirm email" en Supabase');
+    else if (msg.includes('email not confirmed')) toast('Esta cuenta está pendiente de confirmar correo en Supabase');
     else toast(err.message || 'No se pudo iniciar sesión');
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'Iniciar sesión'; }
@@ -979,6 +1092,7 @@ async function confirmDeleteAccount(btn) {
       return;
     }
     setCloudSession(null);
+    cloudLoaded = false;
     try {
       await dbDel(userDataKey(delId));
       await dbDel(syncQueueKey(delId));
@@ -1885,14 +1999,16 @@ function renderAuthScreen() {
 }
 
 function renderLocalMigrationCard() {
-  if (!CLOUD_ENABLED || !cloudSession || !localCandidates.length) return '';
+  if (!CLOUD_ENABLED || !cloudSession || !cloudLoaded) return '';
+  let pending = getPendingLocalCandidates();
+  if (!pending.length) return '';
   return `
     <div class="acc-card" style="border-color:var(--a)">
-      <b>Títulos locales detectados (${localCandidates.length})</b>
-      <p class="su" style="margin:6px 0 10px">Hay películas o series guardadas solo en este dispositivo. Puedes subirlas a tu cuenta en la nube sin duplicar las que ya tengas.</p>
+      <b>Títulos locales detectados (${pending.length})</b>
+      <p class="su" style="margin:6px 0 10px">Hay ${pending.length === 1 ? '1 título guardado' : `${pending.length} títulos guardados`} solo en este dispositivo que no están en tu cuenta. Puedes subirlos sin duplicar nada.</p>
       <div class="row2">
         <button type="button" class="btn" onclick="migrateLocalToCloud()">Subir a mi cuenta</button>
-        <button type="button" class="btn alt" onclick="localCandidates=[];R()">Ocultar aviso</button>
+        <button type="button" class="btn alt" onclick="dismissLocalMigration()">Ocultar aviso</button>
       </div>
     </div>
   `;
