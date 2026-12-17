@@ -5,14 +5,14 @@ const USERS_KEY = 'kino_users_v1';
 const ACTIVE_UID_KEY = 'kino_active_uid';
 const CLOUD_SESS_KEY = 'kino_cloud_session_v1';
 
-const SUPABASE_URL = 'https://dyyxeapygcihpjtmahjs.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_Dva0I0pV14Cx-UP81_zZng_HDQBFPsg';
+const SUPABASE_URL = 'https://dyyxeapygcihpjtmahjs.supabase.co;
+const SUPABASE_KEY = 'sb_publishable_Dva0I0pV14Cx-UP81_zZng_HDQBFPsg;
 const AUTH_DOMAIN = 'usuarios.danydsf.github.io';
 const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v56 · Orden barra inferior (Viendo / Stats)';
+const VER = 'v57 · Amigos, seguidores y reseñas';
 const TR_VER = 9;
 
 const isTouchMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
@@ -30,6 +30,8 @@ const AVATAR_COLORS = [
 const SVG_MUTE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>';
 const SVG_UNMUTE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
 const SVG_CYCLE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-15-6.7L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15 6.7l3-2.7"/><path d="M16 16h5v5"/></svg>';
+const SVG_LOCK = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+const SVG_REFRESH = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>';
 
 const NAV_ICONS = {
   l: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="M7 4.5v15M17 4.5v15M2.5 9.5h4.5M2.5 14.5h4.5M17 9.5h4.5M17 14.5h4.5"/></svg>',
@@ -41,6 +43,31 @@ const NAV_ICONS = {
 let D = [], USERS = [], curUser = null, legacyData = null, localCandidates = [];
 let cloudSession = null, syncState = CLOUD_ENABLED ? 'idle' : 'local', lastSyncMsg = '', syncBusy = false, cloudLoaded = false;
 let tab = 'l', prevTab = 'l', f = 'all', sort = 'new', sortBy = { all: 'new', m: 'new', s: 'new' }, sortMenuKey = '', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
+
+// ===== Estado social (Amigos, seguidores y perfil de amigo) =====
+const emptySocialState = () => ({
+  loaded: false,
+  loading: false,
+  err: '',
+  following: [], // { userId, status, createdAt }
+  followers: [], // { userId, status, createdAt }
+  requests: [],  // { userId, status: 'pending', createdAt }
+  tab: 'following',
+  searchQ: '',
+  searchResults: [],
+  searching: false,
+  searchDone: false,
+  searchErr: '',
+  privacySupported: true
+});
+let social = emptySocialState();
+let socialUsersById = {};
+let socialSearchTimer = null;
+let friendView = null; // { user, tab: 'items'|'stats', items: [], loading: false, err: '', q: '', type: 'all', genre: '', sort: 'top' }
+let friendItemsCache = {}; // { [userId]: items[] }
+let pendingFriendReviews = []; // reseñas cargadas para el modal post-guardado
+let currentFriendItem = null;
+
 const SORT_OPTS = [
   ['new', 'Recientes'],
   ['top', 'Mejor nota'],
@@ -52,6 +79,19 @@ const SECTION_LABELS = { all: 'Todo', m: 'Películas', s: 'Series' };
 
 let authTab = 'login', accColorIdx = 0, accLoginUid = '', accEditOpen = false, delBackupDone = false;
 let trTimers = [], ytPlayer = null, ytReady = false, ytInitStarted = false, pendingYtKey = '', trResizeObs = null, trWantMute = isTouchMobile, prewarmId = 0, vidClearing = false, mediaUnlocked = false;
+
+function resetSocialState() {
+  clearTimeout(socialSearchTimer);
+  social = emptySocialState();
+  socialUsersById = {};
+  friendView = null;
+  friendItemsCache = {};
+  pendingFriendReviews = [];
+  currentFriendItem = null;
+  closeFriendItemModal();
+  closeFriendReviewsModal();
+  closeSocConfirmModal();
+}
 
 function clearTrTimers() {
   while (trTimers.length) {
@@ -504,6 +544,27 @@ async function flushCloudQueue() {
 const itemMatchKey = item =>
   `${String(item?.title || '').trim().toLowerCase()}|${String(item?.year || '').trim()}|${item?.type || 'm'}`;
 
+const normTitleOnly = s => String(s || '')
+  .trim()
+  .toLowerCase()
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .replace(/\s+/g, ' ');
+
+const isSameTitle = (a, b) => {
+  if (!a || !b) return false;
+  if ((a.type || 'm') !== (b.type || 'm')) return false;
+  let ta = normTitleOnly(a.title);
+  let tb = normTitleOnly(b.title);
+  if (!ta || ta !== tb) return false;
+  let ya = String(a.year || '').trim();
+  let yb = String(b.year || '').trim();
+  if (ya && yb) return ya === yb;
+  return true;
+};
+
+const findMyMatch = item => D.find(x => isSameTitle(x, item)) || null;
+
 const migDismissKey = uid => `kino_mig_dismissed_${uid}`;
 
 function getPendingLocalCandidates() {
@@ -683,23 +744,1096 @@ const userGrad = u => {
 
 const userInitial = u => E((u?.name || u?.handle || 'U').trim().slice(0, 1).toUpperCase());
 
+function normalizeProfileRow(r) {
+  let u = {
+    id: r.id,
+    name: r.name || r.handle || 'Usuario',
+    handle: r.handle || 'usuario',
+    colorIdx: r.color_idx ?? r.colorIdx ?? 0,
+    isPrivate: !!r.is_private
+  };
+  socialUsersById[u.id] = u;
+  return u;
+}
+
+function isMissingPrivacyColErr(e) {
+  let msg = String(e?.message || '').toLowerCase();
+  return e?.code === '42703' || (msg.includes('is_private') && msg.includes('column'));
+}
+
+async function sbFetchProfilesByIds(ids) {
+  let unique = [...new Set((ids || []).filter(Boolean))];
+  if (!unique.length) return [];
+  const CHUNK = 40;
+  let all = [];
+  for (let i = 0; i < unique.length; i += CHUNK) {
+    let list = unique.slice(i, i + CHUNK).map(encodeURIComponent).join(',');
+    let rows;
+    try {
+      rows = await sbRest(`/rest/v1/kino_profiles?id=in.(${list})&select=id,name,handle,color_idx,is_private`);
+    } catch (e) {
+      if (isMissingPrivacyColErr(e)) {
+        social.privacySupported = false;
+        rows = await sbRest(`/rest/v1/kino_profiles?id=in.(${list})&select=id,name,handle,color_idx`);
+      } else {
+        throw e;
+      }
+    }
+    if (Array.isArray(rows)) rows.forEach(r => all.push(normalizeProfileRow(r)));
+  }
+  return all;
+}
+
+function getFollowRelation(targetId) {
+  let hit = social.following.find(x => x.userId === targetId);
+  return hit ? hit.status : '';
+}
+
+function getAcceptedFollowingIds() {
+  return social.following.filter(x => x.status === 'accepted').map(x => x.userId);
+}
+
+async function loadSocialData(silent = true) {
+  if (!CLOUD_ENABLED || !cloudSession || !curUser) return;
+  if (social.loading) return;
+  if (!navigator.onLine) {
+    if (!silent) toast('Sin conexión');
+    return;
+  }
+  let uid = curUser.id;
+  social.loading = true;
+  social.err = '';
+  if (!silent && tab === 'u') renderFriendsCardIntoDom();
+
+  try {
+    let rows = await sbRest(`/rest/v1/kino_follows?or=(follower_id.eq.${encodeURIComponent(uid)},following_id.eq.${encodeURIComponent(uid)})&select=follower_id,following_id,status,created_at&order=created_at.desc`);
+    let following = [];
+    let followers = [];
+    let requests = [];
+    let needIds = [];
+
+    (Array.isArray(rows) ? rows : []).forEach(r => {
+      if (r.follower_id === uid) {
+        following.push({ userId: r.following_id, status: r.status || 'pending', createdAt: r.created_at || '' });
+        needIds.push(r.following_id);
+      } else if (r.following_id === uid) {
+        if (r.status === 'accepted') {
+          followers.push({ userId: r.follower_id, status: 'accepted', createdAt: r.created_at || '' });
+          needIds.push(r.follower_id);
+        } else if (r.status === 'pending') {
+          requests.push({ userId: r.follower_id, status: 'pending', createdAt: r.created_at || '' });
+          needIds.push(r.follower_id);
+        }
+      }
+    });
+
+    if (needIds.length) {
+      await sbFetchProfilesByIds(needIds);
+    }
+
+    social.following = following;
+    social.followers = followers;
+    social.requests = requests;
+    social.loaded = true;
+    social.err = '';
+  } catch (e) {
+    social.err = e.status === 404 || e.code === '42P01'
+      ? 'Aún falta configurar el apartado de amigos en Supabase.'
+      : (e.message || 'No se pudo cargar la lista de amigos.');
+    if (!silent) toast(social.err);
+  } finally {
+    social.loading = false;
+    if (tab === 'u') renderFriendsCardIntoDom();
+  }
+}
+
+function socSearchInput(val) {
+  social.searchQ = val;
+  clearTimeout(socialSearchTimer);
+  let clean = normHandle(val);
+  if (!clean) {
+    social.searchResults = [];
+    social.searchDone = false;
+    social.searchErr = '';
+    social.searching = false;
+    renderSocSearchResultsIntoDom();
+    return;
+  }
+  if (clean.length < 2) {
+    social.searchDone = false;
+    social.searchErr = '';
+    renderSocSearchResultsIntoDom();
+    return;
+  }
+  socialSearchTimer = setTimeout(() => runSocialSearch(false), 350);
+}
+
+async function runSocialSearch(fromSubmit = true) {
+  if (!CLOUD_ENABLED || !cloudSession || !curUser) return;
+  let inp = $('#soc-q');
+  if (inp) social.searchQ = inp.value;
+  let term = normHandle(social.searchQ);
+  if (!term || term.length < 2) {
+    if (fromSubmit) toast('Escribe al menos 2 caracteres del @usuario');
+    return;
+  }
+  if (!navigator.onLine) {
+    toast('Sin conexión');
+    return;
+  }
+
+  social.searching = true;
+  social.searchErr = '';
+  renderSocSearchResultsIntoDom();
+
+  try {
+    let rows = [];
+    try {
+      let rpcRows = await sbRest('/rest/v1/rpc/search_kino_users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_query: term })
+      });
+      if (Array.isArray(rpcRows)) rows = rpcRows;
+    } catch (rpcErr) {
+      if (rpcErr.status !== 404 && rpcErr.code !== 'PGRST202') throw rpcErr;
+      let pat = encodeURIComponent(`*${term}*`);
+      try {
+        rows = await sbRest(`/rest/v1/kino_profiles?handle=ilike.${pat}&select=id,name,handle,color_idx,is_private&limit=15`);
+      } catch (e2) {
+        if (isMissingPrivacyColErr(e2)) {
+          social.privacySupported = false;
+          rows = await sbRest(`/rest/v1/kino_profiles?handle=ilike.${pat}&select=id,name,handle,color_idx&limit=15`);
+        } else {
+          throw e2;
+        }
+      }
+    }
+
+    social.searchResults = (Array.isArray(rows) ? rows : [])
+      .filter(r => r && r.id && r.id !== curUser.id)
+      .map(normalizeProfileRow);
+    social.searchDone = true;
+  } catch (e) {
+    social.searchResults = [];
+    social.searchDone = true;
+    social.searchErr = e.message || 'No se pudo buscar ahora.';
+  } finally {
+    social.searching = false;
+    renderSocSearchResultsIntoDom();
+  }
+}
+
+async function toggleAccountPrivacy() {
+  if (!curUser) return;
+  if (!CLOUD_ENABLED || !cloudSession) {
+    toast('La privacidad requiere sincronización en la nube');
+    return;
+  }
+  let nextVal = !curUser.isPrivate;
+  if (!navigator.onLine) return toast('Sin conexión');
+  try {
+    await sbRest(`/rest/v1/kino_profiles?id=eq.${encodeURIComponent(curUser.id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify({
+        is_private: nextVal,
+        updated_at: new Date().toISOString()
+      })
+    });
+    curUser.isPrivate = nextVal;
+    social.privacySupported = true;
+    toast(nextVal ? 'Cuenta ahora privada' : 'Cuenta ahora pública');
+    R();
+  } catch (e) {
+    if (isMissingPrivacyColErr(e)) {
+      social.privacySupported = false;
+      toast('Falta añadir la privacidad de cuenta en Supabase');
+    } else {
+      toast(e.message || 'No se pudo cambiar la privacidad');
+    }
+  }
+}
+
+async function socFollowById(targetId) {
+  if (!CLOUD_ENABLED || !cloudSession || !curUser || !targetId) return;
+  if (targetId === curUser.id) return;
+  let rel = getFollowRelation(targetId);
+  if (rel === 'pending') {
+    openSocConfirmModal('cancel', targetId);
+    return;
+  }
+  if (rel === 'accepted') {
+    openSocConfirmModal('unfollow', targetId);
+    return;
+  }
+
+  let target = socialUsersById[targetId];
+  if (!target) {
+    try {
+      let fetched = await sbFetchProfilesByIds([targetId]);
+      target = fetched[0];
+    } catch (e) {}
+  }
+  if (!target) return toast('Usuario no encontrado');
+
+  if (!navigator.onLine) return toast('Sin conexión');
+  let desiredStatus = target.isPrivate ? 'pending' : 'accepted';
+
+  try {
+    let saved = await sbRest('/rest/v1/kino_follows?on_conflict=follower_id,following_id', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=representation'
+      },
+      body: JSON.stringify({
+        follower_id: curUser.id,
+        following_id: targetId,
+        status: desiredStatus,
+        updated_at: new Date().toISOString()
+      })
+    });
+    let realStatus = (Array.isArray(saved) && saved[0]?.status) ? saved[0].status : desiredStatus;
+    social.following = social.following.filter(x => x.userId !== targetId);
+    social.following.unshift({ userId: targetId, status: realStatus, createdAt: new Date().toISOString() });
+    if (realStatus === 'pending') {
+      toast(`Solicitud enviada a @${target.handle}`);
+    } else {
+      toast(`Ahora sigues a @${target.handle}`);
+    }
+    renderFriendsCardIntoDom();
+    if (friendView && friendView.user?.id === targetId) R();
+  } catch (e) {
+    toast(e.message || 'No se pudo seguir a este usuario');
+  }
+}
+
+async function socAcceptRequest(fromId) {
+  if (!CLOUD_ENABLED || !cloudSession || !curUser || !fromId) return;
+  if (!navigator.onLine) return toast('Sin conexión');
+  try {
+    await sbRest(`/rest/v1/kino_follows?follower_id=eq.${encodeURIComponent(fromId)}&following_id=eq.${encodeURIComponent(curUser.id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify({ status: 'accepted', updated_at: new Date().toISOString() })
+    });
+    let req = social.requests.find(x => x.userId === fromId);
+    social.requests = social.requests.filter(x => x.userId !== fromId);
+    if (!social.followers.some(x => x.userId === fromId)) {
+      social.followers.unshift({ userId: fromId, status: 'accepted', createdAt: req?.createdAt || new Date().toISOString() });
+    }
+    let u = socialUsersById[fromId];
+    toast(u ? `Has aceptado a @${u.handle}` : 'Solicitud aceptada');
+    renderFriendsCardIntoDom();
+  } catch (e) {
+    toast(e.message || 'No se pudo aceptar la solicitud');
+  }
+}
+
+async function socRejectRequest(fromId) {
+  if (!CLOUD_ENABLED || !cloudSession || !curUser || !fromId) return;
+  if (!navigator.onLine) return toast('Sin conexión');
+  try {
+    await sbRest(`/rest/v1/kino_follows?follower_id=eq.${encodeURIComponent(fromId)}&following_id=eq.${encodeURIComponent(curUser.id)}`, {
+      method: 'DELETE',
+      headers: { Prefer: 'return=minimal' }
+    });
+    social.requests = social.requests.filter(x => x.userId !== fromId);
+    toast('Solicitud rechazada');
+    renderFriendsCardIntoDom();
+  } catch (e) {
+    toast(e.message || 'No se pudo rechazar la solicitud');
+  }
+}
+
+async function socDeleteFollowEdge(followerId, followingId) {
+  await sbRest(`/rest/v1/kino_follows?follower_id=eq.${encodeURIComponent(followerId)}&following_id=eq.${encodeURIComponent(followingId)}`, {
+    method: 'DELETE',
+    headers: { Prefer: 'return=minimal' }
+  });
+}
+
+function openSocConfirmModal(action, targetId) {
+  let u = socialUsersById[targetId];
+  let handle = u ? `@${E(u.handle)}` : 'este usuario';
+  closeSocConfirmModal();
+  let cfg = action === 'cancel'
+    ? { ti: '¿Cancelar solicitud?', tx: `Se retirará tu solicitud de seguimiento a <b>${handle}</b>.`, btn: 'Cancelar solicitud', cls: 'btn-danger' }
+    : action === 'remove_follower'
+    ? { ti: '¿Quitar seguidor?', tx: `<b>${handle}</b> dejará de ver tus valoraciones y Stats.`, btn: 'Quitar seguidor', cls: 'btn-danger' }
+    : { ti: '¿Dejar de seguir?', tx: `Dejarás de seguir a <b>${handle}</b> y no podrás ver su perfil.`, btn: 'Dejar de seguir', cls: 'btn-danger' };
+
+  let ov = document.createElement('div');
+  ov.id = 'soc-ov';
+  ov.className = 'del-ov';
+  ov.onclick = e => { if (e.target === ov) closeSocConfirmModal(); };
+  ov.innerHTML = `
+    <div class="del-box bk-box" role="dialog" aria-modal="true" aria-labelledby="soc-ov-ti">
+      <h2 id="soc-ov-ti" class="bk-ti">${cfg.ti}</h2>
+      <p class="su" style="margin:6px 0 16px;line-height:1.45">${cfg.tx}</p>
+      <button type="button" class="${cfg.cls}" onclick="execSocConfirm('${action}','${E(targetId)}',this)">${cfg.btn}</button>
+      <button type="button" class="btn alt" style="width:100%;margin-top:8px" onclick="closeSocConfirmModal()">Volver</button>
+    </div>
+  `;
+  document.body.appendChild(ov);
+}
+
+function closeSocConfirmModal() {
+  let ov = document.getElementById('soc-ov');
+  if (ov) ov.remove();
+}
+
+async function execSocConfirm(action, targetId, btn) {
+  if (!curUser || !targetId) return;
+  if (!navigator.onLine) return toast('Sin conexión');
+  if (btn) btn.disabled = true;
+  try {
+    if (action === 'remove_follower') {
+      await socDeleteFollowEdge(targetId, curUser.id);
+      social.followers = social.followers.filter(x => x.userId !== targetId);
+      toast('Seguidor eliminado');
+    } else {
+      await socDeleteFollowEdge(curUser.id, targetId);
+      social.following = social.following.filter(x => x.userId !== targetId);
+      delete friendItemsCache[targetId];
+      toast(action === 'cancel' ? 'Solicitud cancelada' : 'Has dejado de seguirle');
+      if (friendView && friendView.user?.id === targetId) {
+        friendView = null;
+        tab = 'u';
+      }
+    }
+    closeSocConfirmModal();
+    if (tab === 'u') renderFriendsCardIntoDom();
+    else R();
+  } catch (e) {
+    if (btn) btn.disabled = false;
+    toast(e.message || 'No se pudo completar la acción');
+  }
+}
+
+function renderSocActionBtn(targetId, isSmall = false) {
+  let rel = getFollowRelation(targetId);
+  let sm = isSmall ? ' sm' : '';
+  if (rel === 'accepted') {
+    return `<button type="button" class="soc-btn following${sm}" data-uid="${E(targetId)}" onclick="event.stopPropagation();socFollowById(this.dataset.uid)">Seguido</button>`;
+  }
+  if (rel === 'pending') {
+    return `<button type="button" class="soc-btn pending${sm}" data-uid="${E(targetId)}" onclick="event.stopPropagation();socFollowById(this.dataset.uid)">Solicitado</button>`;
+  }
+  return `<button type="button" class="soc-btn follow${sm}" data-uid="${E(targetId)}" onclick="event.stopPropagation();socFollowById(this.dataset.uid)">Seguir</button>`;
+}
+
+function renderSocSearchResultsHtml() {
+  if (!CLOUD_ENABLED || !cloudSession) return '';
+  if (social.searching) return `<p class="su" style="margin:8px 2px 2px;font-size:13px">Buscando usuarios…</p>`;
+  if (social.searchErr) return `<p class="su" style="margin:8px 2px 2px;font-size:13px">${E(social.searchErr)}</p>`;
+  if (!social.searchDone) return '';
+  if (!social.searchResults.length) {
+    return `<p class="su" style="margin:8px 2px 2px;font-size:13px">No se encontró ningún usuario con «@${E(normHandle(social.searchQ))}».</p>`;
+  }
+  return `<div class="soc-res-list">${social.searchResults.map(u => {
+    let canOpen = getFollowRelation(u.id) === 'accepted';
+    return `<div class="acc-item soc-row${canOpen ? '' : ' no-open'}" data-uid="${E(u.id)}" onclick="${canOpen ? 'openFriendProfileById(this.dataset.uid)' : ''}">
+      <div class="acc-item-l">
+        <i class="u-av" style="background:${userGrad(u)}">${userInitial(u)}</i>
+        <div class="acc-item-tx">
+          <b>${E(u.name)}${u.isPrivate ? ` <span class="soc-lk" title="Cuenta privada">${SVG_LOCK}</span>` : ''}</b>
+          <small>@${E(u.handle)}${u.isPrivate ? ' · Privada' : ' · Pública'}</small>
+        </div>
+      </div>
+      ${renderSocActionBtn(u.id)}
+    </div>`;
+  }).join('')}</div>`;
+}
+
+function renderSocSearchResultsIntoDom() {
+  let el = document.getElementById('soc-res');
+  if (el) el.innerHTML = renderSocSearchResultsHtml();
+}
+
+function renderFriendsCardInnerHtml() {
+  if (!CLOUD_ENABLED || !cloudSession) {
+    return `
+      <div class="soc-hd"><b>Amigos</b></div>
+      <p class="su" style="margin:6px 0 0;font-size:13px;line-height:1.45">Activa la sincronización en la nube (Supabase) para buscar usuarios por @, seguir perfiles y ver sus valoraciones.</p>
+    `;
+  }
+
+  let acceptedFollowing = social.following.filter(x => x.status === 'accepted');
+  let pendingOutgoing = social.following.filter(x => x.status === 'pending');
+
+  let requestsHtml = social.requests.length ? `
+    <div class="soc-req-box">
+      <div class="soc-sub">Solicitudes pendientes <span class="soc-dot-badge">${social.requests.length}</span></div>
+      ${social.requests.map(r => {
+        let u = socialUsersById[r.userId];
+        if (!u) return '';
+        return `<div class="acc-item soc-row no-open">
+          <div class="acc-item-l">
+            <i class="u-av" style="background:${userGrad(u)}">${userInitial(u)}</i>
+            <div class="acc-item-tx">
+              <b>${E(u.name)}</b>
+              <small>@${E(u.handle)}</small>
+            </div>
+          </div>
+          <div class="soc-acts">
+            <button type="button" class="soc-btn sm follow" data-uid="${E(u.id)}" onclick="socAcceptRequest(this.dataset.uid)">Aceptar</button>
+            <button type="button" class="soc-btn sm muted" data-uid="${E(u.id)}" onclick="socRejectRequest(this.dataset.uid)">Rechazar</button>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>
+  ` : '';
+
+  let listHtml = '';
+  if (social.loading && !social.loaded) {
+    listHtml = `<p class="su" style="margin:10px 0 2px;font-size:13px">Cargando amigos…</p>`;
+  } else if (social.err) {
+    listHtml = `<p class="su" style="margin:10px 0 2px;font-size:13px;line-height:1.4">${E(social.err)}</p>`;
+  } else if (social.tab === 'following') {
+    let accHtml = acceptedFollowing.length
+      ? acceptedFollowing.map(x => {
+          let u = socialUsersById[x.userId];
+          if (!u) return '';
+          return `<div class="acc-item soc-row" data-uid="${E(u.id)}" onclick="openFriendProfileById(this.dataset.uid)">
+            <div class="acc-item-l">
+              <i class="u-av" style="background:${userGrad(u)}">${userInitial(u)}</i>
+              <div class="acc-item-tx">
+                <b>${E(u.name)}</b>
+                <small>@${E(u.handle)} · Ver perfil ›</small>
+              </div>
+            </div>
+            ${renderSocActionBtn(u.id, true)}
+          </div>`;
+        }).join('')
+      : `<p class="su" style="margin:10px 0 2px;font-size:13px">Todavía no sigues a nadie. Busca un @usuario arriba.</p>`;
+
+    let outHtml = pendingOutgoing.length ? `
+      <div class="soc-sub" style="margin-top:12px">Solicitudes enviadas (${pendingOutgoing.length})</div>
+      ${pendingOutgoing.map(x => {
+        let u = socialUsersById[x.userId];
+        if (!u) return '';
+        return `<div class="acc-item soc-row no-open">
+          <div class="acc-item-l">
+            <i class="u-av" style="background:${userGrad(u)}">${userInitial(u)}</i>
+            <div class="acc-item-tx">
+              <b>${E(u.name)} <span class="soc-lk" title="Cuenta privada">${SVG_LOCK}</span></b>
+              <small>@${E(u.handle)}</small>
+            </div>
+          </div>
+          ${renderSocActionBtn(u.id, true)}
+        </div>`;
+      }).join('')}
+    ` : '';
+
+    listHtml = accHtml + outHtml;
+  } else {
+    listHtml = social.followers.length
+      ? social.followers.map(x => {
+          let u = socialUsersById[x.userId];
+          if (!u) return '';
+          let canOpen = getFollowRelation(u.id) === 'accepted';
+          return `<div class="acc-item soc-row${canOpen ? '' : ' no-open'}" data-uid="${E(u.id)}" onclick="${canOpen ? 'openFriendProfileById(this.dataset.uid)' : ''}">
+            <div class="acc-item-l">
+              <i class="u-av" style="background:${userGrad(u)}">${userInitial(u)}</i>
+              <div class="acc-item-tx">
+                <b>${E(u.name)}</b>
+                <small>@${E(u.handle)}${canOpen ? ' · Ver perfil ›' : ''}</small>
+              </div>
+            </div>
+            <div class="soc-acts">
+              ${renderSocActionBtn(u.id, true)}
+              <button type="button" class="soc-ico-btn" title="Quitar seguidor" aria-label="Quitar seguidor" data-uid="${E(u.id)}" onclick="event.stopPropagation();openSocConfirmModal('remove_follower',this.dataset.uid)">✕</button>
+            </div>
+          </div>`;
+        }).join('')
+      : `<p class="su" style="margin:10px 0 2px;font-size:13px">Aún no tienes seguidores.</p>`;
+  }
+
+  return `
+    <div class="soc-hd">
+      <b>Amigos</b>
+      <button type="button" class="soc-ico-btn${social.loading ? ' spin' : ''}" onclick="loadSocialData(false)" title="Actualizar" aria-label="Actualizar amigos">${SVG_REFRESH}</button>
+    </div>
+    <form class="soc-srow" onsubmit="event.preventDefault();runSocialSearch(true)">
+      <input id="soc-q" type="search" value="${E(social.searchQ)}" placeholder="Buscar @usuario…" autocapitalize="none" autocorrect="off" autocomplete="off" oninput="socSearchInput(this.value)">
+      <button type="submit" class="soc-btn follow">Buscar</button>
+    </form>
+    <div id="soc-res">${renderSocSearchResultsHtml()}</div>
+    ${requestsHtml}
+    <div class="acc-tabs" style="margin-top:14px;margin-bottom:4px">
+      <button type="button" class="chip${social.tab === 'following' ? ' on' : ''}" onclick="social.tab='following';renderFriendsCardIntoDom()">Seguidos (${acceptedFollowing.length})</button>
+      <button type="button" class="chip${social.tab === 'followers' ? ' on' : ''}" onclick="social.tab='followers';renderFriendsCardIntoDom()">Seguidores (${social.followers.length})</button>
+    </div>
+    <div id="soc-list">${listHtml}</div>
+  `;
+}
+
+function renderFriendsCard() {
+  return `<div id="soc-card" class="acc-card">${renderFriendsCardInnerHtml()}</div>`;
+}
+
+function renderFriendsCardIntoDom() {
+  let card = document.getElementById('soc-card');
+  if (!card) return;
+  let activeEl = document.activeElement;
+  if (activeEl && activeEl.id === 'soc-q') {
+    let listEl = document.getElementById('soc-list');
+    if (listEl) {
+      let tmp = document.createElement('div');
+      tmp.innerHTML = renderFriendsCardInnerHtml();
+      let nextList = tmp.querySelector('#soc-list');
+      if (nextList) listEl.innerHTML = nextList.innerHTML;
+      let nextTabs = tmp.querySelector('.acc-tabs');
+      let curTabs = card.querySelector('.acc-tabs');
+      if (nextTabs && curTabs) curTabs.innerHTML = nextTabs.innerHTML;
+      renderSocSearchResultsIntoDom();
+      return;
+    }
+  }
+  card.innerHTML = renderFriendsCardInnerHtml();
+}
+
+function openFriendProfileById(uid) {
+  if (!uid) return;
+  if (getFollowRelation(uid) !== 'accepted') {
+    toast('Sigue a esta cuenta para ver su perfil');
+    return;
+  }
+  let u = socialUsersById[uid];
+  if (!u) return toast('Usuario no encontrado');
+  openFriendProfile(u);
+}
+
+async function openFriendProfile(u) {
+  parkTrailerHost();
+  closeSortMenu();
+  friendView = {
+    user: u,
+    tab: 'items',
+    items: friendItemsCache[u.id] || [],
+    loading: false,
+    err: '',
+    q: '',
+    type: 'all',
+    genre: '',
+    sort: 'top'
+  };
+  tab = 'fp';
+  R();
+  scrollTo({ top: 0, behavior: 'smooth' });
+  await loadFriendProfileItems(u.id, !friendItemsCache[u.id]);
+}
+
+async function loadFriendProfileItems(friendId, force = true) {
+  if (!CLOUD_ENABLED || !cloudSession || !friendId) return;
+  if (!force && friendItemsCache[friendId]) {
+    if (friendView && friendView.user.id === friendId) {
+      friendView.items = friendItemsCache[friendId];
+      R();
+    }
+    return;
+  }
+  if (!navigator.onLine) {
+    if (friendView && friendView.user.id === friendId) {
+      friendView.err = 'Sin conexión para cargar este perfil.';
+      R();
+    }
+    return;
+  }
+
+  if (friendView && friendView.user.id === friendId) {
+    friendView.loading = true;
+    friendView.err = '';
+    R();
+  }
+
+  try {
+    let raw = await cloudFetchAllItems(friendId);
+    let rated = raw.filter(x => x && x.title && isFinished(x) && sc(x) != null);
+    friendItemsCache[friendId] = rated;
+    if (friendView && friendView.user.id === friendId) {
+      friendView.items = rated;
+      friendView.err = '';
+    }
+  } catch (e) {
+    if (friendView && friendView.user.id === friendId) {
+      friendView.err = e.message || 'No se pudo cargar la biblioteca de este usuario.';
+    }
+  } finally {
+    if (friendView && friendView.user.id === friendId) {
+      friendView.loading = false;
+      R();
+    }
+  }
+}
+
+function fpFilterSet(key, val) {
+  if (!friendView) return;
+  friendView[key] = val;
+  if (key === 'q') {
+    renderFriendGridOnly();
+  } else {
+    R();
+  }
+}
+
+function getMyCompareMeta(item) {
+  let mine = findMyMatch(item);
+  if (!mine) return { status: 'none', mine: null, myScore: null, label: 'No está en tu lista', shortLabel: '', cls: '' };
+  if (mine.st === 'p') return { status: 'p', mine, myScore: null, label: 'En tus Pendientes', shortLabel: 'Pendiente', cls: 'p' };
+  if (mine.st === 'w') return { status: 'w', mine, myScore: null, label: 'La estás viendo', shortLabel: 'Viendo', cls: 'w' };
+  let ms = sc(mine);
+  if (ms != null) return { status: 'rated', mine, myScore: ms, label: `Tú: ${fm(ms)}`, shortLabel: `Tú: ${fm(ms)}`, cls: 'r' };
+  return { status: 'v', mine, myScore: null, label: 'Vista (sin nota)', shortLabel: 'Vista', cls: 'v' };
+}
+
+function buildFriendCardsHtml() {
+  if (!friendView) return '';
+  if (friendView.loading && !friendView.items.length) {
+    return `<p class="em">Cargando valoraciones de @${E(friendView.user.handle)}…</p>`;
+  }
+  if (friendView.err) {
+    return `<p class="em">${E(friendView.err)}</p>`;
+  }
+  let qLow = String(friendView.q || '').trim().toLowerCase();
+  let L = friendView.items.filter(x =>
+    (friendView.type === 'all' || x.type === friendView.type) &&
+    (!friendView.genre || mainGenre(x).toLowerCase() === friendView.genre.toLowerCase()) &&
+    (!qLow || [x.title, x.dir, x.cast, x.genre, x.year].join(' ').toLowerCase().includes(qLow))
+  );
+  let sKey = friendView.sort || 'top';
+  L.sort(
+    sKey === 'top' ? (a, b) => (sc(b) ?? -1) - (sc(a) ?? -1) || (a.ro ?? 1e9) - (b.ro ?? 1e9) || b.t - a.t :
+    sKey === 'bot' ? (a, b) => (sc(a) ?? 99) - (sc(b) ?? 99) || a.title.localeCompare(b.title, 'es') :
+    sKey === 'az'  ? (a, b) => a.title.localeCompare(b.title, 'es') :
+    (a, b) => (b.t || 0) - (a.t || 0)
+  );
+
+  if (!L.length) {
+    return `<p class="em">${friendView.items.length ? 'No hay títulos con esos filtros.' : `@${E(friendView.user.handle)} todavía no tiene títulos terminados y puntuados.`}</p>`;
+  }
+
+  return `<p class="su" style="margin:6px 0 10px">${L.length} ${L.length === 1 ? 'valorada' : 'valoradas'}</p><div class="g">${L.map(x => {
+    let cmp = getMyCompareMeta(x);
+    let cmpHtml = cmp.shortLabel ? `<span class="fp-cmp ${cmp.cls}">${E(cmp.shortLabel)}</span>` : '';
+    return `<div class="cd" data-id="${E(String(x.id))}" onclick="openFriendItem(this.dataset.id)"><div class="cv">${cov(x)}<b class="bd">${fm(sc(x))}</b>${x.type == 's' ? '<i class="tg">Serie</i>' : ''}</div><p class="ti">${E(x.title)}</p><p class="su">${E([x.dir, x.year].filter(Boolean).join(' · '))}</p>${cmpHtml}</div>`;
+  }).join('')}</div>`;
+}
+
+function renderFriendGridOnly() {
+  let el = document.getElementById('fp-list');
+  if (el) el.innerHTML = buildFriendCardsHtml();
+}
+
+function renderFriendStatsHtml(items, u) {
+  if (friendView.loading && !items.length) {
+    return `<p class="em">Cargando estadísticas…</p>`;
+  }
+  if (!items.length) {
+    return `<p class="em">@${E(u.handle)} todavía no tiene títulos puntuados para mostrar estadísticas.</p>`;
+  }
+
+  let avg = av(items.map(x => sc(x)));
+  let movies = items.filter(x => x.type != 's').length;
+  let series = items.filter(x => x.type == 's').length;
+
+  const cntIn = (arr, k) => {
+    let m = {};
+    arr.forEach(x =>
+      (k == 'd' ? (x.dir || '').split('/').map(s => ({ n: s.trim(), r: '' })) : AC(x))
+        .filter(a => a.n)
+        .forEach(a => {
+          let e = m[a.n] = m[a.n] || { c: 0, p: 0, co: 0 };
+          e.c++;
+          if (a.r == 'p') e.p++;
+          if (a.r == 'c') e.co++;
+        })
+    );
+    return Object.entries(m)
+      .map(([name, e]) => [name, e.c, e.p, e.co])
+      .sort((a, b) => b[1] - a[1] || (3 * b[2] + b[3]) - (3 * a[2] + a[3]) || a[0].localeCompare(b[0], 'es'));
+  };
+
+  let topDir = cntIn(items, 'd')[0];
+  let topAct = cntIn(items, 'a')[0];
+  let top10 = [...items].sort((a, b) => sc(b) - sc(a) || (a.ro ?? 1e9) - (b.ro ?? 1e9)).slice(0, 10);
+
+  return `
+    <div class="kp" style="grid-template-columns:repeat(4,1fr)">
+      <div><b>${items.length}</b>valoradas</div>
+      <div><b>${fm(avg)}</b>media</div>
+      <div><b>${movies}</b>películas</div>
+      <div><b>${series}</b>series</div>
+    </div>
+    <div class="kp">
+      <div><b style="font-size:17px">${topDir ? E(topDir[0]) : '–'}</b>Director más visto${topDir ? ` (${topDir[1]})` : ''}</div>
+      <div><b style="font-size:17px">${topAct ? E(topAct[0]) : '–'}</b>Actor más visto${topAct ? ` (${topAct[1]})` : ''}</div>
+    </div>
+    <h3>Mejor valoradas de @${E(u.handle)}</h3>
+    ${top10.map((x, i) => {
+      let cmp = getMyCompareMeta(x);
+      return `<div class="ro" style="cursor:pointer" data-id="${E(String(x.id))}" onclick="openFriendItem(this.dataset.id)"><span>${i + 1}. ${E(x.title)}${cmp.shortLabel ? ` <span class="fp-cmp inline ${cmp.cls}">${E(cmp.shortLabel)}</span>` : ''}</span><b>${fm(sc(x))}</b></div>`;
+    }).join('')}
+  `;
+}
+
+function renderFriendProfileView() {
+  if (!friendView || !friendView.user) {
+    tab = 'u';
+    return renderAccountView();
+  }
+  let u = friendView.user;
+  let items = friendView.items || [];
+  let movies = items.filter(x => x.type != 's').length;
+  let series = items.filter(x => x.type == 's').length;
+
+  let gm = new Map();
+  items.map(mainGenre).filter(Boolean).forEach(g => {
+    let key = g.toLowerCase();
+    if (!gm.has(key)) gm.set(key, g);
+  });
+  let genres = [...gm.values()].sort((a, b) => a.localeCompare(b, 'es'));
+  if (friendView.genre && !genres.some(g => g.toLowerCase() === friendView.genre.toLowerCase())) {
+    friendView.genre = '';
+  }
+
+  let bodyHtml = '';
+  if (friendView.tab === 'stats') {
+    bodyHtml = renderFriendStatsHtml(items, u);
+  } else {
+    bodyHtml = `
+      <input id="fp-q" type="search" class="fp-search" value="${E(friendView.q)}" placeholder="Buscar en sus valoraciones…" oninput="fpFilterSet('q', this.value)">
+      <div class="row2" style="margin-bottom:10px">
+        <select onchange="fpFilterSet('genre', this.value)">
+          <option value="">Géneros</option>
+          ${genres.map(g => `<option value="${E(g)}"${g.toLowerCase() === friendView.genre.toLowerCase() ? ' selected' : ''}>${E(g)}</option>`).join('')}
+        </select>
+        <select onchange="fpFilterSet('sort', this.value)">
+          ${SORT_OPTS.map(([k, lbl]) => `<option value="${k}"${friendView.sort === k ? ' selected' : ''}>${lbl}</option>`).join('')}
+        </select>
+      </div>
+      <div class="fp-chips">
+        ${[['all', 'Todo'], ['m', 'Películas'], ['s', 'Series']].map(([k, t]) =>
+          `<button type="button" class="chip${friendView.type === k ? ' on' : ''}" onclick="fpFilterSet('type','${k}')">${t}</button>`
+        ).join('')}
+      </div>
+      <div id="fp-list">${buildFriendCardsHtml()}</div>
+    `;
+  }
+
+  return `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px">
+      <button class="sm" onclick="friendView=null;tab='u';R()">← Perfil</button>
+      <button type="button" class="soc-ico-btn${friendView.loading ? ' spin' : ''}" data-uid="${E(u.id)}" onclick="loadFriendProfileItems(this.dataset.uid,true)" title="Actualizar" aria-label="Actualizar perfil">${SVG_REFRESH}</button>
+    </div>
+
+    <div class="acc-card fp-hd">
+      <div class="acc-hd">
+        <i class="u-av lg" style="background:${userGrad(u)}">${userInitial(u)}</i>
+        <div class="acc-meta">
+          <h2>${E(u.name)}</h2>
+          <p>@${E(u.handle)}</p>
+          <p>${items.length} valoradas · ${movies} películas · ${series} series</p>
+        </div>
+        ${renderSocActionBtn(u.id, true)}
+      </div>
+    </div>
+
+    <div class="acc-tabs" style="margin-bottom:12px">
+      <button type="button" class="chip${friendView.tab === 'items' ? ' on' : ''}" onclick="friendView.tab='items';R()">Valoradas</button>
+      <button type="button" class="chip${friendView.tab === 'stats' ? ' on' : ''}" onclick="friendView.tab='stats';R()">Stats</button>
+    </div>
+
+    ${bodyHtml}
+  `;
+}
+
+function buildMyScoreHtml(item, friendScore) {
+  let cmp = getMyCompareMeta(item);
+  let diffHtml = '';
+  if (cmp.status === 'rated' && friendScore != null) {
+    let diff = Math.round((cmp.myScore - friendScore) * 100) / 100;
+    if (diff === 0) diffHtml = `<span class="fp-diff eq">Igual</span>`;
+    else if (diff > 0) diffHtml = `<span class="fp-diff pos">+${fm(diff)}</span>`;
+    else diffHtml = `<span class="fp-diff neg">${fm(diff)}</span>`;
+  }
+  return `
+    <div class="fp-sc-col">
+      <small>@${E(friendView?.user?.handle || 'amigo')}</small>
+      <b>${fm(friendScore)}</b>
+    </div>
+    <div class="fp-sc-col">
+      <small>Tú</small>
+      ${cmp.status === 'rated' ? `<b>${fm(cmp.myScore)} ${diffHtml}</b>` : `<span class="fp-cmp inline ${cmp.cls || 'none'}">${E(cmp.label)}</span>`}
+    </div>
+  `;
+}
+
+function openFriendItem(itemId) {
+  if (!friendView) return;
+  let item = friendView.items.find(x => String(x.id) === String(itemId));
+  if (!item) return;
+  currentFriendItem = item;
+  closeFriendItemModal();
+
+  let u = friendView.user;
+  let fScore = sc(item);
+  let cmp = getMyCompareMeta(item);
+  let hasFinishedMine = cmp.mine && isFinished(cmp.mine);
+  let revText = String(item.rev || '').trim();
+
+  let revHtml = '';
+  if (revText) {
+    if (hasFinishedMine) {
+      revHtml = `<div class="fp-rev"><div class="soc-sub" style="margin-bottom:4px">Reseña de @${E(u.handle)}</div><p>${E(revText)}</p></div>`;
+    } else {
+      revHtml = `<div class="fp-rev">
+        <button type="button" class="soc-btn muted" style="width:100%" onclick="toggleFpiRev(this)">Ver reseña de @${E(u.handle)}</button>
+        <p id="fpi-rev-tx" style="display:none;margin-top:10px">${E(revText)}</p>
+      </div>`;
+    }
+  }
+
+  let addBtnHtml = '';
+  if (cmp.status === 'none') {
+    addBtnHtml = `<button type="button" id="fpi-add-btn" class="soc-btn follow" style="width:100%;height:44px" onclick="addFriendItemToPending()">Añadir a mis Pendientes</button>`;
+  } else if (cmp.status === 'p') {
+    addBtnHtml = `<button type="button" id="fpi-add-btn" class="soc-btn muted" style="width:100%;height:44px" disabled>Ya en tus Pendientes</button>`;
+  } else if (cmp.status === 'w') {
+    addBtnHtml = `<button type="button" id="fpi-add-btn" class="soc-btn muted" style="width:100%;height:44px" disabled>Ya la estás viendo</button>`;
+  } else {
+    addBtnHtml = `<button type="button" id="fpi-add-btn" class="soc-btn muted" style="width:100%;height:44px" disabled>Ya en tus Vistas</button>`;
+  }
+
+  let metaParts = [item.type === 's' ? 'Serie' : 'Película', item.year, item.genre].filter(Boolean).join(' · ');
+
+  let ov = document.createElement('div');
+  ov.id = 'fpi-ov';
+  ov.className = 'del-ov';
+  ov.onclick = e => { if (e.target === ov) closeFriendItemModal(); };
+  ov.innerHTML = `
+    <div class="del-box fp-mod" role="dialog" aria-modal="true">
+      <div class="fpi-top">
+        <div class="fpi-cov">${cov(item)}</div>
+        <div class="fpi-info">
+          <h2>${E(item.title)}</h2>
+          <p class="su">${E(metaParts)}</p>
+          ${item.dir ? `<p class="su" style="margin-top:6px"><b>Dir.:</b> ${E(item.dir)}</p>` : ''}
+          ${item.cast ? `<p class="su" style="margin-top:4px;font-size:12px">${E(item.cast)}</p>` : ''}
+        </div>
+      </div>
+      <div id="fpi-my-box" class="fp-score-box">${buildMyScoreHtml(item, fScore)}</div>
+      ${revHtml}
+      <div style="margin-top:14px">${addBtnHtml}</div>
+      <button type="button" class="btn alt" style="width:100%;margin-top:8px" onclick="closeFriendItemModal()">Cerrar</button>
+    </div>
+  `;
+  document.body.appendChild(ov);
+}
+
+function toggleFpiRev(btn) {
+  let tx = document.getElementById('fpi-rev-tx');
+  if (!tx) return;
+  let open = tx.style.display !== 'none';
+  tx.style.display = open ? 'none' : 'block';
+  btn.textContent = open ? `Ver reseña de @${friendView?.user?.handle || 'amigo'}` : 'Ocultar reseña';
+}
+
+function closeFriendItemModal() {
+  let ov = document.getElementById('fpi-ov');
+  if (ov) ov.remove();
+  currentFriendItem = null;
+}
+
+async function addFriendItemToPending() {
+  let item = currentFriendItem;
+  if (!item || findMyMatch(item)) return;
+  let newItem = {
+    id: Date.now(),
+    type: item.type === 's' ? 's' : 'm',
+    title: String(item.title || '').trim(),
+    dir: String(item.dir || ''),
+    year: String(item.year || ''),
+    genre: String(item.genre || ''),
+    cast: String(item.cast || ''),
+    act: Array.isArray(item.act) ? JSON.parse(JSON.stringify(item.act)) : undefined,
+    rev: '',
+    score: null,
+    m: null,
+    seasons: item.type === 's'
+      ? (Array.isArray(item.seasons) && item.seasons.length
+          ? item.seasons.map(s => ({ m: null, eps: Array.from({ length: Array.isArray(s?.eps) ? s.eps.length : 0 }, () => ({ s: null })) }))
+          : [{ m: null, eps: [] }])
+      : [],
+    cover: String(item.cover || ''),
+    trailer: String(item.trailer || ''),
+    trailers: Array.isArray(item.trailers) ? [...item.trailers] : [],
+    mp4Trailer: String(item.mp4Trailer || ''),
+    mp4Trailers: Array.isArray(item.mp4Trailers) ? [...item.mp4Trailers] : [],
+    st: 'p',
+    t: Date.now()
+  };
+  if (!newItem.act) delete newItem.act;
+  D.push(newItem);
+  await save();
+  cw(newItem);
+  toast('Añadida a tus Pendientes');
+
+  let btn = document.getElementById('fpi-add-btn');
+  if (btn) {
+    btn.disabled = true;
+    btn.className = 'soc-btn muted';
+    btn.style.width = '100%';
+    btn.style.height = '44px';
+    btn.textContent = 'Ya en tus Pendientes';
+  }
+  let cmpSlot = document.getElementById('fpi-my-box');
+  if (cmpSlot) {cmpSlot.innerHTML = buildMyScoreHtml(item, sc(item));
+  }
+  if (friendView?.tab === 'stats') R();
+  else renderFriendGridOnly();
+}
+
+async function findFriendReviewsForItem(item) {
+  if (!CLOUD_ENABLED || !cloudSession || !curUser || !navigator.onLine || !item?.title) return [];
+  if (!social.loaded && !social.loading) {
+    await loadSocialData(true);
+  }
+  let ids = getAcceptedFollowingIds();
+  if (!ids.length) return [];
+
+  let missing = ids.filter(uid => !Array.isArray(friendItemsCache[uid]));
+  const CHUNK = 4;
+  for (let i = 0; i < missing.length; i += CHUNK) {
+    if (!curUser || !cloudSession) return [];
+    await Promise.all(missing.slice(i, i + CHUNK).map(async uid => {
+      try {
+        let raw = await cloudFetchAllItems(uid);
+        friendItemsCache[uid] = raw.filter(x => x && x.title && isFinished(x) && sc(x) != null);
+      } catch (e) {}
+    }));
+  }
+
+  let found = [];
+  ids.forEach(uid => {
+    let list = friendItemsCache[uid];
+    if (!Array.isArray(list)) return;
+    let match = list.find(fi => isSameTitle(fi, item) && String(fi.rev || '').trim());
+    if (match) {
+      found.push({
+        user: socialUsersById[uid] || { id: uid, name: 'Amigo', handle: 'amigo', colorIdx: 0 },
+        score: sc(match),
+        rev: String(match.rev || '').trim()
+      });
+    }
+  });
+  return found;
+}
+
+async function checkFriendReviewsAfterSave(savedItem) {
+  try {
+    let reviews = await findFriendReviewsForItem(savedItem);
+    if (!reviews.length) return;
+    if (!curUser || ed) return;
+    if (
+      document.getElementById('del-ov') ||
+      document.getElementById('bk-ov') ||
+      document.getElementById('fpi-ov') ||
+      document.getElementById('soc-ov')
+    ) return;
+    openFriendReviewsModal(savedItem, reviews);
+  } catch (e) {}
+}
+
+function openFriendReviewsModal(item, reviews) {
+  closeFriendReviewsModal();
+  pendingFriendReviews = reviews;
+  let many = reviews.length > 1;
+  let ov = document.createElement('div');
+  ov.id = 'frv-ov';
+  ov.className = 'del-ov';
+  ov.onclick = e => { if (e.target === ov) closeFriendReviewsModal(); };
+  ov.innerHTML = `
+    <div class="del-box bk-box frv-mod" role="dialog" aria-modal="true" aria-labelledby="frv-ti">
+      <h2 id="frv-ti" class="bk-ti">${many ? `Reseñas de amigos (${reviews.length})` : 'Reseña de un amigo'}</h2>
+      <p class="su" style="margin:6px 0 12px;line-height:1.45">
+        ${many
+          ? `${reviews.length} amigos a los que sigues han puntuado y escrito reseña sobre <b>«${E(item.title)}»</b>.`
+          : `<b>@${E(reviews[0].user.handle)}</b> ha puntuado y escrito una reseña sobre <b>«${E(item.title)}»</b>.`}
+      </p>
+      <div class="frv-list">
+        ${reviews.map((r, idx) => `
+          <div class="frv-item">
+            <div class="frv-hd">
+              <div class="acc-item-l">
+                <i class="u-av" style="background:${userGrad(r.user)}">${userInitial(r.user)}</i>
+                <div class="acc-item-tx">
+                  <b>${E(r.user.name)}</b>
+                  <small>@${E(r.user.handle)}${r.score != null ? ` · Nota: ${fm(r.score)}` : ''}</small>
+                </div>
+              </div>
+              <button type="button" class="soc-btn follow sm" onclick="toggleFrvText(${idx},this)">Ver reseña</button>
+            </div>
+            <p id="frv-tx-${idx}" class="frv-tx" style="display:none">${E(r.rev)}</p>
+          </div>
+        `).join('')}
+      </div>
+      <div class="del-sep"></div>
+      <button type="button" class="btn alt" style="width:100%" onclick="closeFriendReviewsModal()">Cerrar</button>
+    </div>
+  `;
+  document.body.appendChild(ov);
+}
+
+function toggleFrvText(idx, btn) {
+  let el = document.getElementById(`frv-tx-${idx}`);
+  if (!el) return;
+  let open = el.style.display !== 'none';
+  el.style.display = open ? 'none' : 'block';
+  if (btn) {
+    btn.textContent = open ? 'Ver reseña' : 'Ocultar';
+    btn.className = open ? 'soc-btn follow sm' : 'soc-btn muted sm';
+  }
+}
+
+function closeFriendReviewsModal() {
+  let ov = document.getElementById('frv-ov');
+  if (ov) ov.remove();
+  pendingFriendReviews = [];
+}
+
+function scrollToFriends(which) {
+  social.tab = which === 'followers' ? 'followers' : 'following';
+  renderFriendsCardIntoDom();
+  let card = document.getElementById('soc-card');
+  if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 function openAccountTab() {
-  if (tab !== 'u') prevTab = tab;
+  if (tab !== 'u' && tab !== 'fp') prevTab = tab;
   tab = 'u';
+  friendView = null;
   yo = false;
   closeSortMenu();
   accEditOpen = false;
   R();
   scrollTo({ top: 0, behavior: 'smooth' });
+  if (CLOUD_ENABLED && cloudSession && !social.loading) {
+    loadSocialData(true);
+  }
 }
 
 function closeAccountTab() {
-  tab = prevTab && prevTab !== 'u' ? prevTab : 'l';
+  tab = prevTab && prevTab !== 'u' && prevTab !== 'fp' ? prevTab : 'l';
+  friendView = null;
   accEditOpen = false;
   R();
 }
 
 async function activateUser(user, skipPull = false) {
+  resetSocialState();
   curUser = user;
   if (CLOUD_ENABLED && cloudSession && !skipPull) cloudLoaded = false;
   try {
@@ -723,6 +1857,9 @@ async function activateUser(user, skipPull = false) {
   if (CLOUD_ENABLED && cloudSession && !skipPull) {
     await syncPullCloud(true);
   }
+  if (CLOUD_ENABLED && cloudSession) {
+    loadSocialData(true);
+  }
   preloadTrailers();
 }
 
@@ -731,6 +1868,7 @@ async function logoutUser() {
   closeDeleteModal();
   closeBackupModal();
   closeSortMenu();
+  resetSocialState();
   cloudLoaded = false;
   if (CLOUD_ENABLED && cloudSession) {
     try {
@@ -759,12 +1897,14 @@ async function ensureCloudProfile(sbUser, fallbackName = '', fallbackHandle = ''
   let rows = await sbRest(`/rest/v1/kino_profiles?id=eq.${encodeURIComponent(uid)}&select=*`);
   if (Array.isArray(rows) && rows.length) {
     let r = rows[0];
+    if (!('is_private' in r)) social.privacySupported = false;
     return {
       id: r.id,
       email: sbUser.email || '',
       name: r.name,
       handle: r.handle,
-      colorIdx: r.color_idx ?? 0
+      colorIdx: r.color_idx ?? 0,
+      isPrivate: !!r.is_private
     };
   }
   let meta = sbUser.user_metadata || {};
@@ -789,7 +1929,7 @@ async function ensureCloudProfile(sbUser, fallbackName = '', fallbackHandle = ''
           updated_at: new Date().toISOString()
         })
       });
-      return { id: uid, email: sbUser.email || '', name, handle: tryHandle, colorIdx };
+      return { id: uid, email: sbUser.email || '', name, handle: tryHandle, colorIdx, isPrivate: false };
     } catch (e) {
       if (e.status === 409 || e.code === '23505') {
         tryHandle = `${handle.slice(0, 17)}_${Math.floor(Math.random() * 900 + 100)}`;
@@ -798,7 +1938,7 @@ async function ensureCloudProfile(sbUser, fallbackName = '', fallbackHandle = ''
       throw e;
     }
   }
-  return { id: uid, email: sbUser.email || '', name, handle: tryHandle, colorIdx };
+  return { id: uid, email: sbUser.email || '', name, handle: tryHandle, colorIdx, isPrivate: false };
 }
 
 async function createCloudAccount(e) {
@@ -928,6 +2068,7 @@ async function createAccount(e) {
     handle,
     colorIdx: accColorIdx,
     pinHash,
+    isPrivate: false,
     createdAt: Date.now()
   };
 
@@ -1116,6 +2257,7 @@ async function confirmDeleteAccount(btn) {
       toast('No se pudo eliminar en la nube: ' + (e.message || 'sin conexión'));
       return;
     }
+    resetSocialState();
     setCloudSession(null);
     cloudLoaded = false;
     try {
@@ -1501,35 +2643,96 @@ function ISTY() {
       .u-pill{position:static!important;flex:none!important;height:40px;margin:0 0 0 auto!important;border:1px solid var(--l);border-radius:99px;background:var(--c);color:var(--t);font:inherit;font-size:13px;font-weight:600;padding:0 12px 0 6px;display:inline-flex;align-items:center;gap:7px;cursor:pointer;max-width:min(165px,54vw);z-index:2}
       .u-pill:active{transform:scale(.97)}
       .u-pill span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      .u-av{width:28px;height:28px;border-radius:99px;color:#fff;font-weight:700;font-size:12px;display:inline-flex;align-items:center;justify-content:center;flex:none;box-shadow:0 2px 8px #0003}
+      .u-av{position:relative;width:28px;height:28px;border-radius:99px;color:#fff;font-weight:700;font-size:12px;display:inline-flex;align-items:center;justify-content:center;flex:none;box-shadow:0 2px 8px #0003}
       .u-av.lg{width:54px;height:54px;font-size:22px}
+      .u-dot{position:absolute;top:-2px;right:-2px;width:9px;height:9px;border-radius:99px;background:#ef4444;border:2px solid var(--c)}
       .acc-card{background:var(--c);border:1px solid var(--l);border-radius:16px;padding:16px;margin-bottom:14px}
       .acc-hd{display:flex;align-items:center;gap:14px}
       .acc-meta{min-width:0;flex:1}
       .acc-meta h2{margin:0;font-size:19px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .acc-meta p{margin:3px 0 0;font-size:13px;color:var(--m)}
+      .acc-soc-ln{background:none;border:0;color:var(--t);font:inherit;font-size:13px;font-weight:600;padding:0;margin:0;cursor:pointer}
+      .acc-soc-ln:hover{text-decoration:underline}
       .acc-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
       .acc-swatches{display:flex;gap:8px;margin:8px 0 4px}
       .acc-sw{width:30px;height:30px;border-radius:99px;border:2px solid transparent;padding:0;cursor:pointer}
       .acc-sw.on{border-color:var(--t);transform:scale(1.12)}
       .acc-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--l);border-radius:12px;background:var(--c);margin-top:8px;cursor:pointer}
       .acc-item.act{border-color:var(--a)}
-      .acc-item-l{display:flex;align-items:center;gap:10px;min-width:0}
-      .acc-item-tx{min-width:0}
+      .acc-item-l{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
+      .acc-item-tx{min-width:0;flex:1}
       .acc-item-tx b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      .acc-item-tx small{font-size:12px;color:var(--m)}
+      .acc-item-tx small{display:block;font-size:12px;color:var(--m);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .acc-mig{background:var(--l);border-radius:12px;padding:11px 12px;font-size:13px;margin:10px 0;line-height:1.4}
       .sync-badge{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:4px 10px;border-radius:99px;font-size:12px;background:var(--l);color:var(--m)}
       .sync-dot{width:7px;height:7px;border-radius:99px;background:#94a3b8;flex:none}
       .sync-dot.ok{background:#22c55e}
       .sync-dot.syncing{background:#f59e0b}
       .sync-dot.error{background:#ef4444}
+      .priv-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding:11px 12px;border:1px solid var(--l);border-radius:12px;background:var(--c)}
+      .priv-tx{min-width:0;flex:1}
+      .priv-tx b{display:flex;align-items:center;gap:6px;font-size:14px}
+      .priv-tx small{display:block;margin-top:2px;font-size:12px;color:var(--m);line-height:1.35}
+      .priv-sw{position:relative;flex:none;width:46px;height:28px;border-radius:99px;border:1px solid var(--l);background:var(--l);padding:0;cursor:pointer;transition:background .18s,border-color .18s}
+      .priv-sw i{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:99px;background:var(--t);transition:transform .18s,background .18s}
+      .priv-sw.on{background:linear-gradient(90deg,var(--a),var(--b));border-color:transparent}
+      .priv-sw.on i{transform:translateX(18px);background:var(--on)}
+      .soc-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+      .soc-hd b{font-size:16px}
+      .soc-srow{display:flex;align-items:center;gap:8px;width:100%;margin:0}
+      .soc-srow input{flex:1;min-width:0;height:42px;margin:0;box-sizing:border-box}
+      .soc-res-list{margin-top:6px}
+      .soc-row.no-open{cursor:default}
+      .soc-acts{display:flex;align-items:center;gap:6px;flex:none}
+      .soc-lk{display:inline-flex;align-items:center;vertical-align:middle;opacity:.7;margin-left:3px}
+      .soc-btn{height:38px;padding:0 14px;border-radius:11px;border:1px solid var(--l);font:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;flex:none;display:inline-flex;align-items:center;justify-content:center;transition:opacity .15s,transform .15s,background .15s}
+      .soc-btn:active{transform:scale(.96)}
+      .soc-btn:disabled{opacity:.72;cursor:default;transform:none}
+      .soc-btn.sm{height:32px;padding:0 11px;font-size:12px;border-radius:9px}
+      .soc-btn.follow{background:linear-gradient(90deg,var(--a),var(--b));color:var(--on);border-color:transparent}
+      .soc-btn.following,.soc-btn.pending,.soc-btn.muted{background:var(--l);color:var(--t);border-color:var(--l)}
+      .soc-ico-btn{width:32px;height:32px;border-radius:9px;border:1px solid var(--l);background:var(--c);color:var(--m);padding:0;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:none}
+      .soc-ico-btn:hover{background:var(--l);color:var(--t)}
+      @keyframes socSpin{to{transform:rotate(360deg)}}
+      .soc-ico-btn.spin svg{animation:socSpin .8s linear infinite}
+      .soc-req-box{margin-top:12px;padding-top:10px;border-top:1px solid var(--l)}
+      .soc-sub{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.03em;color:var(--m)}
+      .soc-dot-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#ef4444;color:#fff;font-size:11px;font-weight:700;letter-spacing:0}
+      .fp-hd .acc-hd{align-items:center}
+      .fp-search{box-sizing:border-box;width:100%;height:44px;margin:0 0 10px;display:block}
+      .fp-chips{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+      #v .row2 select{-webkit-appearance:none;appearance:none;box-sizing:border-box;width:100%;min-width:0;height:44px;margin:0;border-radius:12px;-webkit-border-radius:12px;padding:0 30px 0 12px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}
+      .fp-cmp{display:inline-flex;align-items:center;margin-top:4px;padding:2px 7px;border-radius:99px;font-size:11px;font-weight:600;background:var(--l);color:var(--t);line-height:1.3}
+      .fp-cmp.inline{margin:0 0 0 6px;vertical-align:middle}
+      .fp-cmp.r{background:linear-gradient(90deg,var(--a),var(--b));color:var(--on)}
+      .fp-cmp.p,.fp-cmp.w,.fp-cmp.v,.fp-cmp.none{background:var(--l);color:var(--m)}
+      .fp-mod,.frv-mod{border-color:var(--l)}
+      .fpi-top{display:flex;gap:14px;align-items:flex-start}
+      .fpi-cov{width:92px;height:138px;border-radius:10px;overflow:hidden;flex:none;background:var(--l)}
+      .fpi-cov img{width:100%;height:100%;object-fit:cover;display:block}
+      .fpi-cov .ph{width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:700;color:#fff}
+      .fpi-info{min-width:0;flex:1}
+      .fpi-info h2{margin:0 0 4px;font-size:19px;line-height:1.2}
+      .fpi-info p{margin:0;font-size:13px;line-height:1.4}
+      .fp-score-box{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px;padding:12px;border-radius:12px;background:var(--l)}
+      .fp-sc-col{display:flex;flex-direction:column;gap:3px;min-width:0}
+      .fp-sc-col small{font-size:11px;color:var(--m);font-weight:600}
+      .fp-sc-col b{font-size:20px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+      .fp-diff{font-size:11px;font-weight:700;padding:2px 6px;border-radius:99px;background:var(--c);color:var(--m)}
+      .fp-diff.pos{color:#22c55e}
+      .fp-diff.neg{color:#ef4444}
+      .fp-rev{margin-top:12px;padding:11px 12px;border-radius:12px;border:1px solid var(--l);background:var(--c)}
+      .fp-rev p{margin:0;font-size:14px;line-height:1.45;white-space:pre-wrap;color:var(--t)}
+      .frv-list{display:flex;flex-direction:column;gap:8px;max-height:50vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+      .frv-item{padding:10px 12px;border:1px solid var(--l);border-radius:12px;background:var(--c)}
+      .frv-hd{display:flex;align-items:center;justify-content:space-between;gap:10px}
+      .frv-tx{margin:10px 0 0;padding-top:10px;border-top:1px solid var(--l);font-size:14px;line-height:1.45;white-space:pre-wrap;color:var(--t)}
       .btn-danger{width:100%;height:44px;border:1px solid #dc2626;border-radius:12px;background:#dc2626;color:#fff;font:inherit;font-size:15px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;transition:background .15s,transform .15s}
       .btn-danger:hover{background:#b91c1c;border-color:#b91c1c}
       .btn-danger:active{transform:scale(.98)}
       .btn-danger:disabled{opacity:.65;cursor:default}
       .del-ov{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.64);display:flex;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-      .del-box{width:100%;max-width:410px;background:var(--c);border:1px solid rgba(220,38,38,.55);border-radius:18px;padding:20px;box-shadow:0 20px 50px #0009}
+      .del-box{width:100%;max-width:410px;background:var(--c);border:1px solid rgba(220,38,38,.55);border-radius:18px;padding:20px;box-shadow:0 20px 50px #0009;max-height:90vh;overflow-y:auto}
       .del-ti{margin:0;font-size:20px;color:#ef4444}
       .bk-box{border-color:var(--l)}
       .bk-ti{margin:0;font-size:20px;color:var(--t)}
@@ -1594,7 +2797,7 @@ ISTY();
 
 function hideLegacySort() {
   document.querySelectorAll('select').forEach(sel => {
-    if (sel.closest('#m, #v, #del-ov, #bk-ov')) return;
+    if (sel.closest('#m, #v, #del-ov, #bk-ov, #fpi-ov, #frv-ov, #soc-ov')) return;
     if (sel.id === 'gs' || sel.id === 'ys') return;
     let onch = sel.getAttribute('onchange') || '';
     let optText = [...sel.options].map(o => o.textContent || '').join(' ');
@@ -1627,11 +2830,11 @@ function findBrandEl() {
     !el ||
     el.nodeType !== 1 ||
     ['SELECT', 'INPUT', 'TEXTAREA', 'SCRIPT', 'STYLE', 'LINK', 'META'].includes(el.tagName) ||
-    ['s', 'ch', 'gs', 'ys', 'yw', 'u-pill', 'h-top', 'v', 'm', 'nv', 'fab', 'to', 'del-ov', 'bk-ov', 'vw', 'tr-dock'].includes(el.id) ||
+    ['s', 'ch', 'gs', 'ys', 'yw', 'u-pill', 'h-top', 'v', 'm', 'nv', 'fab', 'to', 'del-ov', 'bk-ov', 'fpi-ov', 'frv-ov', 'soc-ov', 'vw', 'tr-dock'].includes(el.id) ||
     el.classList.contains('row2') ||
     el.classList.contains('s-row') ||
     el.classList.contains('chip') ||
-    el.closest('#v, #m, #nv, #to, #del-ov, #bk-ov, #vw, #tr-dock') ||
+    el.closest('#v, #m, #nv, #to, #del-ov, #bk-ov, #fpi-ov, #frv-ov, #soc-ov, #vw, #tr-dock') ||
     !!el.querySelector('#s, #gs, #ys, #yw, #ch, select, .chip');
 
   const isLogoLike = el =>
@@ -1657,6 +2860,10 @@ function setExternalHeaderTopVisible(show) {
   if (ht && h && !h.contains(ht)) {
     ht.style.setProperty('display', show ? 'flex' : 'none', 'important');
   }
+}
+
+function avatarDotHtml() {
+  return social.requests.length > 0 ? '<i class="u-dot" aria-hidden="true"></i>' : '';
 }
 
 function ensureUserPill() {
@@ -1716,7 +2923,7 @@ function ensureUserPill() {
   let showPill = !!curUser && (tab == 'l' || tab == 'p' || tab == 'w');
   if (showPill) {
     pill.style.display = 'inline-flex';
-    pill.innerHTML = `<i class="u-av" style="background:${userGrad(curUser)}">${userInitial(curUser)}</i><span>@${E(curUser.handle)}</span>`;
+    pill.innerHTML = `<i class="u-av" style="background:${userGrad(curUser)}">${userInitial(curUser)}${avatarDotHtml()}</i><span>@${E(curUser.handle)}</span>`;
   } else {
     pill.style.display = 'none';
   }
@@ -1794,7 +3001,11 @@ document.addEventListener('pointerdown', e => {
 }, true);
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
-    if (document.getElementById('bk-ov')) closeBackupModal();
+    if (document.getElementById('frv-ov')) closeFriendReviewsModal();
+    else if (document.getElementById('fpi-ov')) closeFriendItemModal();
+    else if (document.getElementById('soc-ov')) closeSocConfirmModal();
+    else if (document.getElementById('bk-ov')) closeBackupModal();
+    else if (document.getElementById('del-ov')) closeDeleteModal();
     else if (sortMenuKey) closeSortMenu();
   }
 });
@@ -2054,6 +3265,22 @@ function renderAccountView() {
 
   let dotCls = !CLOUD_ENABLED ? '' : (syncState === 'ok' ? 'ok' : syncState === 'syncing' ? 'syncing' : syncState === 'error' ? 'error' : '');
 
+  let socSummaryLine = CLOUD_ENABLED && cloudSession && social.loaded
+    ? `<p><button type="button" class="acc-soc-ln" onclick="scrollToFriends('followers')">${social.followers.length} seguidores</button> · <button type="button" class="acc-soc-ln" onclick="scrollToFriends('following')">${social.following.filter(x => x.status === 'accepted').length} seguidos</button></p>`
+    : '';
+
+  let privacyRow = CLOUD_ENABLED && cloudSession ? `
+    <div class="priv-row">
+      <div class="priv-tx">
+        <b>${u.isPrivate ? `${SVG_LOCK} Cuenta privada` : 'Cuenta pública'}</b>
+        <small>${u.isPrivate
+          ? 'Tendrás que aceptar las solicitudes antes de que vean tus puntuaciones y Stats.'
+          : 'Cualquier usuario puede seguirte directamente y ver tus puntuaciones y Stats.'}</small>
+      </div>
+      <button type="button" class="priv-sw${u.isPrivate ? ' on' : ''}" role="switch" aria-checked="${!!u.isPrivate}" aria-label="Cambiar privacidad de la cuenta" onclick="toggleAccountPrivacy()"><i></i></button>
+    </div>
+  ` : '';
+
   let editBlock = accEditOpen ? `
     <form class="acc-card" onsubmit="saveProfileChanges(event)">
       <h3 style="margin-top:0">Editar perfil</h3>
@@ -2080,12 +3307,14 @@ function renderAccountView() {
       <div class="acc-hd">
         <i class="u-av lg" style="background:${userGrad(u)}">${userInitial(u)}</i>
         <div class="acc-meta">
-          <h2>${E(u.name)}</h2>
+          <h2>${E(u.name)}${u.isPrivate ? ` <span class="soc-lk" title="Cuenta privada">${SVG_LOCK}</span>` : ''}</h2>
           <p>@${E(u.handle)}</p>
           <p>${vistasCount} vistas · ${viendoCount} viendo · ${pendCount} pendientes</p>
+          ${socSummaryLine}
         </div>
       </div>
       <div class="sync-badge"><span class="sync-dot ${dotCls}"></span><span id="sync-pill-tx">${E(getSyncLabel())}</span></div>
+      ${privacyRow}
       <div class="row2" style="margin-top:14px">
         <button type="button" class="btn alt" onclick="accColorIdx=${u.colorIdx ?? 0};accEditOpen=!accEditOpen;R()">${accEditOpen ? 'Cerrar edición' : 'Editar perfil'}</button>
         <button type="button" class="btn alt" onclick="logoutUser()">${CLOUD_ENABLED ? 'Cerrar sesión' : 'Cambiar / Salir'}</button>
@@ -2095,6 +3324,7 @@ function renderAccountView() {
 
     ${renderLocalMigrationCard()}
     ${editBlock}
+    ${renderFriendsCard()}
 
     ${otherUsers.length ? `
       <div class="acc-card">
@@ -2155,7 +3385,7 @@ function R() {
     ['p', NAV_ICONS.p, 'Pendientes'],
     ['w', NAV_ICONS.w, 'Viendo'],
     ['t', NAV_ICONS.t, 'Stats']
-  ].map(([k, i, t]) => `<button class="${tab == k || (k == 't' && tab == 'h') ? 'on' : ''}" onclick="tab='${k}';yo=false;closeSortMenu();R()"><span>${i}</span>${t}</button>`).join('');
+  ].map(([k, i, t]) => `<button class="${tab == k || (k == 't' && tab == 'h') ? 'on' : ''}" onclick="tab='${k}';friendView=null;yo=false;closeSortMenu();R()"><span>${i}</span>${t}</button>`).join('');
 
   if ($('#ch')) {
     $('#ch').style.display = tab == 'w' ? 'none' : '';
@@ -2183,7 +3413,8 @@ function R() {
 
   $('#v').innerHTML =
     (isListTab ? BN() : '') +
-    (tab == 'u' ? renderAccountView() :
+    (tab == 'fp' ? renderFriendProfileView() :
+     tab == 'u' ? renderAccountView() :
      tab == 't' ? ST() :
      tab == 'h' ? HS() :
      LS());
@@ -2271,7 +3502,7 @@ const TC = k => {
 };
 
 const topUserBar = () => curUser
-  ? `<button type="button" class="u-pill" aria-label="Abrir perfil" title="Perfil" onclick="openAccountTab()"><i class="u-av" style="background:${userGrad(curUser)}">${userInitial(curUser)}</i><span>@${E(curUser.handle)}</span></button>`
+  ? `<button type="button" class="u-pill" aria-label="Abrir perfil" title="Perfil" onclick="openAccountTab()"><i class="u-av" style="background:${userGrad(curUser)}">${userInitial(curUser)}${avatarDotHtml()}</i><span>@${E(curUser.handle)}</span></button>`
   : '';
 
 const HS = () => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px"><button class="sm" onclick="tab='t';R()">← Estadísticas</button>${topUserBar()}</div><h1>Historial de ${hk == 'd' ? 'directores' : 'actores'}</h1>${cnt(hk).map(([a, L, p, c, r]) => `<details class="ro" style="display:block"><summary style="display:flex;justify-content:space-between;cursor:pointer"><span>${E(a)}${p || c ? ` <small>(${p} prot. · ${c} co-prot.)</small>` : ''}</span><b>${L.length} ${L.length > 1 ? 'veces' : 'vez'}</b></summary>${L.map((x, j) => `<p class="su" style="margin:6px 0 0 8px">${E(x.title)}${sc(x) != null ? ' · ' + fm(sc(x)) : ''}${r[j] ? ` <span class="tag ${r[j]}" style="font-size:11px;padding:1px 9px">${RL[r[j]]}</span>` : ''}</p>`).join('')}</details>`).join('') || '<p class="em">Todavía no hay datos.</p>'}`;
@@ -3334,6 +4565,10 @@ function sv() {
   delete ed.tmdbPosters;
   delete ed._badYt;
   delete ed._badMp4;
+  let wasNew = !ed.id;
+  let prev = wasNew ? null : D.find(x => x.id == ed.id);
+  let becameFinished = !!(prev && (prev.st === 'p' || prev.st === 'w') && isFinished(ed));
+  let becameRated = !!(prev && sc(prev) == null && sc(ed) != null);
   if (!ed.id) {
     ed.id = Date.now();
     ed.t = Date.now();
@@ -3346,10 +4581,14 @@ function sv() {
     }
     i < 0 ? D.push(ed) : D[i] = ed;
   }
+  let savedSnapshot = JSON.parse(JSON.stringify(ed));
   save();
   cw(ed);
   cl();
   R();
+  if (wasNew || becameFinished || becameRated) {
+    checkFriendReviewsAfterSave(savedSnapshot);
+  }
 }
 
 function dl() {
@@ -3445,6 +4684,7 @@ function lf(i) {
 const home = () => {
   if (!curUser) return;
   tab = 'l';
+  friendView = null;
   f = 'all';
   sort = sortBy.all || 'new';
   gf = '';
@@ -3580,7 +4820,8 @@ document.addEventListener('click', () => {
               email: savedSess.user.email || '',
               name: meta.name || (savedSess.user.email || '').split('@')[0] || 'Usuario',
               handle: normHandle(meta.handle || meta.name || 'usuario'),
-              colorIdx: meta.color_idx ?? 0
+              colorIdx: meta.color_idx ?? 0,
+              isPrivate: !!meta.is_private
             };
             let cached = await dbGet(userDataKey(curUser.id));
             D = Array.isArray(cached) ? cached : [];
@@ -3608,6 +4849,7 @@ document.addEventListener('click', () => {
   R();
   if (CLOUD_ENABLED && cloudSession && curUser) {
     await syncPullCloud(true);
+    loadSocialData(true);
   }
   if (curUser) preloadTrailers();
 
