@@ -2153,8 +2153,8 @@ function R() {
   $('#nv').innerHTML = [
     ['l', NAV_ICONS.l, 'Vistas'],
     ['p', NAV_ICONS.p, 'Pendientes'],
-    ['t', NAV_ICONS.t, 'Stats'],
     ['w', NAV_ICONS.w, 'Viendo']
+    ['t', NAV_ICONS.t, 'Stats']
   ].map(([k, i, t]) => `<button class="${tab == k || (k == 't' && tab == 'h') ? 'on' : ''}" onclick="tab='${k}';yo=false;closeSortMenu();R()"><span>${i}</span>${t}</button>`).join('');
 
   if ($('#ch')) {
