@@ -3,7 +3,19 @@ const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&l
 const K = 'cine1';
 const USERS_KEY = 'kino_users_v1';
 const ACTIVE_UID_KEY = 'kino_active_uid';
-const VER = 'v51 · cuentas de usuario y apartado Viendo';
+const CLOUD_SESS_KEY = 'kino_cloud_session_v1';
+
+// ===== Sincronización en la nube (Supabase) =====
+// Rellena estas 2 líneas con los datos de tu proyecto gratuito de Supabase
+// para que cada cuenta sincronice automáticamente entre todos los dispositivos.
+// Mientras estén vacías, la app seguirá funcionando en modo local.
+const SUPABASE_URL = 'https://dyyxeapygcihpjtmahjs.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_Dva0I0pV14Cx-UP81_zZng_HDQBFPsg';
+const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
+const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
+const SB_KEY = SUPABASE_KEY.trim();
+
+const VER = 'v52 · Perfil, cabecera y nube';
 const TR_VER = 9;
 
 const isTouchMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
@@ -29,9 +41,10 @@ const NAV_ICONS = {
   w: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="10 8.5 16 12 10 15.5 10 8.5"/></svg>'
 };
 
-let D = [], USERS = [], curUser = null, legacyData = null;
+let D = [], USERS = [], curUser = null, legacyData = null, localCandidates = [];
+let cloudSession = null, syncState = CLOUD_ENABLED ? 'idle' : 'local', lastSyncMsg = '', syncBusy = false;
 let tab = 'l', prevTab = 'l', f = 'all', sort = 'new', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
-let accMode = 'create', accColorIdx = 0, accLoginUid = '', accEditOpen = false, accDelConfirm = false;
+let authTab = 'login', accColorIdx = 0, accLoginUid = '', accEditOpen = false, delBackupDone = false;
 let trTimers = [], ytPlayer = null, ytReady = false, ytInitStarted = false, pendingYtKey = '', trResizeObs = null, trWantMute = isTouchMobile, prewarmId = 0, vidClearing = false, mediaUnlocked = false;
 
 function clearTrTimers() {
@@ -186,6 +199,7 @@ const dbDel = async key => {
 };
 
 const userDataKey = uid => `${K}_u_${uid}`;
+const syncQueueKey = uid => `kino_sync_q_${uid}`;
 
 const save = async () => {
   if (!curUser) return;
@@ -203,6 +217,350 @@ const saveUsers = async () => {
     toast('No se pudo guardar el usuario');
   }
 };
+
+function cleanItemForCloud(item) {
+  let c = JSON.parse(JSON.stringify(item));
+  delete c.ca;
+  delete c.dr;
+  delete c.gr;
+  delete c.tmdbPosters;
+  delete c._badYt;
+  delete c._badMp4;
+  delete c.cd;
+  return c;
+}
+
+function setCloudSession(sess) {
+  cloudSession = sess || null;
+  try {
+    if (cloudSession) localStorage.setItem(CLOUD_SESS_KEY, JSON.stringify(cloudSession));
+    else localStorage.removeItem(CLOUD_SESS_KEY);
+  } catch (e) {}
+}
+
+function loadCloudSession() {
+  try {
+    let raw = localStorage.getItem(CLOUD_SESS_KEY);
+    if (!raw) return null;
+    let parsed = JSON.parse(raw);
+    return parsed && parsed.access_token && parsed.user ? parsed : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function setSyncStatus(state, msg = '') {
+  syncState = state;
+  if (msg) lastSyncMsg = msg;
+  let el = $('#sync-pill-tx');
+  if (el) el.textContent = getSyncLabel();
+}
+
+function getSyncLabel() {
+  if (!CLOUD_ENABLED) return 'Modo local (solo en este dispositivo)';
+  if (syncState === 'syncing') return 'Sincronizando con la nube…';
+  if (syncState === 'ok') return lastSyncMsg ? `Sincronizado · ${lastSyncMsg}` : 'Sincronizado en la nube';
+  if (syncState === 'offline') return 'Sin conexión (se subirá al volver internet)';
+  if (syncState === 'error') return lastSyncMsg || 'Error al sincronizar';
+  return 'Nube activada';
+}
+
+async function sbAuthReq(path, method, body, token = '') {
+  let headers = { apikey: SB_KEY, 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let res = await fetch(`${SB_URL}${path}`, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined
+  });
+  let text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (e) { data = { msg: text }; }
+  if (!res.ok) {
+    let msg = data?.msg || data?.error_description || data?.message || data?.error || `Error ${res.status}`;
+    let err = new Error(msg);
+    err.status = res.status;
+    err.code = data?.error_code || data?.code || '';
+    throw err;
+  }
+  return data;
+}
+
+async function ensureCloudToken() {
+  if (!CLOUD_ENABLED || !cloudSession) return '';
+  let expAt = cloudSession.expires_at || 0;
+  if (expAt && Date.now() < expAt - 60000) return cloudSession.access_token;
+  if (!cloudSession.refresh_token) return cloudSession.access_token || '';
+  try {
+    let refreshed = await sbAuthReq('/auth/v1/token?grant_type=refresh_token', 'POST', {
+      refresh_token: cloudSession.refresh_token
+    });
+    let nextSess = {
+      access_token: refreshed.access_token,
+      refresh_token: refreshed.refresh_token,
+      expires_at: Date.now() + ((refreshed.expires_in || 3600) * 1000),
+      user: refreshed.user || cloudSession.user
+    };
+    setCloudSession(nextSess);
+    return nextSess.access_token;
+  } catch (e) {
+    if (e.status === 400 || e.status === 401) {
+      setCloudSession(null);
+      setSyncStatus('error', 'Sesión caducada');
+    }
+    throw e;
+  }
+}
+
+async function sbRest(path, options = {}) {
+  let token = await ensureCloudToken();
+  if (!token) throw new Error('Sin sesión');
+  let headers = {
+    apikey: SB_KEY,
+    Authorization: `Bearer ${token}`,
+    ...(options.headers || {})
+  };
+  let res = await fetch(`${SB_URL}${path}`, {
+    ...options,
+    headers
+  });
+  let text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+  if (!res.ok) {
+    let msg = data?.message || data?.error || data?.hint || `Error ${res.status}`;
+    let err = new Error(msg);
+    err.status = res.status;
+    err.code = data?.code || '';
+    throw err;
+  }
+  return data;
+}
+
+async function getSyncQueue(uid) {
+  try {
+    let q = await dbGet(syncQueueKey(uid));
+    return q && Array.isArray(q.dirty) && Array.isArray(q.deleted) ? q : { dirty: [], deleted: [] };
+  } catch (e) {
+    return { dirty: [], deleted: [] };
+  }
+}
+
+async function saveSyncQueue(uid, q) {
+  try {
+    await dbPut(syncQueueKey(uid), q);
+  } catch (e) {}
+}
+
+async function enqueueDirty(uid, itemId) {
+  let q = await getSyncQueue(uid);
+  let idStr = String(itemId);
+  q.deleted = q.deleted.filter(x => x !== idStr);
+  if (!q.dirty.includes(idStr)) q.dirty.push(idStr);
+  await saveSyncQueue(uid, q);
+}
+
+async function enqueueDelete(uid, itemId) {
+  let q = await getSyncQueue(uid);
+  let idStr = String(itemId);
+  q.dirty = q.dirty.filter(x => x !== idStr);
+  if (!q.deleted.includes(idStr)) q.deleted.push(idStr);
+  await saveSyncQueue(uid, q);
+}
+
+async function cloudUpsertBatch(uid, items) {
+  if (!items.length) return;
+  let nowIso = new Date().toISOString();
+  const CHUNK = 30;
+  for (let i = 0; i < items.length; i += CHUNK) {
+    let batch = items.slice(i, i + CHUNK).map(item => ({
+      user_id: uid,
+      item_id: String(item.id),
+      data: cleanItemForCloud(item),
+      updated_at: nowIso
+    }));
+    await sbRest('/rest/v1/kino_items?on_conflict=user_id,item_id', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=minimal'
+      },
+      body: JSON.stringify(batch)
+    });
+  }
+}
+
+async function cloudDeleteSingle(uid, itemId) {
+  await sbRest(`/rest/v1/kino_items?user_id=eq.${encodeURIComponent(uid)}&item_id=eq.${encodeURIComponent(String(itemId))}`, {
+    method: 'DELETE',
+    headers: { Prefer: 'return=minimal' }
+  });
+}
+
+async function cloudFetchAllItems(uid) {
+  let all = [];
+  let offset = 0;
+  const LIMIT = 500;
+  while (true) {
+    let rows = await sbRest(`/rest/v1/kino_items?user_id=eq.${encodeURIComponent(uid)}&select=item_id,data,updated_at&order=updated_at.desc&limit=${LIMIT}&offset=${offset}`);
+    if (!Array.isArray(rows) || !rows.length) break;
+    rows.forEach(r => {
+      if (r && r.data) all.push(r.data);
+    });
+    if (rows.length < LIMIT) break;
+    offset += LIMIT;
+  }
+  return all;
+}
+
+async function cloudReplaceAll(items) {
+  if (!CLOUD_ENABLED || !cloudSession || !curUser) return true;
+  let uid = curUser.id;
+  setSyncStatus('syncing');
+  try {
+    await sbRest(`/rest/v1/kino_items?user_id=eq.${encodeURIComponent(uid)}`, {
+      method: 'DELETE',
+      headers: { Prefer: 'return=minimal' }
+    });
+    await cloudUpsertBatch(uid, items);
+    await saveSyncQueue(uid, { dirty: [], deleted: [] });
+    setSyncStatus('ok', formatNowTime());
+    return true;
+  } catch (e) {
+    setSyncStatus(navigator.onLine ? 'error' : 'offline', e.message);
+    return false;
+  }
+}
+
+function formatNowTime() {
+  let d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+async function flushCloudQueue() {
+  if (!CLOUD_ENABLED || !cloudSession || !curUser || syncBusy) return;
+  let uid = curUser.id;
+  let q = await getSyncQueue(uid);
+  if (!q.dirty.length && !q.deleted.length) return;
+  if (!navigator.onLine) {
+    setSyncStatus('offline');
+    return;
+  }
+  syncBusy = true;
+  setSyncStatus('syncing');
+  try {
+    let toDelete = [...q.deleted];
+    for (let idStr of toDelete) {
+      await cloudDeleteSingle(uid, idStr);
+      q.deleted = q.deleted.filter(x => x !== idStr);
+    }
+    let toUpsert = q.dirty
+      .map(idStr => D.find(x => String(x.id) === idStr))
+      .filter(Boolean);
+    if (toUpsert.length) {
+      await cloudUpsertBatch(uid, toUpsert);
+    }
+    q.dirty = [];
+    await saveSyncQueue(uid, q);
+    setSyncStatus('ok', formatNowTime());
+  } catch (e) {
+    await saveSyncQueue(uid, q);
+    setSyncStatus(navigator.onLine ? 'error' : 'offline', e.message);
+  } finally {
+    syncBusy = false;
+  }
+}
+
+async function syncPullCloud(silent = true) {
+  if (!CLOUD_ENABLED || !cloudSession || !curUser) return;
+  let uid = curUser.id;
+  if (!navigator.onLine) {
+    setSyncStatus('offline');
+    return;
+  }
+  setSyncStatus('syncing');
+  try {
+    await flushCloudQueue();
+    let remote = await cloudFetchAllItems(uid);
+    if (remote.length === 0 && D.length === 0 && localCandidates.length > 0) {
+      // No hacemos subida silenciosa si el usuario no ha pulsado; la tarjeta de migración queda visible
+    }
+    D = remote;
+    await dbPut(userDataKey(uid), D);
+    setSyncStatus('ok', formatNowTime());
+    R();
+    if (!silent) toast('Biblioteca sincronizada');
+  } catch (e) {
+    setSyncStatus(navigator.onLine ? 'error' : 'offline', e.message);
+    if (!silent) toast('No se pudo sincronizar ahora');
+  }
+}
+
+async function collectLocalCandidates() {
+  let seen = new Set();
+  let merged = [];
+  const pushItems = arr => {
+    if (!Array.isArray(arr)) return;
+    arr.forEach(item => {
+      if (!item || !item.title) return;
+      let key = `${String(item.title).trim().toLowerCase()}|${item.year || ''}|${item.type || 'm'}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(item);
+      }
+    });
+  };
+  if (Array.isArray(legacyData)) pushItems(legacyData);
+  try {
+    let oldUsers = await dbGet(USERS_KEY);
+    if (Array.isArray(oldUsers)) {
+      for (let u of oldUsers) {
+        let uData = await dbGet(userDataKey(u.id));
+        pushItems(uData);
+      }
+    }
+  } catch (e) {}
+  return merged;
+}
+
+async function migrateLocalToCloud() {
+  if (!CLOUD_ENABLED || !cloudSession || !curUser || !localCandidates.length) return;
+  toast('Subiendo títulos locales…');
+  let existingKeys = new Set(D.map(item => `${String(item.title || '').trim().toLowerCase()}|${item.year || ''}|${item.type || 'm'}`));
+  let added = [];
+  localCandidates.forEach(item => {
+    let key = `${String(item.title || '').trim().toLowerCase()}|${item.year || ''}|${item.type || 'm'}`;
+    if (!existingKeys.has(key)) {
+      existingKeys.add(key);
+      let copy = cleanItemForCloud(item);
+      if (!copy.id) copy.id = Date.now() + Math.floor(Math.random() * 10000);
+      added.push(copy);
+    }
+  });
+  if (!added.length) {
+    localCandidates = [];
+    toast('Esos títulos ya estaban en tu cuenta');
+    R();
+    return;
+  }
+  try {
+    await cloudUpsertBatch(curUser.id, added);
+    D = [...added, ...D];
+    await save();
+    localCandidates = [];
+    legacyData = null;
+    try { await dbDel(K); localStorage.removeItem(K); } catch (e) {}
+    setSyncStatus('ok', formatNowTime());
+    toast(`${added.length} títulos subidos a tu cuenta`);
+    R();
+  } catch (e) {
+    toast('No se pudieron subir ahora. Reinténtalo con conexión.');
+  }
+}
+
+window.addEventListener('online', () => {
+  if (CLOUD_ENABLED && cloudSession && curUser) syncPullCloud(true);
+});
 
 async function hashPin(pin) {
   let s = String(pin || '').trim();
@@ -241,7 +599,6 @@ function openAccountTab() {
   tab = 'u';
   yo = false;
   accEditOpen = false;
-  accDelConfirm = false;
   R();
   scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -249,11 +606,10 @@ function openAccountTab() {
 function closeAccountTab() {
   tab = prevTab && prevTab !== 'u' ? prevTab : 'l';
   accEditOpen = false;
-  accDelConfirm = false;
   R();
 }
 
-async function activateUser(user) {
+async function activateUser(user, skipPull = false) {
   curUser = user;
   try {
     localStorage.setItem(ACTIVE_UID_KEY, user.id);
@@ -272,18 +628,28 @@ async function activateUser(user) {
   q = '';
   if ($('#s')) $('#s').value = '';
   R();
+  if (CLOUD_ENABLED && cloudSession && !skipPull) {
+    await syncPullCloud(true);
+  }
   preloadTrailers();
 }
 
-function logoutUser() {
+async function logoutUser() {
   parkTrailerHost();
+  closeDeleteModal();
+  if (CLOUD_ENABLED && cloudSession) {
+    try {
+      await sbAuthReq('/auth/v1/logout', 'POST', null, cloudSession.access_token);
+    } catch (e) {}
+    setCloudSession(null);
+  }
   curUser = null;
   D = [];
   try {
     localStorage.removeItem(ACTIVE_UID_KEY);
   } catch (e) {}
-  accMode = USERS.length ? 'pick' : 'create';
   accLoginUid = '';
+  authTab = 'login';
   R();
 }
 
@@ -291,6 +657,137 @@ function suggestHandle(nameVal) {
   let hInp = $('#acc-handle');
   if (!hInp || hInp.dataset.touched === '1') return;
   hInp.value = normHandle(nameVal);
+}
+
+async function ensureCloudProfile(sbUser, fallbackName = '', fallbackHandle = '', fallbackColor = 0) {
+  let uid = sbUser.id;
+  let rows = await sbRest(`/rest/v1/kino_profiles?id=eq.${encodeURIComponent(uid)}&select=*`);
+  if (Array.isArray(rows) && rows.length) {
+    let r = rows[0];
+    return {
+      id: r.id,
+      email: sbUser.email || '',
+      name: r.name,
+      handle: r.handle,
+      colorIdx: r.color_idx ?? 0
+    };
+  }
+  let meta = sbUser.user_metadata || {};
+  let name = fallbackName || meta.name || (sbUser.email || '').split('@')[0] || 'Usuario';
+  let handle = normHandle(fallbackHandle || meta.handle || name) || 'usuario';
+  let colorIdx = Number.isInteger(fallbackColor) ? fallbackColor : (meta.color_idx ?? 0);
+
+  let tryHandle = handle;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await sbRest('/rest/v1/kino_profiles?on_conflict=id', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates,return=representation'
+        },
+        body: JSON.stringify({
+          id: uid,
+          name,
+          handle: tryHandle,
+          color_idx: colorIdx,
+          updated_at: new Date().toISOString()
+        })
+      });
+      return { id: uid, email: sbUser.email || '', name, handle: tryHandle, colorIdx };
+    } catch (e) {
+      if (e.status === 409 || e.code === '23505') {
+        tryHandle = `${handle.slice(0, 17)}_${Math.floor(Math.random() * 900 + 100)}`;
+        continue;
+      }
+      throw e;
+    }
+  }
+  return { id: uid, email: sbUser.email || '', name, handle: tryHandle, colorIdx };
+}
+
+async function createCloudAccount(e) {
+  if (e) e.preventDefault();
+  let name = ($('#acc-name')?.value || '').trim();
+  let handle = normHandle($('#acc-handle')?.value || name);
+  let email = ($('#acc-email')?.value || '').trim().toLowerCase();
+  let password = ($('#acc-pass')?.value || '').trim();
+  if (!name) return toast('Escribe tu nombre');
+  if (!handle || handle.length < 2) return toast('El usuario debe tener al menos 2 caracteres');
+  if (!email || !email.includes('@')) return toast('Introduce un correo válido');
+  if (password.length < 6) return toast('La contraseña debe tener al menos 6 caracteres');
+
+  let btn = e?.submitter || null;
+  if (btn) { btn.disabled = true; btn.textContent = 'Creando cuenta…'; }
+  try {
+    let res = await sbAuthReq('/auth/v1/signup', 'POST', {
+      email,
+      password,
+      data: { name, handle, color_idx: accColorIdx }
+    });
+    if (!res.access_token) {
+      toast('Revisa tu correo para confirmar la cuenta (o desactiva la confirmación en Supabase).');
+      authTab = 'login';
+      R();
+      return;
+    }
+    setCloudSession({
+      access_token: res.access_token,
+      refresh_token: res.refresh_token,
+      expires_at: Date.now() + ((res.expires_in || 3600) * 1000),
+      user: res.user
+    });
+    let profile = await ensureCloudProfile(res.user, name, handle, accColorIdx);
+    D = [];
+    if (localCandidates.length > 0) {
+      let seeded = localCandidates.map(cleanItemForCloud).map((item, idx) => ({
+        ...item,
+        id: item.id || (Date.now() + idx)
+      }));
+      await cloudUpsertBatch(profile.id, seeded);
+      D = seeded;
+      localCandidates = [];
+      legacyData = null;
+      try { await dbDel(K); localStorage.removeItem(K); } catch (err) {}
+    }
+    await dbPut(userDataKey(profile.id), D);
+    setSyncStatus('ok', formatNowTime());
+    toast(`Cuenta @${profile.handle} creada`);
+    await activateUser(profile, true);
+  } catch (err) {
+    toast(err.message || 'No se pudo crear la cuenta');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Crear cuenta y entrar'; }
+  }
+}
+
+async function loginCloudAccount(e) {
+  if (e) e.preventDefault();
+  let email = ($('#log-email')?.value || '').trim().toLowerCase();
+  let password = ($('#log-pass')?.value || '').trim();
+  if (!email || !password) return toast('Introduce tu correo y contraseña');
+
+  let btn = e?.submitter || null;
+  if (btn) { btn.disabled = true; btn.textContent = 'Entrando…'; }
+  try {
+    let res = await sbAuthReq('/auth/v1/token?grant_type=password', 'POST', { email, password });
+    setCloudSession({
+      access_token: res.access_token,
+      refresh_token: res.refresh_token,
+      expires_at: Date.now() + ((res.expires_in || 3600) * 1000),
+      user: res.user
+    });
+    let profile = await ensureCloudProfile(res.user);
+    toast(`Hola, ${profile.name}`);
+    await activateUser(profile, false);
+  } catch (err) {
+    let msg = (err.message || '').toLowerCase();
+    if (msg.includes('invalid login')) toast('Correo o contraseña incorrectos');
+    else if (msg.includes('email not confirmed')) toast('Confirma tu correo electrónico antes de entrar');
+    else toast(err.message || 'No se pudo iniciar sesión');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Iniciar sesión'; }
+  }
 }
 
 async function createAccount(e) {
@@ -359,6 +856,37 @@ async function saveProfileChanges(e) {
 
   if (!name) return toast('Falta el nombre');
   if (!handle || handle.length < 2) return toast('Usuario no válido');
+
+  if (CLOUD_ENABLED && cloudSession) {
+    try {
+      await sbRest(`/rest/v1/kino_profiles?id=eq.${encodeURIComponent(curUser.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify({
+          name,
+          handle,
+          color_idx: accColorIdx,
+          updated_at: new Date().toISOString()
+        })
+      });
+      if (newPin) {
+        if (newPin.length < 6) return toast('La contraseña debe tener al menos 6 caracteres');
+        let tok = await ensureCloudToken();
+        await sbAuthReq('/auth/v1/user', 'PUT', { password: newPin }, tok);
+      }
+      curUser.name = name;
+      curUser.handle = handle;
+      curUser.colorIdx = accColorIdx;
+      accEditOpen = false;
+      toast('Perfil actualizado');
+      R();
+    } catch (err) {
+      if (err.status === 409 || err.code === '23505') toast('Ese @usuario ya está en uso');
+      else toast(err.message || 'No se pudo actualizar el perfil');
+    }
+    return;
+  }
+
   if (USERS.some(u => u.id !== curUser.id && u.handle === handle)) {
     return toast('Ese @usuario ya está en uso');
   }
@@ -380,21 +908,86 @@ async function saveProfileChanges(e) {
   R();
 }
 
-async function deleteCurrentAccount(btn) {
+function openDeleteModal() {
   if (!curUser) return;
-  if (!accDelConfirm) {
-    accDelConfirm = true;
-    if (btn) btn.textContent = 'Pulsa otra vez para eliminar cuenta';
+  delBackupDone = false;
+  let old = document.getElementById('del-ov');
+  if (old) old.remove();
+  let ov = document.createElement('div');
+  ov.id = 'del-ov';
+  ov.className = 'del-ov';
+  ov.onclick = e => { if (e.target === ov) closeDeleteModal(); };
+  ov.innerHTML = `
+    <div class="del-box" role="dialog" aria-modal="true" aria-labelledby="del-ti">
+      <h2 id="del-ti" class="del-ti">¿Eliminar cuenta?</h2>
+      <p class="su" style="margin:6px 0 12px;line-height:1.45">
+        Se borrará tu perfil (<b>@${E(curUser.handle)}</b>) y tus <b>${D.length} ${D.length === 1 ? 'título guardado' : 'títulos guardados'}</b>. Esta acción no se puede deshacer.
+      </p>
+      <p class="su" style="margin:0 0 8px;font-size:13px">Si quieres volver a crearte una cuenta en el futuro, descarga antes tus datos para poder importarlos:</p>
+      <button type="button" id="del-dl-btn" class="btn alt" style="width:100%" onclick="downloadFromDeleteModal()">Descargar copia de seguridad (.json)</button>
+      <p id="del-dl-ok" class="del-ok" style="display:none">✓ Copia descargada (kino-copia-${E(curUser.handle)}.json).</p>
+      <div class="del-sep"></div>
+      <button type="button" id="del-ok-btn" class="btn-danger" onclick="confirmDeleteAccount(this)">Sí, eliminar cuenta</button>
+      <button type="button" class="btn alt" style="width:100%;margin-top:8px" onclick="closeDeleteModal()">Cancelar</button>
+    </div>
+  `;
+  document.body.appendChild(ov);
+}
+
+function closeDeleteModal() {
+  let ov = document.getElementById('del-ov');
+  if (ov) ov.remove();
+}
+
+function downloadFromDeleteModal() {
+  dw();
+  delBackupDone = true;
+  let ok = document.getElementById('del-dl-ok');
+  if (ok) ok.style.display = 'block';
+}
+
+async function confirmDeleteAccount(btn) {
+  if (!curUser) return;
+  let delId = curUser.id;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Eliminando…';
+  }
+
+  if (CLOUD_ENABLED && cloudSession) {
+    try {
+      await sbRest('/rest/v1/rpc/delete_my_account', { method: 'POST' });
+    } catch (e) {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Sí, eliminar cuenta';
+      }
+      toast('No se pudo eliminar en la nube: ' + (e.message || 'sin conexión'));
+      return;
+    }
+    setCloudSession(null);
+    try {
+      await dbDel(userDataKey(delId));
+      await dbDel(syncQueueKey(delId));
+    } catch (e) {}
+    closeDeleteModal();
+    toast('Cuenta eliminada');
+    curUser = null;
+    D = [];
+    try { localStorage.removeItem(ACTIVE_UID_KEY); } catch (e) {}
+    authTab = 'login';
+    R();
     return;
   }
-  let delId = curUser.id;
+
   USERS = USERS.filter(u => u.id !== delId);
   await saveUsers();
   try {
     await dbDel(userDataKey(delId));
   } catch (e) {}
+  closeDeleteModal();
   toast('Cuenta eliminada');
-  logoutUser();
+  await logoutUser();
 }
 
 const av = a => {
@@ -738,18 +1331,24 @@ function ISTY() {
     st.textContent = `
       #nv button span{display:inline-flex;align-items:center;justify-content:center;height:22px}
       #nv button svg{display:block}
-      .s-row{display:flex;align-items:center;gap:8px;width:100%}
-      .s-row #s{flex:1;min-width:0;margin:0}
-      .u-pill{flex:none;height:44px;border:1px solid var(--l);border-radius:12px;background:var(--c);color:var(--t);font:inherit;font-size:13px;font-weight:600;padding:0 11px 0 6px;display:inline-flex;align-items:center;gap:7px;cursor:pointer;max-width:140px}
+      #h .h-top{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin:0 0 14px;box-sizing:border-box}
+      #h .h-top > :first-child{margin:0!important;flex:0 1 auto;min-width:0}
+      #h .s-row{display:flex;align-items:center;gap:10px;width:100%;margin:0 0 12px;box-sizing:border-box}
+      #h #s{box-sizing:border-box;width:100%;height:44px;margin:0 0 12px;display:block}
+      #h .s-row > #s{flex:1;min-width:0;margin:0}
+      #h .row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;width:100%;margin:0 0 12px;box-sizing:border-box}
+      #h #ch{margin-top:2px;margin-bottom:4px}
+      .u-pill{flex:none;height:40px;margin-left:auto;border:1px solid var(--l);border-radius:99px;background:var(--c);color:var(--t);font:inherit;font-size:13px;font-weight:600;padding:0 12px 0 6px;display:inline-flex;align-items:center;gap:7px;cursor:pointer;max-width:152px}
       .u-pill:active{transform:scale(.97)}
       .u-pill span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      .u-av{width:30px;height:30px;border-radius:99px;color:#fff;font-weight:700;font-size:13px;display:inline-flex;align-items:center;justify-content:center;flex:none;box-shadow:0 2px 8px #0003}
+      .u-av{width:28px;height:28px;border-radius:99px;color:#fff;font-weight:700;font-size:12px;display:inline-flex;align-items:center;justify-content:center;flex:none;box-shadow:0 2px 8px #0003}
       .u-av.lg{width:54px;height:54px;font-size:22px}
       .acc-card{background:var(--c);border:1px solid var(--l);border-radius:16px;padding:16px;margin-bottom:14px}
       .acc-hd{display:flex;align-items:center;gap:14px}
       .acc-meta{min-width:0;flex:1}
       .acc-meta h2{margin:0;font-size:19px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .acc-meta p{margin:3px 0 0;font-size:13px;color:var(--m)}
+      .acc-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
       .acc-swatches{display:flex;gap:8px;margin:8px 0 4px}
       .acc-sw{width:30px;height:30px;border-radius:99px;border:2px solid transparent;padding:0;cursor:pointer}
       .acc-sw.on{border-color:var(--t);transform:scale(1.12)}
@@ -759,7 +1358,21 @@ function ISTY() {
       .acc-item-tx{min-width:0}
       .acc-item-tx b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .acc-item-tx small{font-size:12px;color:var(--m)}
-      .acc-mig{background:var(--l);border-radius:12px;padding:10px 12px;font-size:13px;margin:10px 0}
+      .acc-mig{background:var(--l);border-radius:12px;padding:11px 12px;font-size:13px;margin:10px 0;line-height:1.4}
+      .sync-badge{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:4px 10px;border-radius:99px;font-size:12px;background:var(--l);color:var(--m)}
+      .sync-dot{width:7px;height:7px;border-radius:99px;background:#94a3b8;flex:none}
+      .sync-dot.ok{background:#22c55e}
+      .sync-dot.syncing{background:#f59e0b}
+      .sync-dot.error{background:#ef4444}
+      .btn-danger{width:100%;height:44px;border:1px solid #dc2626;border-radius:12px;background:#dc2626;color:#fff;font:inherit;font-size:15px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;transition:background .15s,transform .15s}
+      .btn-danger:hover{background:#b91c1c;border-color:#b91c1c}
+      .btn-danger:active{transform:scale(.98)}
+      .btn-danger:disabled{opacity:.65;cursor:default}
+      .del-ov{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.64);display:flex;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+      .del-box{width:100%;max-width:410px;background:var(--c);border:1px solid rgba(220,38,38,.55);border-radius:18px;padding:20px;box-shadow:0 20px 50px #0009}
+      .del-ti{margin:0;font-size:20px;color:#ef4444}
+      .del-ok{margin:8px 0 0;font-size:12px;color:#22c55e;font-weight:600}
+      .del-sep{height:1px;background:var(--l);margin:14px 0}
       .tb .tag[data-k]{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;cursor:pointer}
       .tag.tph{background:transparent;border:2px dashed var(--m);box-sizing:border-box;padding:0}
       .tag.dragc{position:fixed;margin:0;z-index:40;pointer-events:none;transform:scale(1.08);box-shadow:0 8px 22px #0006}
@@ -817,24 +1430,63 @@ function ISTY() {
 ISTY();
 
 function ensureUserPill() {
+  let h = $('#h');
   let sInp = $('#s');
-  if (!sInp) return;
-  let row = sInp.closest('.s-row');
-  if (!row) {
-    row = document.createElement('div');
-    row.className = 's-row';
-    sInp.parentNode.insertBefore(row, sInp);
-    row.appendChild(sInp);
+  if (!h || !sInp) return;
+
+  // Quita el contenedor .s-row antiguo si existía para que el buscador ocupe todo el ancho
+  let oldRow = sInp.closest('.s-row');
+  if (oldRow && oldRow.parentNode) {
+    oldRow.parentNode.insertBefore(sInp, oldRow);
+    oldRow.remove();
   }
+
+  // Coloca el botón de perfil en la misma línea superior que el logotipo "Kino"
+  let brand = [...h.children].find(el =>
+    el.id !== 'h-top' &&
+    el.id !== 's' &&
+    el.id !== 'ch' &&
+    el.id !== 'u-pill' &&
+    !el.classList.contains('row2') &&
+    !el.classList.contains('s-row') &&
+    !el.contains(sInp)
+  );
+
+  let hTop = $('#h-top');
+  if (brand) {
+    if (!hTop) {
+      hTop = document.createElement('div');
+      hTop.id = 'h-top';
+      hTop.className = 'h-top';
+      h.insertBefore(hTop, brand);
+    }
+    if (brand.parentNode !== hTop) hTop.insertBefore(brand, hTop.firstChild);
+  }
+
   let pill = $('#u-pill');
   if (!pill) {
     pill = document.createElement('button');
     pill.id = 'u-pill';
     pill.type = 'button';
     pill.className = 'u-pill';
+    pill.setAttribute('aria-label', 'Abrir perfil');
+    pill.title = 'Perfil';
     pill.onclick = () => openAccountTab();
-    row.appendChild(pill);
   }
+
+  if (hTop) {
+    if (pill.parentNode !== hTop) hTop.appendChild(pill);
+  } else {
+    let row = sInp.closest('.s-row');
+    if (!row) {
+      row = document.createElement('div');
+      row.className = 's-row';
+      sInp.parentNode.insertBefore(row, sInp);
+      row.appendChild(sInp);
+    }
+    if (pill.parentNode !== row) row.appendChild(pill);
+  }
+
   if (curUser) {
     pill.style.display = 'inline-flex';
     pill.innerHTML = `<i class="u-av" style="background:${userGrad(curUser)}">${userInitial(curUser)}</i><span>@${E(curUser.handle)}</span>`;
@@ -847,7 +1499,7 @@ function toast(t) {
   let e = $('#to');
   e.textContent = t;
   e.className = 'on';
-  setTimeout(() => e.className = '', 1800);
+  setTimeout(() => e.className = '', 2000);
 }
 
 const my = v => {
@@ -866,14 +1518,14 @@ function IYS() {
     let st = document.createElement('style');
     st.id = 'yst';
     st.textContent = `
-      #h .row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+      #h .row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin:0 0 12px}
       #gs,#yw,.yb{box-sizing:border-box;width:100%;min-width:0;margin:0}
       #yw{position:relative}
       #gs{-webkit-appearance:none;appearance:none;border-radius:12px;-webkit-border-radius:12px;padding:0 30px 0 12px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}
       .yb{border:1px solid var(--l);border-radius:12px;background:var(--c);color:var(--t);font:inherit;display:flex;align-items:center;justify-content:space-between;gap:6px;cursor:pointer;text-align:left;padding:0 12px}
       #gs,.yb{height:44px}
       .yb i{font-style:normal;font-size:11px;color:var(--m)}
-      .ym{position:absolute;right:0;top:calc(100% + 6px);width:260px;max-width:calc(100vw - 28px);background:var(--c);border:1px solid var(--l);border-radius:14px;box-shadow:0 10px 28px #0004;padding:8px;z-index:15}
+      .ym{position:absolute;right:0;top:calc(100% + 6px);width:260px;max-width:calc(100vw - 28px);background:var(--c);border:1px solid var(--l);border-radius:14px;box-shadow:0 10px 28px #0004;padding:8px;z-index:20}
       .ym-lb{font-size:11px;color:var(--m);padding:4px 8px 6px;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
       .ym-it,.ym-bk,.ym-all{width:100%;border:0;background:none;color:var(--t);font:inherit;font-size:14px;padding:9px 10px;border-radius:10px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;text-align:left}
       .ym-it:hover,.ym-bk:hover,.ym-all:hover{background:var(--l)}
@@ -966,14 +1618,57 @@ function renderAuthScreen() {
   $('#fab').style.display = 'none';
   $('#nv').style.display = 'none';
 
+  if (CLOUD_ENABLED) {
+    let localCount = localCandidates.length;
+    let tabs = `
+      <div class="acc-tabs">
+        <button type="button" class="chip${authTab === 'login' ? ' on' : ''}" onclick="authTab='login';R()">Iniciar sesión</button>
+        <button type="button" class="chip${authTab === 'signup' ? ' on' : ''}" onclick="authTab='signup';R()">Crear cuenta</button>
+      </div>
+    `;
+    let loginCard = `
+      <form class="acc-card" onsubmit="loginCloudAccount(event)">
+        <h2 style="margin:0 0 4px;font-size:18px">Iniciar sesión</h2>
+        <p class="su" style="margin:0 0 12px">Tus películas y series se cargarán automáticamente desde la nube en cualquier dispositivo.</p>
+        <label>Correo electrónico<input id="log-email" type="email" autocomplete="email" placeholder="tu@correo.com" required></label>
+        <label>Contraseña<input id="log-pass" type="password" autocomplete="current-password" placeholder="Tu contraseña" required></label>
+        <button type="submit" class="btn" style="margin-top:14px">Iniciar sesión</button>
+      </form>
+    `;
+    let signupCard = `
+      <form class="acc-card" onsubmit="createCloudAccount(event)">
+        <h2 style="margin:0 0 4px;font-size:18px">Crear cuenta</h2>
+        <p class="su" style="margin:0 0 10px">Tendrás tu biblioteca sincronizada automáticamente en el Mac, el móvil o cualquier navegador.</p>
+        ${localCount > 0 ? `<div class="acc-mig">Hemos encontrado <b>${localCount} títulos</b> guardados en este dispositivo. Al crear tu cuenta se subirán automáticamente.</div>` : ''}
+        <label>Nombre<input id="acc-name" placeholder="Tu nombre" oninput="suggestHandle(this.value)" required></label>
+        <label>Usuario (@)<input id="acc-handle" placeholder="tuusuario" oninput="this.dataset.touched='1'" autocapitalize="none" autocorrect="off" required></label>
+        <label>Correo electrónico<input id="acc-email" type="email" autocomplete="email" placeholder="tu@correo.com" required></label>
+        <label>Contraseña (mínimo 6 caracteres)<input id="acc-pass" type="password" autocomplete="new-password" minlength="6" placeholder="Crea una contraseña" required></label>
+        <p class="su" style="margin:10px 0 4px">Color del avatar</p>
+        <div class="acc-swatches">
+          ${AVATAR_COLORS.map((pair, idx) => `<button type="button" class="acc-sw${accColorIdx === idx ? ' on' : ''}" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})" onclick="accColorIdx=${idx};R()"></button>`).join('')}
+        </div>
+        <button type="submit" class="btn" style="margin-top:14px">Crear cuenta y entrar</button>
+      </form>
+    `;
+    $('#v').innerHTML = `
+      <div style="max-width:460px;margin:12px auto 32px">
+        <h1 style="margin-bottom:4px">Kino</h1>
+        <p class="su" style="margin-bottom:14px">Accede a tu biblioteca personal en cualquier dispositivo.</p>
+        ${tabs}
+        ${authTab === 'login' ? loginCard : signupCard}
+      </div>
+    `;
+    return;
+  }
+
   let legCount = Array.isArray(legacyData) ? legacyData.length : 0;
   let hasUsers = USERS.length > 0;
-  if (!hasUsers) accMode = 'create';
 
   let existingList = hasUsers ? `
     <div class="acc-card">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-        <b>Cuentas disponibles</b>
+        <b>Perfiles en este dispositivo</b>
         <small class="su">${USERS.length} ${USERS.length === 1 ? 'usuario' : 'usuarios'}</small>
       </div>
       ${USERS.map(u => `
@@ -1016,9 +1711,24 @@ function renderAuthScreen() {
   $('#v').innerHTML = `
     <div style="max-width:460px;margin:12px auto 32px">
       <h1 style="margin-bottom:4px">Kino</h1>
-      <p class="su" style="margin-bottom:16px">Elige tu perfil o crea una cuenta nueva.</p>
+      <p class="su" style="margin-bottom:14px">Elige tu perfil o crea una cuenta nueva.</p>
       ${existingList}
       ${createCard}
+      <div class="acc-mig" style="margin-top:12px"><b>Modo local activo:</b> para iniciar sesión con tu cuenta desde cualquier dispositivo sin descargar copias, añade <code>SUPABASE_URL</code> y <code>SUPABASE_KEY</code> al principio de <code>app.js</code>.</div>
+    </div>
+  `;
+}
+
+function renderLocalMigrationCard() {
+  if (!CLOUD_ENABLED || !cloudSession || !localCandidates.length) return '';
+  return `
+    <div class="acc-card" style="border-color:var(--a)">
+      <b>Títulos locales detectados (${localCandidates.length})</b>
+      <p class="su" style="margin:6px 0 10px">Hay películas o series guardadas solo en este dispositivo. Puedes subirlas a tu cuenta en la nube sin duplicar las que ya tengas.</p>
+      <div class="row2">
+        <button type="button" class="btn" onclick="migrateLocalToCloud()">Subir a mi cuenta</button>
+        <button type="button" class="btn alt" onclick="localCandidates=[];R()">Ocultar aviso</button>
+      </div>
     </div>
   `;
 }
@@ -1028,7 +1738,9 @@ function renderAccountView() {
   let vistasCount = D.filter(x => x.st != 'p' && x.st != 'w').length;
   let viendoCount = D.filter(x => x.st == 'w').length;
   let pendCount = D.filter(x => x.st == 'p').length;
-  let otherUsers = USERS.filter(x => x.id !== u.id);
+  let otherUsers = CLOUD_ENABLED ? [] : USERS.filter(x => x.id !== u.id);
+
+  let dotCls = !CLOUD_ENABLED ? '' : (syncState === 'ok' ? 'ok' : syncState === 'syncing' ? 'syncing' : syncState === 'error' ? 'error' : '');
 
   let editBlock = accEditOpen ? `
     <form class="acc-card" onsubmit="saveProfileChanges(event)">
@@ -1037,10 +1749,10 @@ function renderAccountView() {
       <label>Usuario (@)<input id="ed-u-handle" value="${E(u.handle)}" autocapitalize="none" autocorrect="off" required></label>
       <p class="su" style="margin:10px 0 4px">Color del avatar</p>
       <div class="acc-swatches">
-        ${AVATAR_COLORS.map((pair, idx) => `<button type="button" class="acc-sw${(u.colorIdx ?? 0) === idx && accColorIdx === idx ? ' on' : (accColorIdx === idx ? ' on' : '')}" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})" onclick="accColorIdx=${idx};R()"></button>`).join('')}
+        ${AVATAR_COLORS.map((pair, idx) => `<button type="button" class="acc-sw${accColorIdx === idx ? ' on' : ''}" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})" onclick="accColorIdx=${idx};R()"></button>`).join('')}
       </div>
-      <label>Nueva contraseña o PIN<input id="ed-u-pin" type="password" placeholder="${u.pinHash ? 'Escribe para cambiarla' : 'Añadir protección (opcional)'}"></label>
-      ${u.pinHash ? `<label style="display:flex;align-items:center;gap:8px;margin-top:8px;cursor:pointer"><input id="ed-u-clearpin" type="checkbox" style="width:auto;margin:0"> Quitar contraseña/PIN</label>` : ''}
+      <label>${CLOUD_ENABLED ? 'Nueva contraseña (mín. 6 caracteres)' : 'Nueva contraseña o PIN'}<input id="ed-u-pin" type="password" placeholder="${CLOUD_ENABLED ? 'Déjalo vacío para mantenerla' : (u.pinHash ? 'Escribe para cambiarla' : 'Añadir protección (opcional)')}"></label>
+      ${!CLOUD_ENABLED && u.pinHash ? `<label style="display:flex;align-items:center;gap:8px;margin-top:8px;cursor:pointer"><input id="ed-u-clearpin" type="checkbox" style="width:auto;margin:0"> Quitar contraseña/PIN</label>` : ''}
       <div class="row2" style="margin-top:12px">
         <button type="submit" class="btn">Guardar cambios</button>
         <button type="button" class="btn alt" onclick="accEditOpen=false;R()">Cancelar</button>
@@ -1050,27 +1762,31 @@ function renderAccountView() {
 
   return `
     <button class="sm" onclick="closeAccountTab()">← Volver</button>
-    <h1 style="margin-top:10px">Cuenta</h1>
+    <h1 style="margin-top:10px">Perfil</h1>
 
     <div class="acc-card">
       <div class="acc-hd">
         <i class="u-av lg" style="background:${userGrad(u)}">${userInitial(u)}</i>
         <div class="acc-meta">
           <h2>${E(u.name)}</h2>
-          <p>@${E(u.handle)} · ${vistasCount} vistas · ${viendoCount} viendo · ${pendCount} pendientes</p>
+          <p>@${E(u.handle)}${u.email ? ` · ${E(u.email)}` : ''}</p>
+          <p>${vistasCount} vistas · ${viendoCount} viendo · ${pendCount} pendientes</p>
         </div>
       </div>
+      <div class="sync-badge"><span class="sync-dot ${dotCls}"></span><span id="sync-pill-tx">${E(getSyncLabel())}</span></div>
       <div class="row2" style="margin-top:14px">
         <button type="button" class="btn alt" onclick="accColorIdx=${u.colorIdx ?? 0};accEditOpen=!accEditOpen;R()">${accEditOpen ? 'Cerrar edición' : 'Editar perfil'}</button>
-        <button type="button" class="btn alt" onclick="logoutUser()">Cambiar / Salir</button>
+        <button type="button" class="btn alt" onclick="logoutUser()">${CLOUD_ENABLED ? 'Cerrar sesión' : 'Cambiar / Salir'}</button>
       </div>
+      ${CLOUD_ENABLED ? `<button type="button" class="btn alt" style="width:100%;margin-top:8px" onclick="syncPullCloud(false)">Sincronizar ahora</button>` : ''}
     </div>
 
+    ${renderLocalMigrationCard()}
     ${editBlock}
 
     ${otherUsers.length ? `
       <div class="acc-card">
-        <b>Otras cuentas en este dispositivo</b>
+        <b>Otros perfiles en este dispositivo</b>
         ${otherUsers.map(ou => `
           <div class="acc-item" onclick="loginAccount('${ou.id}')">
             <div class="acc-item-l">
@@ -1094,8 +1810,8 @@ function renderAccountView() {
 
     <div class="acc-card">
       <h3 style="margin-top:0">Copia de seguridad (@${E(u.handle)})</h3>
-      <p class="su" style="margin-bottom:10px">Tus datos se guardan en este dispositivo dentro de tu cuenta. Haz copias de seguridad de vez en cuando.</p>
-      <p class="su">Genera la copia, guárdala (por ejemplo en Notas) y pégala aquí para restaurarla.</p>
+      <p class="su" style="margin-bottom:10px">${CLOUD_ENABLED ? 'Tus datos ya se sincronizan automáticamente en la nube. Aquí puedes guardar o restaurar una copia extra en archivo cuando quieras.' : 'Tus datos se guardan en este dispositivo dentro de tu perfil. Haz copias de seguridad de vez en cuando.'}</p>
+      <p class="su">Genera la copia, guárdala (por ejemplo en Notas o iCloud Drive) y pégala aquí para restaurarla.</p>
       <textarea id="bk" rows="6"></textarea>
       <div class="row2">
         <button class="btn" onclick="ex()">Generar y copiar</button>
@@ -1117,7 +1833,7 @@ function renderAccountView() {
       <p class="su" style="margin-bottom:0">En Safari: Compartir → Añadir a pantalla de inicio.</p>
     </div>
 
-    <button type="button" class="btn alt" style="width:100%;margin-bottom:24px" onclick="deleteCurrentAccount(this)">Eliminar esta cuenta</button>
+    <button type="button" class="btn-danger" style="margin-bottom:26px" onclick="openDeleteModal()">Eliminar cuenta</button>
   `;
 }
 
@@ -1197,9 +1913,11 @@ function LS() {
     ? 'No tienes ninguna serie en curso. Abre una serie y cambia su estado a «Viendo».'
     : 'Nada por aquí todavía. Pulsa + para añadir un título.';
 
-  return L.length
+  let migCard = renderLocalMigrationCard();
+
+  return migCard + (L.length
     ? `<p class="su" style="margin-bottom:10px">${L.length} ${tab == 'w' ? (L.length === 1 ? 'serie en curso' : 'series en curso') : 'títulos'}</p><div class="g">${L.map(x => `<div class="cd" onpointerenter="prewarmTrailer(${x.id})" onpointerdown="prewarmTrailer(${x.id})" onclick="op(${x.id})"><div class="cv">${cov(x)}${sc(x) != null ? `<b class="bd">${fm(sc(x))}</b>` : ''}${seriesProgressBadge(x)}</div><p class="ti">${E(x.title)}</p><p class="su">${E([x.dir, x.year].filter(Boolean).join(' · '))}</p></div>`).join('')}</div>`
-    : `<p class="em">${emptyMsg}</p>`;
+    : `<p class="em">${emptyMsg}</p>`);
 }
 
 const isFinished = x => x.st != 'p' && x.st != 'w';
@@ -1243,10 +1961,10 @@ const TC = k => {
 };
 
 const topUserBar = () => curUser
-  ? `<button type="button" class="u-pill" onclick="openAccountTab()"><i class="u-av" style="background:${userGrad(curUser)}">${userInitial(curUser)}</i><span>@${E(curUser.handle)}</span></button>`
+  ? `<button type="button" class="u-pill" aria-label="Abrir perfil" title="Perfil" onclick="openAccountTab()"><i class="u-av" style="background:${userGrad(curUser)}">${userInitial(curUser)}</i><span>@${E(curUser.handle)}</span></button>`
   : '';
 
-const HS = () => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><button class="sm" onclick="tab='t';R()">← Estadísticas</button>${topUserBar()}</div><h1>Historial de ${hk == 'd' ? 'directores' : 'actores'}</h1>${cnt(hk).map(([a, L, p, c, r]) => `<details class="ro" style="display:block"><summary style="display:flex;justify-content:space-between;cursor:pointer"><span>${E(a)}${p || c ? ` <small>(${p} prot. · ${c} co-prot.)</small>` : ''}</span><b>${L.length} ${L.length > 1 ? 'veces' : 'vez'}</b></summary>${L.map((x, j) => `<p class="su" style="margin:6px 0 0 8px">${E(x.title)}${sc(x) != null ? ' · ' + fm(sc(x)) : ''}${r[j] ? ` <span class="tag ${r[j]}" style="font-size:11px;padding:1px 9px">${RL[r[j]]}</span>` : ''}</p>`).join('')}</details>`).join('') || '<p class="em">Todavía no hay datos.</p>'}`;
+const HS = () => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px"><button class="sm" onclick="tab='t';R()">← Estadísticas</button>${topUserBar()}</div><h1>Historial de ${hk == 'd' ? 'directores' : 'actores'}</h1>${cnt(hk).map(([a, L, p, c, r]) => `<details class="ro" style="display:block"><summary style="display:flex;justify-content:space-between;cursor:pointer"><span>${E(a)}${p || c ? ` <small>(${p} prot. · ${c} co-prot.)</small>` : ''}</span><b>${L.length} ${L.length > 1 ? 'veces' : 'vez'}</b></summary>${L.map((x, j) => `<p class="su" style="margin:6px 0 0 8px">${E(x.title)}${sc(x) != null ? ' · ' + fm(sc(x)) : ''}${r[j] ? ` <span class="tag ${r[j]}" style="font-size:11px;padding:1px 9px">${RL[r[j]]}</span>` : ''}</p>`).join('')}</details>`).join('') || '<p class="em">Todavía no hay datos.</p>'}`;
 
 const TT = L => {
   if (!L.length) return '';
@@ -1261,7 +1979,7 @@ const TT = L => {
 function ST() {
   let V = D.filter(x => isFinished(x) && sc(x) != null);
   let top = [...V].sort((a, b) => sc(b) - sc(a) || (a.ro ?? 1e9) - (b.ro ?? 1e9)).slice(0, 10);
-  return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><h1 style="margin:0">Estadísticas</h1>${topUserBar()}</div><div class="kp" style="grid-template-columns:repeat(4,1fr)"><div><b>${V.length}</b>valoradas</div><div><b>${D.filter(x => x.st == 'w').length}</b>viendo</div><div><b>${D.filter(x => x.type == 's').length}</b>series</div><div><b>${D.filter(x => x.st == 'p').length}</b>pendientes</div></div><div class="kp">${TC('d')}${TC('a')}</div>` + TT(top);
+  return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px"><h1 style="margin:0">Estadísticas</h1>${topUserBar()}</div><div class="kp" style="grid-template-columns:repeat(4,1fr)"><div><b>${V.length}</b>valoradas</div><div><b>${D.filter(x => x.st == 'w').length}</b>viendo</div><div><b>${D.filter(x => x.type == 's').length}</b>series</div><div><b>${D.filter(x => x.st == 'p').length}</b>pendientes</div></div><div class="kp">${TC('d')}${TC('a')}</div>` + TT(top);
 }
 
 function ex() {
@@ -1279,16 +1997,20 @@ function ex() {
   }
 }
 
-function im() {
+async function im() {
   try {
     let a = JSON.parse($('#bk').value);
     if (!Array.isArray(a)) throw 0;
     D = a;
-    save();
+    await save();
+    if (CLOUD_ENABLED && cloudSession) {
+      let ok = await cloudReplaceAll(D);
+      toast(ok ? 'Copia importada y sincronizada' : 'Importada en local (sin conexión)');
+    } else {
+      toast('Copia importada');
+    }
     tab = 'l';
     R();
-    if (sy == 'on') up();
-    toast('Copia importada');
   } catch (e) {
     toast('Los datos no son válidos');
   }
@@ -1816,6 +2538,7 @@ async function tmdbAutoTrailer(item, silent = false) {
     orig._trv = TR_VER;
     orig._trIdx = 0;
     save();
+    if (!silent) cw(orig);
   }
 
   if (!silent && ed && ed.id == item.id) {
@@ -2331,7 +3054,29 @@ function dl() {
   R();
 }
 
-const BN = () => '', cw = () => {}, cx = () => {};
+const BN = () => '';
+
+async function cw(item) {
+  if (!CLOUD_ENABLED || !cloudSession || !curUser || !item) return;
+  let uid = curUser.id;
+  await enqueueDirty(uid, item.id);
+  if (!navigator.onLine) {
+    setSyncStatus('offline');
+    return;
+  }
+  await flushCloudQueue();
+}
+
+async function cx(itemId) {
+  if (!CLOUD_ENABLED || !cloudSession || !curUser || !itemId) return;
+  let uid = curUser.id;
+  await enqueueDelete(uid, itemId);
+  if (!navigator.onLine) {
+    setSyncStatus('offline');
+    return;
+  }
+  await flushCloudQueue();
+}
 
 async function upd() {
   toast('Actualizando…');
@@ -2348,12 +3093,14 @@ async function upd() {
 
 function dw() {
   let slug = curUser ? `-${curUser.handle}` : '';
+  let url = URL.createObjectURL(new Blob([JSON.stringify(D)], { type: 'application/json' }));
   let a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(D)], { type: 'application/json' }));
+  a.href = url;
   a.download = `kino-copia${slug}.json`;
   document.body.appendChild(a);
   a.click();
   a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
   toast('Archivo descargado');
 }
 
@@ -2361,15 +3108,20 @@ function lf(i) {
   let f = i.files[0];
   if (!f) return;
   let r = new FileReader();
-  r.onload = () => {
+  r.onload = async () => {
     try {
       let a = JSON.parse(r.result);
       if (!Array.isArray(a)) throw 0;
       D = a;
-      save();
+      await save();
+      if (CLOUD_ENABLED && cloudSession) {
+        let ok = await cloudReplaceAll(D);
+        toast(ok ? 'Copia importada y sincronizada' : 'Importada en local (sin conexión)');
+      } else {
+        toast('Copia importada');
+      }
       tab = 'l';
       R();
-      toast('Copia importada');
     } catch (e) {
       toast('El archivo no es válido');
     }
@@ -2482,9 +3234,6 @@ document.addEventListener('click', () => {
 
 (async () => {
   try {
-    let uList = await dbGet(USERS_KEY);
-    if (Array.isArray(uList)) USERS = uList;
-
     let oldData = await dbGet(K);
     if (!Array.isArray(oldData)) {
       try {
@@ -2496,19 +3245,56 @@ document.addEventListener('click', () => {
       legacyData = oldData;
     }
 
-    let activeUid = '';
-    try {
-      activeUid = localStorage.getItem(ACTIVE_UID_KEY) || '';
-    } catch (e) {}
-    curUser = USERS.find(u => u.id === activeUid) || null;
+    if (CLOUD_ENABLED) {
+      localCandidates = await collectLocalCandidates();
+      let savedSess = loadCloudSession();
+      if (savedSess) {
+        setCloudSession(savedSess);
+        try {
+          let profile = await ensureCloudProfile(savedSess.user);
+          curUser = profile;
+          let cached = await dbGet(userDataKey(profile.id));
+          D = Array.isArray(cached) ? cached : [];
+        } catch (e) {
+          if (e.status === 400 || e.status === 401) {
+            setCloudSession(null);
+            curUser = null;
+          } else {
+            let meta = savedSess.user.user_metadata || {};
+            curUser = {
+              id: savedSess.user.id,
+              email: savedSess.user.email || '',
+              name: meta.name || (savedSess.user.email || '').split('@')[0] || 'Usuario',
+              handle: normHandle(meta.handle || meta.name || 'usuario'),
+              colorIdx: meta.color_idx ?? 0
+            };
+            let cached = await dbGet(userDataKey(curUser.id));
+            D = Array.isArray(cached) ? cached : [];
+            setSyncStatus(navigator.onLine ? 'error' : 'offline', e.message);
+          }
+        }
+      }
+    } else {
+      let uList = await dbGet(USERS_KEY);
+      if (Array.isArray(uList)) USERS = uList;
 
-    if (curUser) {
-      let uData = await dbGet(userDataKey(curUser.id));
-      D = Array.isArray(uData) ? uData : [];
+      let activeUid = '';
+      try {
+        activeUid = localStorage.getItem(ACTIVE_UID_KEY) || '';
+      } catch (e) {}
+      curUser = USERS.find(u => u.id === activeUid) || null;
+
+      if (curUser) {
+        let uData = await dbGet(userDataKey(curUser.id));
+        D = Array.isArray(uData) ? uData : [];
+      }
     }
   } catch (e) {}
 
   R();
+  if (CLOUD_ENABLED && cloudSession && curUser) {
+    await syncPullCloud(true);
+  }
   if (curUser) preloadTrailers();
 
   try {
