@@ -2664,18 +2664,14 @@ function trCycle() {
 
 function trCmd(func, args = []) {
   if (ytPlayer && ytReady && typeof ytPlayer[func] === 'function') {
-    try {function trCmd(func, args = []) {
-  if (ytPlayer && ytReady && typeof ytPlayer[func] === 'function') {
     try {
       ytPlayer[func].apply(ytPlayer, args);
     } catch (e) {}
   }
 }
-
 // ===== Configuración opcional de TMDB =====
-// Pega tu clave API v3 de TMDB si quieres búsqueda de reparto y tráilers de YouTube.
-// Sin clave, Kino igualmente busca carátulas, año, género y tráilers MP4 en Apple/iTunes.
-const TMDB_KEY = '';
+
+const TMDB_KEY = '9b62819402a16d573d57800a8f879f5b';
 const getTmdbKey = () => {
   if (TMDB_KEY && TMDB_KEY.trim()) return TMDB_KEY.trim();
   try { return (localStorage.getItem('kino_tmdb_key') || '').trim(); } catch (e) { return ''; }
