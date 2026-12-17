@@ -5,8 +5,8 @@ const USERS_KEY = 'kino_users_v1';
 const ACTIVE_UID_KEY = 'kino_active_uid';
 const CLOUD_SESS_KEY = 'kino_cloud_session_v1';
 
-const SUPABASE_URL = '';
-const SUPABASE_KEY = '';
+const SUPABASE_URL = 'https://dyyxeapygcihpjtmahjs.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_Dva0I0pV14Cx-UP81_zZng_HDQBFPsg';
 const AUTH_DOMAIN = 'usuarios.tuusuario.github.io';
 const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
