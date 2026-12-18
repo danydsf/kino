@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v68 · Portadas y notas';
+const VER = 'v69 · Nota en portada';
 const TR_VER = 10;
 
 const AVATAR_COLORS = [
@@ -2775,18 +2775,27 @@ function ISTY() {
       .tag.dragc{position:fixed;margin:0;z-index:40;pointer-events:none;transform:scale(1.08);box-shadow:0 8px 22px #0006}
       .tag.ed{padding:0 6px}
       .sh .tb .tag input.te{font:inherit;color:inherit;background:transparent;border:0;outline:0;padding:5px 6px;margin:0;min-width:0;width:auto;flex:none;border-radius:99px}
-      .sh .feature-head{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"title actions" "media media";align-items:center;gap:12px;margin:0 0 12px}
+      .sh .feature-head{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"title score actions" "media media media";align-items:center;gap:14px;margin:0 0 12px}
       .feature-info{grid-area:title;min-width:0}
-      .feature-head .hd{grid-area:actions;gap:8px;justify-content:flex-end;align-self:start}
+      .feature-head .hd{grid-area:actions;gap:8px;justify-content:flex-end}
       .sh .feature-head .ttl{margin:0}
       .feature-head .hd button{cursor:pointer;flex:none}
-      .feature-score{display:flex;align-items:center;gap:7px;min-height:36px;margin:3px 0 0;padding:0;border:0;border-radius:6px;cursor:pointer;background:transparent;color:var(--t);font:inherit;font-variant-numeric:tabular-nums;line-height:1}
-      .feature-score[hidden]{display:none}
-      .feature-score svg{width:21px;height:21px;fill:#e9a428;fill:light-dark(#bb7500,#ffca56)}
-      .feature-score b{font-size:24px;letter-spacing:-.03em;font-weight:700}
-      .feature-score span{color:var(--m);font-size:15px;font-weight:500;align-self:baseline;line-height:1;margin:13px 0 0 -3px}
-      .feature-score:focus-visible{outline:2px solid currentColor;outline-offset:3px}
-      .feature-score:active{opacity:.7}
+      .sh .feature-score{
+        grid-area:score;justify-self:end;min-width:0;width:116px;height:62px;
+        margin:0;padding:0;border:0;border-radius:12px;outline:0;box-shadow:none;
+        -webkit-appearance:none;appearance:none;background:transparent;color:var(--t);
+        font:inherit;font-size:48px;font-weight:650;line-height:1.1;
+        font-variant-numeric:tabular-nums;letter-spacing:-.055em;text-align:center;
+        caret-color:var(--t);-webkit-tap-highlight-color:transparent
+      }
+      .sh .feature-score.wide{font-size:38px}
+      .sh .feature-score:placeholder-shown{
+        background:var(--c);outline:1.5px dashed var(--m);outline-offset:-2px;
+        font-size:17px;font-weight:500;letter-spacing:normal
+      }
+      .sh .feature-score::placeholder{color:var(--m);opacity:1}
+      .sh .feature-score:focus:placeholder-shown{outline-color:var(--t)}
+      .sh .feature-score:focus::placeholder{opacity:0}
       #tr-sound{display:grid;place-items:center;background:var(--l);color:var(--t);border:0;border-radius:50%;width:34px;height:34px;padding:0}
       #tr-sound[hidden]{display:none}
       #tr-sound svg{display:block;width:18px;height:18px}
@@ -2803,12 +2812,19 @@ function ISTY() {
       .tr-note{display:flex;align-items:center;justify-content:flex-end;gap:8px;font-size:12px;color:var(--m);margin:-4px 0 0;line-height:1.35}
       .tr-note button,.wp-retry{border:0;background:transparent;padding:5px;font:inherit;color:var(--t);cursor:pointer}
       @media(max-width:600px){
-        .sh .feature-head{--cover-width:clamp(98px,32vw,156px);--head-gap:clamp(12px,4vw,18px);grid-template-columns:var(--cover-width) minmax(0,1fr);grid-template-areas:"cover actions" "cover title" "media media";grid-template-rows:auto 1fr auto;column-gap:var(--head-gap);row-gap:0}
-        .sh .feature-head:not(:has(.trw)){grid-template-areas:"cover actions" "cover title";grid-template-rows:auto 1fr}
-        .sh .feature-info{padding:6px 0 14px}
+        .sh .feature-head{
+          --cover-width:clamp(98px,32vw,156px);--head-gap:clamp(12px,4vw,18px);
+          grid-template-columns:var(--cover-width) minmax(0,1fr);
+          grid-template-areas:"cover actions" "cover title" "cover score" "media media";
+          grid-template-rows:auto 1fr auto auto;column-gap:var(--head-gap);row-gap:0
+        }
+        .sh .feature-head:not(:has(.trw)){grid-template-areas:"cover actions" "cover title" "cover score";grid-template-rows:auto 1fr auto}
+        .sh .feature-info{padding:7px 0 4px}
         .sh .feature-head .ttl{font-size:clamp(20px,5.8vw,26px);overflow-wrap:anywhere;letter-spacing:-.025em}
         .sh .feature-head .tmdb-dd{left:calc(-1 * (var(--cover-width) + var(--head-gap)));right:auto;width:calc(100vw - 32px)}
-        .sh .feature-score{margin-top:7px}
+        .sh .feature-score{width:clamp(94px,29vw,140px);height:clamp(56px,18vw,82px);font-size:clamp(44px,14vw,68px)}
+        .sh .feature-score.wide{font-size:clamp(32px,10.4vw,50px)}
+
         .sh .cvr{display:contents}
         .sh .cvr .pw{grid-area:cover;width:100%;align-self:center}
         .sh .cvr .pv{border-radius:11px}
@@ -2819,7 +2835,6 @@ function ISTY() {
       @media(max-width:360px){
         .feature-head .hd{gap:6px}
         .feature-head .hd button,#tr-sound{width:32px;height:32px}
-        .sh .feature-info{padding-bottom:6px}
       }
 
 
@@ -5382,7 +5397,6 @@ function rd() {
   ed.rev = g('fr');
   ed.st = g('fs');
   if (ed.type !== 's' && ed.st === 'w') ed.st = 'v';
-  if ($('#fn')) ed.score = n(g('fn'));
 }
 
 const u = () => {
@@ -5398,29 +5412,59 @@ const u = () => {
 const SE = () => {
   let n1 = ed.seasons.length == 1;
   let mv = (id, v) => `<label>Nota media<div class="mv" id="${id}">${fm(v)}</div></label>`;
-  return `<div class="row2"><label>Nota<input id="series-score" inputmode="decimal" value="${ed.m ?? ''}" oninput="ed.m=n(this.value);u()"></label>${mv('sa', SA(ed))}</div><label>Temporadas<input inputmode="numeric" value="${ed.seasons.length}" onchange="ts(this.value)"></label><p class="su" style="font-size:12px;margin:2px 0 6px">La nota media aparece cuando todos los capítulos y temporadas tienen nota.</p>` +
+  return `<div class="row2"><label>Temporadas<input inputmode="numeric" value="${ed.seasons.length}" onchange="ts(this.value)"></label>${mv('sa', SA(ed))}</div><p class="su" style="font-size:12px;margin:2px 0 6px">La nota media aparece cuando todos los capítulos y temporadas tienen nota.</p>` +
     ed.seasons.map((s, i) => `<div class="se"><div class="row2"><b>Temporada ${i + 1}</b><button class="sm" onclick="ae(${i})">+ capítulo</button><button class="sm" onclick="ds(${i})">✕</button></div>${n1 ? '' : `<div class="row2"><label>Nota<input inputmode="decimal" value="${s.m ?? ''}" oninput="ed.seasons[${i}].m=n(this.value);u()"></label>${mv('sm' + i, EA(s))}</div>`}${s.eps.map((e, j) => `<div class="ep"><span>Capítulo ${j + 1}</span><input class="n" inputmode="decimal" value="${e.s ?? ''}" oninput="ed.seasons[${i}].eps[${j}].s=n(this.value);u()"><button class="sm" onclick="de(${i},${j})">✕</button></div>`).join('')}</div>`).join('') +
     `<button class="btn alt" onclick="asn()">+ Temporada</button>`;
 };
 
+// La media de una serie se muestra sin convertirla en una nota manual.
 function syncFeatureScore() {
-  const button = $('#feature-score');
-  if (!button || !ed) return;
-  const value = ed.type === 's' ? sc(ed) : n($('#fn').value);
-  button.hidden = value == null;
-  if (button.hidden) return;
-  const score = fm(value);
-  button.querySelector('b').textContent = score;
-  const label = ed.type === 's' && ed.m == null ? 'Nota media' : 'Tu nota';
-  button.setAttribute('aria-label',label + ', ' + score + ' de 10. Ir a la nota');
+  const field = $('#feature-score');
+  if (!field || !ed) return;
+  const value = sc(ed);
+  field.value = value == null ? '' : fm(value);
+  field.classList.toggle('wide',field.value.length > 3);
+  const average = ed.type === 's' && ed.m == null && value != null;
+  field.setAttribute('aria-label', average ? 'Nota media. Escribe tu nota de 0 a 10' : 'Tu nota de 0 a 10');
 }
 
-function focusFeatureScore() {
-  const field = $('#fn') || $('#series-score');
-  if (!field) return;
-  field.focus({preventScroll:true});
-  field.select();
-  field.scrollIntoView({block:'center'});
+function bindFeatureScore(item) {
+  const field = $('#feature-score');
+  const key = item.type === 's' ? 'm' : 'score';
+  syncFeatureScore();
+  let original, previous, selection;
+  field.onfocus = () => {
+    original = item[key];
+    previous = field.value;
+    if (!previous) return;
+    field.select();
+    // WebKit coloca el cursor al terminar el toque, después del evento focus.
+    selection = requestAnimationFrame(() => {
+      if (document.activeElement === field) field.setSelectionRange(0,field.value.length);
+    });
+  };
+  field.oninput = () => {
+    cancelAnimationFrame(selection);
+    // Dejar que se escriba la parte decimal antes de dar formato al salir.
+    const raw = field.value.trim();
+    if (!/^\d{0,2}(?:[.,]\d{0,2})?$/.test(raw)) {
+      field.value = previous ?? '';
+      return;
+    }
+    previous = raw;
+    item[key] = n(raw);
+    field.classList.toggle('wide',raw.length > 3);
+  };
+  field.onkeydown = event => {
+    if (event.key !== 'Enter' && event.key !== 'Escape') return;
+    event.preventDefault();
+    if (event.key === 'Escape') item[key] = original;
+    field.blur();
+  };
+  field.onblur = () => {
+    cancelAnimationFrame(selection);
+    if (ed === item && field.isConnected) syncFeatureScore();
+  };
 }
 
 
@@ -5446,7 +5490,6 @@ function E2() {
   let x = ed;
   let s = x.type == 's';
   if (!s && x.st == 'w') x.st = 'v';
-  let I = (i, l, v, e = '') => `<label>${l}<input id="${i}" value="${E(v)}" ${e}></label>`;
   let postersHtml = (x.tmdbPosters && x.tmdbPosters.length > 1)
     ? `<div class="tmdb-ps">${x.tmdbPosters.map(u => `<img src="${u}" class="${x.cover === u ? 'on' : ''}" onclick="tmdbSetPoster('${u}')" alt="">`).join('')}</div>`
     : '';
@@ -5459,13 +5502,8 @@ function E2() {
 ${x.id ? '' : `<div class="row2" style="margin-top:10px"><button class="chip${s ? '' : ' on'}" onclick="ty('m')">Película</button><button class="chip${s ? ' on' : ''}" onclick="ty('s')">Serie</button></div>`}
 <div class="feature-head">
 <div class="hd"><button type="button" id="tr-sound" hidden></button><button type="button" aria-label="Cerrar ficha" class="x" onclick="cl()">✕</button></div>
-<div class="feature-info">
-<div class="tmdb-w"><textarea id="ft" class="ttl" rows="1" placeholder="Título" oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px';tmdbSearch(this.value)" onkeydown="if(event.key=='Enter'){event.preventDefault();$('#tmdb-dd').style.display='none';this.blur()}else if(event.key=='Escape'){$('#tmdb-dd').style.display='none'}">${E(x.title)}</textarea><div id="tmdb-dd" class="tmdb-dd"></div></div>
-<button type="button" class="feature-score" id="feature-score" hidden onclick="focusFeatureScore()" title="Ir a la nota">
-  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M11 2.6a1.1 1.1 0 0 1 2 0l2.7 5.5 6.1.9a1.1 1.1 0 0 1 .6 1.9L18 15.2l1 6a1.1 1.1 0 0 1-1.6 1.2L12 19.5l-5.4 2.9A1.1 1.1 0 0 1 5 21.2l1-6-4.4-4.3A1.1 1.1 0 0 1 2.2 9l6.1-.9Z"/></svg>
-  <b></b><span>/ 10</span>
-</button>
-</div>
+<div class="feature-info tmdb-w"><textarea id="ft" class="ttl" rows="1" placeholder="Título" oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px';tmdbSearch(this.value)" onkeydown="if(event.key=='Enter'){event.preventDefault();$('#tmdb-dd').style.display='none';this.blur()}else if(event.key=='Escape'){$('#tmdb-dd').style.display='none'}">${E(x.title)}</textarea><div id="tmdb-dd" class="tmdb-dd"></div></div>
+<input id="feature-score" class="feature-score" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" spellcheck="false" placeholder="Puntuar" aria-label="Tu nota de 0 a 10">
 <div class="cvr"><div class="pw"><div class="pv" id="pv" onclick="pk()">${x.cover ? `<img src="${x.cover}" alt="">` : '<span class="plus">+</span>'}</div><div id="pm" class="pm"><button onclick="vc()">Ver portada</button><button onclick="cc()">Cambiar portada</button><button onclick="qc()">Quitar portada</button></div></div><input id="fl" type="file" accept="image/*" hidden onchange="pc(this)"></div>
 </div>
 ${postersHtml}
@@ -5488,12 +5526,12 @@ ${postersHtml}
 <p class="su" style="margin:12px 0 4px">Actores principales</p><div class="tb" onclick="$('#faca').focus()"><span id="tga">${TG('a')}</span><input id="faca" onkeydown="ak(event,'a')" onblur="ab('a')" enterkeyhint="done" autocomplete="off"></div><p id="th" class="su" style="font-size:12px;margin:4px 0 0;display:${x.ca.length ? 'block' : 'none'}">Toca un nombre para elegir su rol (<b>protagonista</b> en tono intenso, <b>co-protagonista</b> en tono medio) o editarlo. Arrástralo para cambiar el orden.</p>
 <label>Reseña<textarea id="fr" rows="3">${E(x.rev)}</textarea></label>
 <label>Estado<select id="fs">${statusOptions}</select></label>
-${s ? SE() : I('fn', 'Nota', x.score ?? '', 'inputmode="decimal" oninput="syncFeatureScore()"')}
+${s ? SE() : ''}
 <div class="row2" style="margin-top:16px"><button class="btn" onclick="sv()">Guardar</button>${x.id ? '<button class="btn alt" onclick="dl()">Eliminar</button>' : ''}</div></div>`;
 
   titleObserver?.disconnect();
   fitMovieTitle();
-  syncFeatureScore();
+  bindFeatureScore(ed);
   if (window.ResizeObserver) {
     let width = $('#ft').clientWidth;
     titleObserver = new ResizeObserver(() => {
