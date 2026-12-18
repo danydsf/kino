@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v62 · Tráileres sin controles';
+const VER = 'v61 · Más tráileres de cine y series';
 const TR_VER = 10;
 
 const AVATAR_COLORS = [
@@ -3292,6 +3292,12 @@ function renderAccountView() {
     <div class="acc-card">
       <h3 style="margin-top:0">Versión y app</h3>
       <p class="su">Kino ${VER}</p>
+      <details style="margin:10px 0 14px;font-size:13px;color:var(--m)">
+        <summary style="cursor:pointer">Créditos y fuentes</summary>
+        <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNzMuNDIgMzUuNTIiPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0iYSIgeTE9IjE3Ljc2IiB4Mj0iMjczLjQyIiB5Mj0iMTcuNzYiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiM5MGNlYTEiLz48c3RvcCBvZmZzZXQ9Ii41NiIgc3RvcC1jb2xvcj0iIzNjYmVjOSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzAwYjNlNSIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxnIGRhdGEtbmFtZT0iTGF5ZXIgMiI+PHBhdGggZD0iTTE5MS44NSAzNS4zN2g2My45YTE3LjY3IDE3LjY3IDAgMDAxNy42Ny0xNy42N0ExNy42NyAxNy42NyAwIDAwMjU1Ljc1IDBoLTYzLjlhMTcuNjcgMTcuNjcgMCAwMC0xNy42NyAxNy43IDE3LjY3IDE3LjY3IDAgMDAxNy42NyAxNy42N3ptLTE4MS43NS4wNWg3LjhWNi45MkgyOFYwSDB2Ni45aDEwLjF6bTI4LjEgMEg0NlY4LjI1aC4xbDguOTUgMjcuMTVoNkw3MC4zIDguMjVoLjFWMzUuNGg3LjhWMEg2Ni40NWwtOC4yIDIzLjFoLS4xTDUwIDBIMzguMnpNODkuMTQuMTJoMTEuN2EzMy41NiAzMy41NiAwIDAxOC4wOCAxIDE4LjUyIDE4LjUyIDAgMDE2LjY3IDMuMDggMTUuMDkgMTUuMDkgMCAwMTQuNTMgNS41MiAxOC41IDE4LjUgMCAwMTEuNjcgOC4yNSAxNi45MSAxNi45MSAwIDAxLTEuNjIgNy41OCAxNi4zIDE2LjMgMCAwMS00LjM4IDUuNSAxOS4yNCAxOS4yNCAwIDAxLTYuMzUgMy4zNyAyNC41MyAyNC41MyAwIDAxLTcuNTUgMS4xNUg4OS4xNHptNy44IDI4LjJoNGEyMS42NiAyMS42NiAwIDAwNS0uNTVBMTAuNTggMTAuNTggMCAwMDExMCAyNmE4LjczIDguNzMgMCAwMDIuNjgtMy4zNSAxMS45IDExLjkgMCAwMDEtNS4wOCA5Ljg3IDkuODcgMCAwMC0xLTQuNTIgOS4xNyA5LjE3IDAgMDAtMi42My0zLjE4QTExLjYxIDExLjYxIDAgMDAxMDYuMjIgOGExNy4wNiAxNy4wNiAwIDAwLTQuNjgtLjYzaC00LjZ6TTEzMy4wOS4xMmgxMy4yYTMyLjg3IDMyLjg3IDAgMDE0LjYzLjMzIDEyLjY2IDEyLjY2IDAgMDE0LjE3IDEuMyA3Ljk0IDcuOTQgMCAwMTMgMi43MiA4LjM0IDguMzQgMCAwMTEuMTUgNC42NSA3LjQ4IDcuNDggMCAwMS0xLjY3IDUgOS4xMyA5LjEzIDAgMDEtNC40MyAyLjgyVjE3YTEwLjI4IDEwLjI4IDAgMDEzLjE4IDEgOC41MSA4LjUxIDAgMDEyLjQ1IDEuODUgNy43OSA3Ljc5IDAgMDExLjU3IDIuNjIgOS4xNiA5LjE2IDAgMDEuNTUgMy4yIDguNTIgOC41MiAwIDAxLTEuMiA0LjY4IDkuMzIgOS4zMiAwIDAxLTMuMSAzIDEzLjM4IDEzLjM4IDAgMDEtNC4yNyAxLjY1IDIyLjUgMjIuNSAwIDAxLTQuNzMuNWgtMTQuNXptNy44IDE0LjE1aDUuNjVhNy42NSA3LjY1IDAgMDAxLjc4LS4yIDQuNzggNC43OCAwIDAwMS41Ny0uNjUgMy40MyAzLjQzIDAgMDAxLjEzLTEuMiAzLjYzIDMuNjMgMCAwMC40Mi0xLjhBMy4zIDMuMyAwIDAwMTUxIDguNmEzLjQyIDMuNDIgMCAwMC0xLjIzLTEuMTNBNi4wNyA2LjA3IDAgMDAxNDggNi45YTkuOSA5LjkgMCAwMC0xLjg1LS4xOGgtNS4zem0wIDE0LjY1aDdhOC4yNyA4LjI3IDAgMDAxLjgzLS4yIDQuNjcgNC42NyAwIDAwMS42Ny0uNyAzLjkzIDMuOTMgMCAwMDEuMjMtMS4zIDMuOCAzLjggMCAwMC40Ny0xLjk1IDMuMTYgMy4xNiAwIDAwLS42Mi0yIDQgNCAwIDAwLTEuNTgtMS4xOCA4LjIzIDguMjMgMCAwMC0yLS41NSAxNS4xMiAxNS4xMiAwIDAwLTIuMDUtLjE1aC01Ljl6IiBmaWxsPSJ1cmwoI2EpIiBkYXRhLW5hbWU9IkxheWVyIDEiLz48L2c+PC9zdmc+" alt="TMDB" width="93" style="display:block;margin:14px 0 8px"></a>
+        <p lang="en" style="margin:0 0 8px">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+        <p style="margin:0">Información e imágenes de TMDB. Identificadores de Wikidata. Avances de Apple, distribuidoras, Wikimedia Commons e Internet Archive, según disponibilidad.</p>
+      </details>
       <button class="btn alt" onclick="upd()">Buscar actualización</button>
       <p class="su" style="font-size:12px;margin-top:6px">Borra la copia guardada de la app y la vuelve a descargar. No toca tus datos.</p>
       <h3 style="margin-top:14px">Instalar en el iPhone</h3>
@@ -3532,7 +3538,7 @@ function prioritizeGenres(list) {
 
 function pickTrailers(videos, title = '', origTitle = '', site = 'YouTube') {
   const matches = (videos || []).filter(v => v && v.site === site && v.key &&
-    (site !== 'Vimeo' || (/^\d{1,12}$/.test(v.key) && /^(trailer|teaser)$/i.test(v.type))));
+    /^(trailer|teaser)$/i.test(v.type) && (site !== 'Vimeo' || /^\d{1,12}$/.test(v.key)));
   if (!matches.length) return [];
 
   const normWords = s => String(s || '')
@@ -3582,22 +3588,113 @@ async function trailerJson(url, headers = {}, timeout = 5000) {
   } finally { clearTimeout(timer); }
 }
 
-// P6398 identifica las distintas ediciones de una película en iTunes, P6381 las
-// temporadas. Solo pedimos los identificadores de la obra enlazada por TMDB.
-async function trailerReferences(wikidataId, series) {
-  if (!/^Q\d+$/.test(wikidataId)) return { ids: [], videos: [] };
+// Si TMDB no envía el identificador de Wikidata, buscamos la relación inversa
+// por ID, separada para cine y televisión. Nunca se emparejan obras solo por nombre.
+async function wikiFromTmdb(id, series, job) {
+  if (!/^\d+$/.test(id)) return '';
   const data = await trailerJson('https://www.wikidata.org/w/api.php?' + new URLSearchParams({
+    action: 'query', list: 'search', srsearch: 'haswbstatement:' + (series ? 'P4983' : 'P4947') + '=' + id,
+    srnamespace: 0, srlimit: 2, srprop: '', format: 'json', origin: '*'
+  }), {}, 4000);
+  if (!data?.query) job.incomplete = true;
+  const hits = data?.query?.search || [];
+  return hits.length === 1 && /^Q\d+$/.test(hits[0].title) ? hits[0].title : '';
+}
+
+const trValues = (claims, key) => (claims?.[key] || [])
+  .filter(c => c.rank !== 'deprecated').map(c => c.mainsnak?.datavalue?.value).filter(Boolean);
+
+async function trailerReferences(wikidataId, series, job, tmdbId) {
+  if (!/^Q\d+$/.test(wikidataId)) return { ids: [], videos: [] };
+  const url = 'https://www.wikidata.org/w/api.php?';
+  const data = await trailerJson(url + new URLSearchParams({
     action: 'wbgetclaims', entity: wikidataId, format: 'json', origin: '*'
   }), {}, 8500);
+  if (!data?.claims) job.incomplete = true;
   const claims = data?.claims || {};
-  const ids = (claims[series ? 'P6381' : 'P6398'] || [])
-    .filter(x => x.rank !== 'deprecated').map(x => x.mainsnak?.datavalue?.value)
-    .filter(id => /^\d{4,13}$/.test(id));
-  return { ids: [...new Set(ids)].slice(0, 40), videos: claims.P10 || [] };
+  const related = trValues(claims, series ? 'P4983' : 'P4947');
+  if (related.length && tmdbId && !related.includes(String(tmdbId))) return { ids: [], videos: [] };
+  const ids = trValues(claims, series ? 'P6381' : 'P6398');
+  const videos = [...(claims.P10 || [])];
+  if (series && !job.outdated()) {
+    // P6381 suele estar en la temporada. Una sola consulta para el conjunto.
+    const all = [...new Set(trValues(claims, 'P527').map(v => v.id).filter(k => /^Q\d+$/.test(k)))];
+    const seasons = all.length > 12 ? [...all.slice(0, 6), ...all.slice(-6)] : all;
+    if (seasons.length) {
+      const result = await trailerJson(url + new URLSearchParams({
+        action: 'wbgetentities', ids: seasons.join('|'), props: 'claims', format: 'json', origin: '*'
+      }), {}, 5500);
+      if (!result?.entities) job.incomplete = true;
+      for (const id of seasons) {
+        const c = result?.entities?.[id]?.claims;
+        if (!trValues(c, 'P31').some(v => v.id === 'Q3464665') ||
+            !trValues(c, 'P179').some(v => v.id === wikidataId)) continue;
+        ids.push(...trValues(c, 'P6381'));
+        videos.push(...(c.P10 || []));
+      }
+    }
+  }
+  return {
+    ids: [...new Set(ids.filter(id => /^\d{4,13}$/.test(id)).map(String))].slice(0, series ? 12 : 40),
+    videos, imdb: trValues(claims, 'P345').find(id => /^tt\d+$/.test(id))
+  };
+}
+
+// Las búsquedas abiertas deben distinguir remakes, secuelas y títulos homónimos.
+function trailerNameMatches(value, title, year, requireYear) {
+  const name = normalizeTrailerTitle(String(value || '').replace(/^File:/i, '').replace(/\.(webm|mp4|ogv|mov)$/i, ''));
+  const base = normalizeTrailerTitle(title);
+  if (!base || !name.startsWith(base + ' ')) return false;
+  const rest = name.slice(base.length + 1);
+  const date = rest.match(/\b(?:18|19|20)\d{2}\b/)?.[0];
+  if ((date || requireYear) && date !== year) return false;
+  return /\b(?:trailer|teaser|avance)\b/.test(rest) &&
+    !rest.replace(/\b(?:18\d\d|19\d\d|20\d\d|trailer|teaser|avance|theatrical|original|official|oficial|re release|hd|4k|[1-5])\b/g, '').trim();
+}
+
+async function archiveTrailer(item, title, imdb, job) {
+  const year = String(item.year || '');
+  // Solo la colección de tráileres clásicos con marca explícita de dominio público o CC0.
+  if (!/^(?:18|19)\d{2}$/.test(year) || +year >= 1978 || !job.open || job.outdated()) return [];
+  const query = 'collection:movie_trailers AND mediatype:movies AND title:("' +
+    title.replace(/["\\]/g, ' ') + '" AND trailer) AND licenseurl:(*publicdomain*)';
+  const params = new URLSearchParams({ q: query });
+  for (const f of ['identifier', 'title', 'licenseurl', 'year']) params.append('fl[]', f);
+  params.set('rows', 6);
+  params.set('output', 'json');
+  const licensed = url => /^https?:\/\/creativecommons\.org\/(?:publicdomain\/(?:mark|zero)\/1\.0|licenses\/publicdomain)\/?$/i.test(url);
+  const data = await trailerJson('https://archive.org/advancedsearch.php?' + params, {}, 4800);
+  const candidates = (data?.response?.docs || []).filter(r => /^[a-z0-9][\w.-]{0,150}$/i.test(r.identifier) &&
+    licensed(r.licenseurl) && (!r.year || String(r.year) === year) && trailerNameMatches(r.title, title, year, false));
+  const results = await Promise.all(candidates.slice(0, 2).map(async r => {
+    if (job.outdated()) return;
+    const doc = await trailerJson('https://archive.org/metadata/' + r.identifier, {}, 4800);
+    const m = doc?.metadata;
+    if (!m || m.identifier !== r.identifier || m.mediatype !== 'movies' || !licensed(m.licenseurl) ||
+        ![m.collection].flat().includes('movie_trailers') || m['access-restricted-item'] === 'true' ||
+        !trailerNameMatches(m.title, title, year, false)) return;
+    const date = String(m.year || m.date || '').slice(0, 4);
+    const ref = String(m.description || '').match(/imdb\.com\/title\/(tt\d+)/i)?.[1];
+    if ((imdb && ref && ref !== imdb) || (date && date !== year)) return;
+    if (date !== year && !(ref && ref === imdb) && !trailerNameMatches(m.title, title, year, true)) {
+      // Sin año en la ficha, se necesitan dos personas del reparto o dirección.
+      const people = [...(item.ca || item.act || []), ...(item.dr || []),
+        ...String(item.cast || '').split(','), ...String(item.dir || '').split('/')];
+      const tags = ' ' + normalizeTrailerTitle([m.creator, m.subject].join(' ')) + ' ';
+      const matches = new Set(people.map(x => normalizeTrailerTitle(x?.n || x))
+        .filter(n => n.includes(' ') && tags.includes(' ' + n + ' ')));
+      if (matches.size < 2) return;
+    }
+    const best = (doc.files || []).filter(f => !f.private && /^[^/\\?#]+\.mp4$/i.test(f.name) &&
+      /MPEG4|h\.264/i.test(f.format) && Number(f.length) >= 10 && Number(f.length) <= 360 &&
+      Number(f.size) > 0 && Number(f.size) < 120000000).sort((a,b) => a.size - b.size)[0];
+    if (best) return 'https://archive.org/download/' + r.identifier + '/' + encodeURIComponent(best.name);
+  }));
+  return results.filter(Boolean);
 }
 
 // P10 puede ser también una película completa. Solo se admiten tráileres.
-async function commonsTrailers(videos) {
+async function commonsTrailers(videos, title, year) {
   const files = [];
   for (const claim of videos) {
     const name = claim.mainsnak?.datavalue?.value;
@@ -3607,15 +3704,21 @@ async function commonsTrailers(videos) {
       files.push('File:' + name);
     }
   }
-  if (!files.length) return [];
+  const lookup = title && /^\d{4}$/.test(year);
+  if (!files.length && !lookup) return [];
+  const selector = files.length ? { titles: files.slice(0, 4).join('|') } : {
+    generator: 'search', gsrsearch: 'intitle:"' + title.replace(/["\\]/g, ' ') + '" intitle:trailer filetype:video',
+    gsrnamespace: 6, gsrlimit: 5
+  };
   const data = await trailerJson('https://commons.wikimedia.org/w/api.php?' + new URLSearchParams({
-    action: 'query', prop: 'videoinfo', titles: files.slice(0, 4).join('|'),
+    action: 'query', prop: 'videoinfo', ...selector,
     viprop: 'url|mime|derivatives|extmetadata', viextmetadatafilter: 'LicenseShortName|LicenseUrl',
     redirects: '1', format: 'json', formatversion: '2', origin: '*'
   }));
   const video = document.createElement('video');
   const urls = [];
   for (const page of data?.query?.pages || []) {
+    if (!files.length && !trailerNameMatches(page.title, title, year, true)) continue;
     const info = page.videoinfo?.[0];
     const license = info?.extmetadata?.LicenseShortName?.value || '';
     if (!/^(public domain|cc0(?: 1\.0)?|pd)$/i.test(license.trim())) continue;
@@ -3677,40 +3780,49 @@ async function fetchAppleTrailers(item, original, ids, job, onResult, early = fa
   const year = parseInt(item.year, 10);
   const en = english || original || item.title;
   const hits = new Map(), links = {};
+  const seasons = new Set();
+  const seriesName = row => clean(row.collectionName || row.artistName || row.trackName)
+    .replace(/\s+(?:(?:the )?complete series|(?:season|series|temporada|vol|volume|part|parte)\s*\d+.*)$/, '');
   const started = Date.now();
   // No encadenes esperas completas si un proveedor tarda en responder.
   const keepLooking = () => !hits.size && !job.outdated() && Date.now() - started < 4000;
   const countryScore = { es: 12, mx: 8, us: 6, gb: 4 };
-  const lookup = async (term, country, entity = series ? 'tvSeason' : 'movie', byId = false) => {
+  const lookup = async (term, country, entity = series ? 'tvSeason' : 'movie', byId = false, lookupIds = ids) => {
     const url = byId
-      ? 'https://itunes.apple.com/lookup?id=' + ids.join(',') + '&country=' + country + (series ? '&entity=tvEpisode&limit=100' : '')
+      ? 'https://itunes.apple.com/lookup?id=' + lookupIds.join(',') + '&country=' + country + (series ? '&entity=tvEpisode&limit=100' : '')
       : 'https://itunes.apple.com/search?' + new URLSearchParams({
           term, country, media: series ? 'tvShow' : 'movie', entity, limit: 25
         });
     if (job.outdated()) return;
     const data = await appleSearch(url, !job.open);
-    if (!data || job.outdated()) return;
+    if (!data) { job.incomplete = true; return; }
+    if (job.outdated()) return;
     for (const row of data?.results || []) {
+      // La búsqueda de temporadas suele devolver el ID sin una URL de vídeo.
+      if (series && !byId && /^\d{4,13}$/.test(row.collectionId) &&
+          (targets.includes(seriesName(row)) || targets.includes(clean(row.artistName))) &&
+          !ids.includes(String(row.collectionId))) seasons.add(String(row.collectionId));
       const src = String(row.previewUrl || '').replace(/^http:/i, 'https:');
       if (!/^https:\/\//i.test(src) || /\.(m4a|mp3|aac)(\?|$)/i.test(src)) continue;
       if (job.failed.has(src)) continue;
       const title = clean(row.trackName);
       let label = title;
       if (series) {
-        // Los fragmentos de episodios normales pueden contener spoilers.
-        if ((entity === 'tvEpisode' || row.kind === 'tv-episode') &&
-            !/\b(trailer|teaser|avance)\b/.test(title)) continue;
-        label = clean(row.collectionName || row.artistName || row.trackName)
-          .replace(/\s+(?:(?:the )?complete series|(?:season|series|temporada|vol|volume|part|parte)\s*\d+.*)$/, '');
+        // Solo material promocional. Descarta los episodios, resúmenes y avances de capítulos.
+        const promo = /\b(trailer|teaser|avance)\b/.test(title) ||
+          /^(?:season|series|temporada) \d+ (?:preview|adelanto)$/.test(title);
+        if (!promo || /\b(episode|episodio|chapter|capitulo|recap|resumen|reaction|reaccion|breakdown|sneak peek)\b/.test(title)) continue;
+        label = seriesName(row);
       }
-      const exactId = byId && ids.includes(String(series ? row.collectionId : row.trackId));
+      const exactId = byId && lookupIds.includes(String(series ? row.collectionId : row.trackId));
       if (!exactId && !targets.includes(label) && !(series && targets.includes(clean(row.artistName)))) continue;
       const release = parseInt(row.releaseDate, 10);
       const delta = year && release ? release - year : null;
       if (delta !== null && (delta < -1 || delta > (series ? 15 : 2))) continue;
-      const score = (countryScore[country] || 0) + (delta === 0 ? 6 : delta !== null ? 3 : 0)
+      const season = series ? Number((title + ' ' + clean(row.collectionName)).match(/\b(?:season|series|temporada) (\d+)/)?.[1] || 0) : 0;
+      const score = (season > 1 ? -Math.min(50, season + 10) : 0) + (countryScore[country] || 0) + (delta === 0 ? 6 : delta !== null ? 3 : 0)
         + (exactId ? 5 : 0) + (label === clean(item.title) ? 2 : 0);
-      if ((hits.get(src) ?? -1) < score) {
+      if ((hits.get(src) ?? -Infinity) < score) {
         hits.set(src, score);
         const link = row.trackViewUrl || row.collectionViewUrl;
         if (/^https:\/\/(?:itunes|tv)\.apple\.com\//i.test(link)) links[src] = link;
@@ -3727,16 +3839,19 @@ async function fetchAppleTrailers(item, original, ids, job, onResult, early = fa
   const markets = async byId => {
     const es = lookup(item.title, 'es', undefined, byId);
     await Promise.race([es, new Promise(resolve => setTimeout(resolve, 150))]);
-    if (keepLooking() && job.open) await lookup(en, 'us', undefined, byId);
+    if (keepLooking() && (job.open || (byId && series))) await lookup(en, 'us', undefined, byId);
     await es;
   };
   if (ids.length) {
     await markets(true);
-    if (keepLooking() && job.open && appleTimes.length < 16) {
+    if (keepLooking() && job.open && appleTimes.length < 16 && !series) {
       await Promise.all(['mx','gb'].map(country => lookup('', country, undefined, true)));
     }
   }
   if (keepLooking() && (!ids.length || (job.open && appleTimes.length < 12))) await markets(false);
+  if (series && seasons.size && keepLooking() && job.open && appleTimes.length < 16) {
+    await lookup('', 'us', 'tvEpisode', true, [...seasons].slice(0, 8));
+  }
   if (keepLooking() && job.open && !ids.length && appleTimes.length < 12) {
     await Promise.all(series
       ? [lookup(en + ' trailer', 'us', 'tvEpisode'), lookup(item.title + ' trailer', 'es', 'tvEpisode')]
@@ -3959,6 +4074,7 @@ async function tmdbPick(tmdbId, mediaType) {
     ed.mp4Trailer = '';
     delete ed._trv;
     delete ed._trChecked;
+    delete ed._trSources;
     delete ed._trIdx;
     delete ed._badYt;
     delete ed._badMp4;
@@ -3986,7 +4102,8 @@ const trailerKey = x => JSON.stringify(['trailers', TR_VER, curUser?.id, x.type,
 function freshTrailers(data) {
   if (!data || data._trv !== TR_VER || !data._trChecked) return false;
   const age = Date.now() - data._trChecked;
-  return age >= 0 && age < (trailerUrls(data).length ? 7 * 86400000 : 2 * 60000);
+  if (trailerUrls(data).length) return age >= 0 && age < 7 * 86400000;
+  return data._trSources === 61 && age >= 0 && age < 2 * 60000;
 }
 
 function applyTrailers(item, found) {
@@ -4059,10 +4176,11 @@ async function getTrailerMatches(item, selected, job) {
         record(data);
         return data;
       });
-  const wiki = knownWiki || (await detail)?.external_ids?.wikidata_id;
+  const wiki = knownWiki || (await detail)?.external_ids?.wikidata_id ||
+    (path && !outdated() ? await wikiFromTmdb(id, type === 'tv', job) : '');
   if (outdated()) return;
   if (wiki) publish({ trWikiId: wiki });
-  const refs = trailerReferences(wiki, type === 'tv').catch(() => null);
+  const refs = trailerReferences(wiki, type === 'tv', job, id).catch(() => null);
   const alternatives = detail.then(async data => {
     if (outdated() || !path || !job.open) return;
     const lang = data?.original_language || hit?.original_language;
@@ -4075,11 +4193,24 @@ async function getTrailerMatches(item, selected, job) {
       if (needTrailer && !outdated() && !videos.length) record(await fetchTmdb(path + '/videos?language=' + lang));
     } else if (needTrailer) record(await fetchTmdb(path + '/videos?language=en-US'));
   });
-  const { ids = [], videos: files = [] } = await refs || {};
+  const { ids = [], videos: files = [], imdb } = await refs || {};
   clearTimeout(quickSearch);
   if (outdated()) return;
   let apple = trailerUrls(job.found), commons = [], links = job.found.trStoreLinks || {};
-  const update = () => publish({ mp4Trailers: [...new Set([...apple, ...commons])], trStoreLinks: links });
+  let archive = [];
+  const update = () => publish({ mp4Trailers: [...new Set([...apple, ...commons, ...archive])], trStoreLinks: links });
+  const title = String(original || item.title).trim().slice(0, 140);
+  const year = String(item.year || '');
+  const classic = type === 'movie' && job.open && /^(?:18|19)\d{2}$/.test(year) && +year < 1978;
+  const openSources = async () => {
+    commons = await commonsTrailers(files);
+    if (commons.length) update();
+    if (outdated() || !job.open || directTrailers(job.found).length || !title) return;
+    if (classic || (type === 'movie' && !ids.length && /^\d{4}$/.test(year))) {
+      const matches = await commonsTrailers([], title, year);
+      if (matches.length) { commons = matches; update(); }
+    }
+  };
   // Cada respuesta válida puede iniciar la reproducción, aunque falten otras tiendas.
   await Promise.allSettled([
     fetchAppleTrailers(item, original, ids, job, result => {
@@ -4087,7 +4218,10 @@ async function getTrailerMatches(item, selected, job) {
       links = result.links;
       update();
     }),
-    commonsTrailers(files).then(urls => { if (urls.length) { commons = urls; update(); } }),
+    openSources(),
+    classic && title && !apple.length ? archiveTrailer(item, title, imdb, job).then(urls => {
+      if (urls.length) { archive = urls; update(); }
+    }) : null,
     alternatives, detail, early
   ]);
 }
@@ -4136,8 +4270,9 @@ function tmdbAutoTrailer(item, selected = null, force = false, onWarm = null, ca
         if (cached?.trWikiId) snapshot.trWikiId ||= cached.trWikiId;
         if (cached?.tmdbId) snapshot.tmdbId ||= cached.tmdbId;
         await getTrailerMatches(snapshot, selected, job);
-        if (job.outdated() || (!job.open && !trailerUrls(job.found).length)) return;
-        job.publish({ _trv: TR_VER, _trChecked: Date.now() });
+        // Una cuota agotada o un proveedor caído no equivalen a un catálogo vacío.
+        if (job.outdated() || ((!job.open || job.incomplete) && !trailerUrls(job.found).length)) return;
+        job.publish({ _trv: TR_VER, _trSources: 61, _trChecked: Date.now() });
         dbPut(key, job.found).catch(() => {});
       }
       trailerMemo.set(key, job.found);
