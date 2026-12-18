@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v67 · Tráileres panorámicos';
+const VER = 'v68 · Portadas y notas';
 const TR_VER = 10;
 
 const AVATAR_COLORS = [
@@ -2776,10 +2776,17 @@ function ISTY() {
       .tag.ed{padding:0 6px}
       .sh .tb .tag input.te{font:inherit;color:inherit;background:transparent;border:0;outline:0;padding:5px 6px;margin:0;min-width:0;width:auto;flex:none;border-radius:99px}
       .sh .feature-head{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"title actions" "media media";align-items:center;gap:12px;margin:0 0 12px}
-      .feature-head .tmdb-w{grid-area:title;min-width:0}
-      .feature-head .hd{grid-area:actions;gap:8px;justify-content:flex-end}
+      .feature-info{grid-area:title;min-width:0}
+      .feature-head .hd{grid-area:actions;gap:8px;justify-content:flex-end;align-self:start}
       .sh .feature-head .ttl{margin:0}
       .feature-head .hd button{cursor:pointer;flex:none}
+      .feature-score{display:flex;align-items:center;gap:7px;min-height:36px;margin:3px 0 0;padding:0;border:0;border-radius:6px;cursor:pointer;background:transparent;color:var(--t);font:inherit;font-variant-numeric:tabular-nums;line-height:1}
+      .feature-score[hidden]{display:none}
+      .feature-score svg{width:21px;height:21px;fill:#e9a428;fill:light-dark(#bb7500,#ffca56)}
+      .feature-score b{font-size:24px;letter-spacing:-.03em;font-weight:700}
+      .feature-score span{color:var(--m);font-size:15px;font-weight:500;align-self:baseline;line-height:1;margin:13px 0 0 -3px}
+      .feature-score:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+      .feature-score:active{opacity:.7}
       #tr-sound{display:grid;place-items:center;background:var(--l);color:var(--t);border:0;border-radius:50%;width:34px;height:34px;padding:0}
       #tr-sound[hidden]{display:none}
       #tr-sound svg{display:block;width:18px;height:18px}
@@ -2796,21 +2803,25 @@ function ISTY() {
       .tr-note{display:flex;align-items:center;justify-content:flex-end;gap:8px;font-size:12px;color:var(--m);margin:-4px 0 0;line-height:1.35}
       .tr-note button,.wp-retry{border:0;background:transparent;padding:5px;font:inherit;color:var(--t);cursor:pointer}
       @media(max-width:600px){
-        .sh .feature-head{grid-template-columns:clamp(50px,15vw,72px) minmax(0,1fr) auto;grid-template-areas:"cover title actions" "media media media";column-gap:11px;row-gap:12px}
-        .sh .feature-head:not(:has(.trw)){grid-template-areas:"cover title actions"}
-        .sh .feature-head .ttl{font-size:clamp(20px,5.8vw,25px);overflow-wrap:anywhere}
-        .sh .feature-head .tmdb-dd{left:calc(-1 * clamp(50px,15vw,72px) - 11px);right:auto;width:calc(100vw - 32px)}
+        .sh .feature-head{--cover-width:clamp(98px,32vw,156px);--head-gap:clamp(12px,4vw,18px);grid-template-columns:var(--cover-width) minmax(0,1fr);grid-template-areas:"cover actions" "cover title" "media media";grid-template-rows:auto 1fr auto;column-gap:var(--head-gap);row-gap:0}
+        .sh .feature-head:not(:has(.trw)){grid-template-areas:"cover actions" "cover title";grid-template-rows:auto 1fr}
+        .sh .feature-info{padding:6px 0 14px}
+        .sh .feature-head .ttl{font-size:clamp(20px,5.8vw,26px);overflow-wrap:anywhere;letter-spacing:-.025em}
+        .sh .feature-head .tmdb-dd{left:calc(-1 * (var(--cover-width) + var(--head-gap)));right:auto;width:calc(100vw - 32px)}
+        .sh .feature-score{margin-top:7px}
         .sh .cvr{display:contents}
-        .sh .cvr .pw{grid-area:cover;width:100%}
-        .sh .cvr .pv{border-radius:8px}
-        .sh .trw{grid-area:media;align-self:center;justify-self:center;flex:none;width:calc(100% + 32px);max-width:calc(max(200px,72svh) * var(--tr-ratio));height:calc(100vw / var(--tr-ratio));max-height:max(200px,72svh);border-radius:0}
+        .sh .cvr .pw{grid-area:cover;width:100%;align-self:center}
+        .sh .cvr .pv{border-radius:11px}
+        .sh .trw{grid-area:media;margin-top:14px;align-self:center;justify-self:center;flex:none;width:calc(100% + 32px);max-width:calc(max(200px,72svh) * var(--tr-ratio));height:calc(100vw / var(--tr-ratio));max-height:max(200px,72svh);border-radius:0}
         .sh .cvr.online .trw{min-height:200px}
+        .sh .feature-head .tr-store,.sh .feature-head .tr-note{margin-top:8px}
       }
       @media(max-width:360px){
-        .sh .feature-head{column-gap:8px}
-        .feature-head .hd{gap:4px}
-        .feature-head .hd button,#tr-sound{width:31px;height:31px}
+        .feature-head .hd{gap:6px}
+        .feature-head .hd button,#tr-sound{width:32px;height:32px}
+        .sh .feature-info{padding-bottom:6px}
       }
+
 
       .tr-store{display:flex;justify-content:flex-end;margin:-5px 0 8px}
       .tr-store img{height:30px;width:auto;display:block}
@@ -2849,8 +2860,8 @@ function ISTY() {
       .sh .trw[data-tap]:empty::before{content:attr(data-caption);position:absolute;inset:0;display:grid;place-items:center;background:var(--c);color:var(--t);font-size:14px}
       @media(max-width:440px){
         .wp-box{padding:10px 11px}
-        .wp-list{gap:9px}
-        .wp-service{width:40px;height:40px;border-radius:10px}
+        .wp-list{flex-wrap:nowrap;gap:clamp(5px,1.9vw,9px)}
+        .wp-service{flex:0 1 40px;min-width:0;height:auto;aspect-ratio:1;border-radius:10px}
       }
       .sh .trw img,.sh .trw video{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:cover}
       .sh .trw .tr-soft{object-position:center 33%}
@@ -3766,45 +3777,48 @@ async function watchFor(item, paced = false) {
   return work;
 }
 
-// Identidad de marca común para las fichas y los filtros. Los códigos de
-// TMDB distinguen planes, canales de terceros y alquileres de la misma marca.
+// Lista común y orden de las plataformas de la ficha y los filtros.
+// La clave se mantiene estable para los enlaces y los datos ya guardados.
 const watchBrands = [
-  ['Netflix', [8,1796]], ['Prime Video', [119,9,2100,10]], ['Disney+', [337]],
-  ['Apple TV', [350,2,2243]], ['Movistar Plus+', [2241,149]], ['HBO Max', [1899,384,1825]],
-  ['Filmin', [63,64]], ['SkyShowtime', [1773,2801]], ['Rakuten TV', [35]],
-  ['MUBI', [11,201]], ['Atresplayer', [62,2162]], ['FlixOlé', [393,684]],
-  ['Crunchyroll', [283,1968]], ['Hayu', [223,296]], ['AMC+', [528,1854]],
-  ['Acontra+', [1717,1742]], ['Acorn TV', [196,2034]], ['JustWatch TV', [2285,2785,2784]],
-  ['RTVE Play', [541]], ['Pluto TV', [300]], ['Plex', [538]]
+  {key:'netflix', name:'Netflix', codes:[8,1796], logo:'/rK1KljqmbvO9HQa1PBFLILWah72.png'},
+  {key:'disneyplus', name:'Disney+', codes:[337], logo:'/5eZ872CghnHFLB1j8grszbrx0dx.png'},
+  {key:'hbomax', name:'HBO', codes:[1899,384,1825], aliases:['max'], logo:'/skypuy7SXuugIQeYg0IglmzoKaS.png'},
+  {key:'movistarplus', name:'Movistar+', codes:[2241,149], logo:'/53JKjrhdG4z8DQ4pfdbHoAgPWeO.png'},
+  {key:'appletv', name:'Apple TV', codes:[350,2,2243], aliases:['appletvplus','appletvstore'], logo:'/v9SnyvYt0U3KGgBH3Sbh3z4yODe.png'},
+  {key:'primevideo', name:'Prime Video', codes:[119,9,2100,10], aliases:['amazonprimevideo','amazonvideo'], logo:'/gMZdpavHmxFNnLpMHwVxfqeux2g.png'},
+  {key:'skyshowtime', name:'SkyShowtime', codes:[1773,2801], logo:'/ube1pVpP3FklRkeyQjlDkkC3tL2.png'}
 ];
-const brandByCode = new Map(watchBrands.flatMap(b => b[1].map(code => [String(code), b])));
-const brandKey = s => normalizeTrailerTitle(s.replace(/\+/g,' plus ')).replace(/ /g,'').replace(/plusplus$/,'plus');
-const aliases = {amazonprimevideo:'Prime Video',amazonvideo:'Prime Video',max:'HBO Max',
-  movistarplus:'Movistar Plus+',appletvplus:'Apple TV',appletvstore:'Apple TV'};
-// Iconos del plan principal de TMDB para las fichas que solo incluyen una variante.
-const mainWatchLogos = {
-  netflix:'/rK1KljqmbvO9HQa1PBFLILWah72.png', primevideo:'/gMZdpavHmxFNnLpMHwVxfqeux2g.png',
-  movistarplus:'/53JKjrhdG4z8DQ4pfdbHoAgPWeO.png', appletv:'/v9SnyvYt0U3KGgBH3Sbh3z4yODe.png',
-  hbomax:'/skypuy7SXuugIQeYg0IglmzoKaS.png', filmin:'/pQ3G3Ts5SWjy3Ds4Y6QZWoZFAKJ.png'
-};
+const brandByCode = new Map(), brandByName = new Map();
+const brandKey = s => String(s || '').toLowerCase().normalize('NFD')
+  .replace(/[\u0300-\u036f]/g,'').replace(/\+/g,' plus ')
+  .replace(/[^a-z0-9]/g,'').replace(/plusplus$/,'plus');
+for (const brand of watchBrands) {
+  for (const id of brand.codes) brandByCode.set(String(id),brand);
+  for (const key of [brand.key,brandKey(brand.name),...(brand.aliases || [])]) brandByName.set(key,brand);
+}
+
 function watchServices(entry) {
   const brands = new Map();
   for (const kind of Object.keys(watchLabels)) {
     for (const row of entry?.groups?.[kind] || []) {
-      const known = brandByCode.get(row.code);
-      const plain = row.name.replace(/ (?:Amazon channel|Apple TV channel)$/i,'')
-        .replace(/ (?:standard with ads|with ads|estándar con anuncios|con anuncios|ficción total)$/i,'').trim();
-      const name = known?.[0] || (Object.hasOwn(aliases, brandKey(plain)) ? aliases[brandKey(plain)] : plain);
-      const key = brandKey(name);
-      const service = brands.get(key) || {key, name, codes:[], kinds:[], logo:'', mainCode:known?.[1][0]};
+      const code = String(row.code);
+      // Si cambia un ID, aceptar solo nombres completos de la lista. Un canal
+      // de otra marca dentro de Amazon no equivale a Prime Video.
+      const plain = String(row.name || '').trim().replace(/ (?:Amazon channel|Apple TV channel)$/i,'')
+        .replace(/ (?:standard with ads|with ads|estándar con anuncios|con anuncios|ficción total)$/i,'');
+      const brand = brandByCode.get(code) || brandByName.get(brandKey(plain));
+      if (!brand) continue;
+      const {key,name} = brand;
+      const service = brands.get(key) || {key,name,codes:[],kinds:[],logo:'',mainLogo:brand.logo,mainCode:brand.codes[0]};
       if (!service.kinds.includes(kind)) service.kinds.push(kind);
-      if (!service.codes.includes(row.code)) service.codes.push(row.code);
-      if (row.logo && (!service.logo || String(known?.[1][0]) === row.code)) service.logo = row.logo;
-      brands.set(key, service);
+      if (!service.codes.includes(code)) service.codes.push(code);
+      if (row.logo && (!service.logo || String(service.mainCode) === code)) service.logo = row.logo;
+      brands.set(key,service);
     }
   }
-  return [...brands.values()];
+  return watchBrands.map(brand => brands.get(brand.key)).filter(Boolean);
 }
+
 
 // Se comparte la consulta de Wikidata con el buscador de tráileres. El filtro
 // nunca necesita estas peticiones extra ni transmite la biblioteca a terceros.
@@ -3949,7 +3963,7 @@ function renderWatch(target, item, entry, type, id, services, links) {
   }
   const via = entry.link ? '<a href="' + E(entry.link) + '" target="_blank" rel="noopener noreferrer" aria-label="Consultar JustWatch en TMDB">JustWatch ↗</a>' : '<span>JustWatch</span>';
   target.innerHTML = '<div class="wp-head"><strong>Dónde ver · España</strong>' + via + '</div>' +
-    (services.length ? '<div class="wp-list"></div>' : '<p class="wp-empty">Sin plataformas confirmadas en España.</p>');
+    (services.length ? '<div class="wp-list"></div>' : '<p class="wp-empty">Sin disponibilidad confirmada en las plataformas seleccionadas.</p>');
   const list = target.querySelector('.wp-list');
   for (const service of services) {
     const anchor = document.createElement('a');
@@ -3958,16 +3972,17 @@ function renderWatch(target, item, entry, type, id, services, links) {
     anchor.rel = 'noopener noreferrer';
     anchor.dataset.brand = service.key;
     anchor.dataset.initial = service.name[0];
-    if (service.logo) {
+    if (service.logo || service.mainLogo) {
       const img = document.createElement('img');
       img.alt = '';
       const base = 'https://image.tmdb.org/t/p/w92';
-      const mainLogo = !service.codes.includes(String(service.mainCode)) && mainWatchLogos[service.key];
+      const main = service.codes.includes(String(service.mainCode)) ? service.logo : service.mainLogo;
+      const logos = [...new Set([main,service.mainLogo,service.logo].filter(Boolean))];
       img.onerror = () => {
-        if (img.src === base + service.logo) img.remove();
-        else img.src = base + service.logo;
+        if (logos.length) img.src = base + logos.shift();
+        else img.remove();
       };
-      img.src = base + (mainLogo || service.logo);
+      img.src = base + logos.shift();
       anchor.append(img);
     }
     list.append(anchor);
@@ -4064,7 +4079,7 @@ function paintPlatformMenu() {
   if (!d || !idx || !anchor) return;
   const options = d.querySelector('.wp-options');
   const selected = currentPlatform();
-  const choices = [...idx.counts.values()].sort((a,b) => a.name.localeCompare(b.name,'es'));
+  const choices = watchBrands.map(brand => idx.counts.get(brand.key)).filter(Boolean);
   const focusKey = options.contains(document.activeElement) ? document.activeElement.dataset.key : null;
   const pos = options.scrollTop;
   const frag = document.createDocumentFragment();
@@ -4095,7 +4110,7 @@ function paintPlatformMenu() {
     retry.textContent = 'Reintentar';
     retry.onclick = () => { ensurePlatformIndex(true,true); paintPlatformMenu(); };
     state.append(retry);
-  } else state.textContent = choices.length ? 'España · JustWatch' : 'Sin plataformas confirmadas en España';
+  } else state.textContent = choices.length ? 'España · JustWatch' : 'Sin disponibilidad confirmada en las plataformas seleccionadas';
   placeSortMenu(d,anchor);
 }
 function refreshPlatformView(idx, immediate = false) {
@@ -5371,6 +5386,7 @@ function rd() {
 }
 
 const u = () => {
+  syncFeatureScore();
   let e = $('#sa');
   if (e) e.textContent = fm(SA(ed));
   ed.seasons.forEach((s, i) => {
@@ -5382,10 +5398,31 @@ const u = () => {
 const SE = () => {
   let n1 = ed.seasons.length == 1;
   let mv = (id, v) => `<label>Nota media<div class="mv" id="${id}">${fm(v)}</div></label>`;
-  return `<div class="row2"><label>Nota<input inputmode="decimal" value="${ed.m ?? ''}" oninput="ed.m=n(this.value);u()"></label>${mv('sa', SA(ed))}</div><label>Temporadas<input inputmode="numeric" value="${ed.seasons.length}" onchange="ts(this.value)"></label><p class="su" style="font-size:12px;margin:2px 0 6px">La nota media aparece cuando todos los capítulos y temporadas tienen nota.</p>` +
+  return `<div class="row2"><label>Nota<input id="series-score" inputmode="decimal" value="${ed.m ?? ''}" oninput="ed.m=n(this.value);u()"></label>${mv('sa', SA(ed))}</div><label>Temporadas<input inputmode="numeric" value="${ed.seasons.length}" onchange="ts(this.value)"></label><p class="su" style="font-size:12px;margin:2px 0 6px">La nota media aparece cuando todos los capítulos y temporadas tienen nota.</p>` +
     ed.seasons.map((s, i) => `<div class="se"><div class="row2"><b>Temporada ${i + 1}</b><button class="sm" onclick="ae(${i})">+ capítulo</button><button class="sm" onclick="ds(${i})">✕</button></div>${n1 ? '' : `<div class="row2"><label>Nota<input inputmode="decimal" value="${s.m ?? ''}" oninput="ed.seasons[${i}].m=n(this.value);u()"></label>${mv('sm' + i, EA(s))}</div>`}${s.eps.map((e, j) => `<div class="ep"><span>Capítulo ${j + 1}</span><input class="n" inputmode="decimal" value="${e.s ?? ''}" oninput="ed.seasons[${i}].eps[${j}].s=n(this.value);u()"><button class="sm" onclick="de(${i},${j})">✕</button></div>`).join('')}</div>`).join('') +
     `<button class="btn alt" onclick="asn()">+ Temporada</button>`;
 };
+
+function syncFeatureScore() {
+  const button = $('#feature-score');
+  if (!button || !ed) return;
+  const value = ed.type === 's' ? sc(ed) : n($('#fn').value);
+  button.hidden = value == null;
+  if (button.hidden) return;
+  const score = fm(value);
+  button.querySelector('b').textContent = score;
+  const label = ed.type === 's' && ed.m == null ? 'Nota media' : 'Tu nota';
+  button.setAttribute('aria-label',label + ', ' + score + ' de 10. Ir a la nota');
+}
+
+function focusFeatureScore() {
+  const field = $('#fn') || $('#series-score');
+  if (!field) return;
+  field.focus({preventScroll:true});
+  field.select();
+  field.scrollIntoView({block:'center'});
+}
+
 
 let titleObserver;
 function fitMovieTitle() {
@@ -5422,7 +5459,13 @@ function E2() {
 ${x.id ? '' : `<div class="row2" style="margin-top:10px"><button class="chip${s ? '' : ' on'}" onclick="ty('m')">Película</button><button class="chip${s ? ' on' : ''}" onclick="ty('s')">Serie</button></div>`}
 <div class="feature-head">
 <div class="hd"><button type="button" id="tr-sound" hidden></button><button type="button" aria-label="Cerrar ficha" class="x" onclick="cl()">✕</button></div>
+<div class="feature-info">
 <div class="tmdb-w"><textarea id="ft" class="ttl" rows="1" placeholder="Título" oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px';tmdbSearch(this.value)" onkeydown="if(event.key=='Enter'){event.preventDefault();$('#tmdb-dd').style.display='none';this.blur()}else if(event.key=='Escape'){$('#tmdb-dd').style.display='none'}">${E(x.title)}</textarea><div id="tmdb-dd" class="tmdb-dd"></div></div>
+<button type="button" class="feature-score" id="feature-score" hidden onclick="focusFeatureScore()" title="Ir a la nota">
+  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M11 2.6a1.1 1.1 0 0 1 2 0l2.7 5.5 6.1.9a1.1 1.1 0 0 1 .6 1.9L18 15.2l1 6a1.1 1.1 0 0 1-1.6 1.2L12 19.5l-5.4 2.9A1.1 1.1 0 0 1 5 21.2l1-6-4.4-4.3A1.1 1.1 0 0 1 2.2 9l6.1-.9Z"/></svg>
+  <b></b><span>/ 10</span>
+</button>
+</div>
 <div class="cvr"><div class="pw"><div class="pv" id="pv" onclick="pk()">${x.cover ? `<img src="${x.cover}" alt="">` : '<span class="plus">+</span>'}</div><div id="pm" class="pm"><button onclick="vc()">Ver portada</button><button onclick="cc()">Cambiar portada</button><button onclick="qc()">Quitar portada</button></div></div><input id="fl" type="file" accept="image/*" hidden onchange="pc(this)"></div>
 </div>
 ${postersHtml}
@@ -5445,11 +5488,12 @@ ${postersHtml}
 <p class="su" style="margin:12px 0 4px">Actores principales</p><div class="tb" onclick="$('#faca').focus()"><span id="tga">${TG('a')}</span><input id="faca" onkeydown="ak(event,'a')" onblur="ab('a')" enterkeyhint="done" autocomplete="off"></div><p id="th" class="su" style="font-size:12px;margin:4px 0 0;display:${x.ca.length ? 'block' : 'none'}">Toca un nombre para elegir su rol (<b>protagonista</b> en tono intenso, <b>co-protagonista</b> en tono medio) o editarlo. Arrástralo para cambiar el orden.</p>
 <label>Reseña<textarea id="fr" rows="3">${E(x.rev)}</textarea></label>
 <label>Estado<select id="fs">${statusOptions}</select></label>
-${s ? SE() : I('fn', 'Nota', x.score ?? '', 'inputmode="decimal"')}
+${s ? SE() : I('fn', 'Nota', x.score ?? '', 'inputmode="decimal" oninput="syncFeatureScore()"')}
 <div class="row2" style="margin-top:16px"><button class="btn" onclick="sv()">Guardar</button>${x.id ? '<button class="btn alt" onclick="dl()">Eliminar</button>' : ''}</div></div>`;
 
   titleObserver?.disconnect();
   fitMovieTitle();
+  syncFeatureScore();
   if (window.ResizeObserver) {
     let width = $('#ft').clientWidth;
     titleObserver = new ResizeObserver(() => {
