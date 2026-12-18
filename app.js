@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v65 · Filtro y enlaces de plataformas';
+const VER = 'v66 · Mejora de códiog interno';
 const TR_VER = 10;
 
 const AVATAR_COLORS = [
@@ -38,7 +38,7 @@ let D = [], USERS = [], curUser = null, legacyData = null, localCandidates = [];
 let cloudSession = null, syncState = CLOUD_ENABLED ? 'idle' : 'local', lastSyncMsg = '', syncBusy = false, cloudLoaded = false;
 let tab = 'l', prevTab = 'l', f = 'all', sort = 'new', sortBy = { all: 'new', m: 'new', s: 'new' }, sortMenuKey = '', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
 
-// ===== Estado social (Amigos, seguidores y perfil de amigo) =====
+// Estado social (Amigos, seguidores y perfil de amigo)
 const emptySocialState = () => ({
   loaded: false,
   loading: false,
@@ -2553,7 +2553,7 @@ document.addEventListener('visibilitychange', () => {
 
 function ISTY() {
   if (!$('#tgst')) {
-    ['https://itunes.apple.com', 'https://video-ssl.itunes.apple.com', 'https://api.themoviedb.org', 'https://www.wikidata.org'].forEach(href => {
+    ['https://itunes.apple.com', 'https://video-ssl.itunes.apple.com', 'https://kino.b25f5j6svy.workers.dev', 'https://www.wikidata.org'].forEach(href => {
       let lk = document.createElement('link');
       lk.rel = 'preconnect';
       lk.href = href;
@@ -3566,14 +3566,9 @@ async function im() {
   }
 }
 
-// ===== Integración TMDB + Tráiler =====
+//  Integración TMDB + Tráiler
 let tmdbTimer = null, tmdbSelection = 0;
-
-const getTmdbToken = () =>
-  (typeof TMDB_TOKEN !== 'undefined' && TMDB_TOKEN) ||
-  localStorage.getItem('kino_tmdb_token') ||
-  '';
-
+const TMDB_API = 'https://kino.b25f5j6svy.workers.dev/3/';
 // La disponibilidad cambia según el país y el día. No se guarda dentro de las
 // fichas personales ni se sincroniza con Supabase.
 const WATCH_REGION = 'ES';
@@ -3582,15 +3577,14 @@ const watchCache = new Map(), watchJobs = new Map(), tmdbMatches = new Map();
 let watchRetryAt = 0;
 
 async function catalogueRequest(path, paced = false) {
-  const token = getTmdbToken();
-  if (!token || !navigator.onLine || Date.now() < watchRetryAt) return null;
+  if (!navigator.onLine || Date.now() < watchRetryAt) return null;
   if (paced) await pacePlatformQuery();
   if (Date.now() < watchRetryAt) return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5200);
   try {
-    const response = await fetch('https://api.themoviedb.org/3/' + path, {
-      headers: { Authorization: 'Bearer ' + token }, signal: controller.signal, credentials: 'omit'
+    const response = await fetch(TMDB_API + path, {
+      signal: controller.signal, credentials: 'omit'
     });
     if (response.status === 429) {
       watchRetryAt = Date.now() + 1000 * (Number(response.headers.get('Retry-After')) || 30);
@@ -4816,14 +4810,10 @@ function tmdbSearch(val) {
     return;
   }
   tmdbTimer = setTimeout(async () => {
-    let tk = getTmdbToken();
-    if (!tk) return;
     dd.style.display = 'block';
     dd.innerHTML = '<div style="padding:12px;font-size:13px;color:var(--m)">Buscando…</div>';
     try {
-      let res = await fetch(`https://api.themoviedb.org/3/search/multi?query=${encodeURIComponent(qTxt)}&language=es-ES`, {
-        headers: { Authorization: `Bearer ${tk}` }
-      });
+      let res = await fetch(`${TMDB_API}search/multi?query=${encodeURIComponent(qTxt)}&language=es-ES`);
       if (!res.ok) throw 0;
       let data = await res.json();
       let items = (data.results || []).filter(x => x.media_type === 'movie' || x.media_type === 'tv').slice(0, 8);
@@ -4849,17 +4839,13 @@ function tmdbSearch(val) {
 
 async function tmdbPick(tmdbId, mediaType) {
   clearTimeout(tmdbTimer);
-  let tk = getTmdbToken();
-  if (!tk) return toast('Falta el token de TMDB');
   let dd = $('#tmdb-dd');
   if (dd) dd.style.display = 'none';
   toast('Cargando ficha…');
   const selection = ++tmdbSelection;
   const current = ed;
   try {
-    const res = await fetch(`https://api.themoviedb.org/3/${mediaType}/${tmdbId}?language=es-ES&append_to_response=credits,images,videos,external_ids,watch/providers&include_image_language=es,en,null`, {
-      headers: { Authorization: `Bearer ${tk}` }
-    });
+    const res = await fetch(`${TMDB_API}${mediaType}/${tmdbId}?language=es-ES&append_to_response=credits,images,videos,external_ids,watch/providers&include_image_language=es,en,null`);
     if (!res.ok) throw 0;
     const f = await res.json();
     if (!ed || ed !== current || selection !== tmdbSelection) return;
@@ -4960,15 +4946,12 @@ async function getTrailerMatches(item, selected, job) {
     }, true).catch(() => {});
   }, 350);
   job.stopQuickSearch = () => clearTimeout(quickSearch);
-  const token = getTmdbToken();
-  const base = 'https://api.themoviedb.org/3/';
+  const base = TMDB_API;
   const type = item.type === 's' ? 'tv' : 'movie';
-  const fetchTmdb = path => token
-    ? trailerJson(base + path, { Authorization: `Bearer ${token}` }, 3800)
-    : Promise.resolve(null);
+  const fetchTmdb = path => trailerJson(base + path, {}, 3800);
   let id = selected?.id || item.tmdbId;
   let hit = selected;
-  if (!id && token) {
+  if (!id) {
     hit = await matchTmdbTitle(item);
     id = hit?.id;
   }
