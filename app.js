@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v57 · Amigos, seguidores y reseñas';
+const VER = 'v58 · Perfiles y solicitudes';
 const TR_VER = 9;
 
 const isTouchMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
@@ -52,6 +52,8 @@ const emptySocialState = () => ({
   following: [], // { userId, status, createdAt }
   followers: [], // { userId, status, createdAt }
   requests: [],  // { userId, status: 'pending', createdAt }
+  responding: new Set(),
+  loadId: 0,
   tab: 'following',
   searchQ: '',
   searchResults: [],
@@ -260,7 +262,7 @@ const saveUsers = async () => {
   try {
     await dbPut(USERS_KEY, USERS);
   } catch (e) {
-    toast('No se pudo guardar el usuario');
+    toast('No se pudo guardar el perfil');
   }
 };
 
@@ -636,10 +638,13 @@ async function syncPullCloud(silent = true) {
     }
     setSyncStatus('ok', formatNowTime());
     R();
-    if (!silent) toast('Biblioteca sincronizada');
+    if (!silent) {
+      await loadSocialData(true, true);
+      toast(social.err ? 'Biblioteca sincronizada. Revisa el apartado Amigos.' : 'Datos sincronizados');
+    }
   } catch (e) {
     setSyncStatus(navigator.onLine ? 'error' : 'offline', e.message);
-    if (!silent) toast('No se pudo sincronizar ahora');
+    if (!silent) toast('No se pudieron sincronizar los datos');
   }
 }
 
@@ -703,7 +708,11 @@ async function migrateLocalToCloud() {
 }
 
 window.addEventListener('online', () => {
-  if (CLOUD_ENABLED && cloudSession && curUser) syncPullCloud(true);
+  if (CLOUD_ENABLED && cloudSession && curUser) syncPullCloud(true).then(() => loadSocialData(true));
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && curUser && cloudSession) loadSocialData(true);
 });
 
 async function hashPin(pin) {
@@ -745,15 +754,13 @@ const userGrad = u => {
 const userInitial = u => E((u?.name || u?.handle || 'U').trim().slice(0, 1).toUpperCase());
 
 function normalizeProfileRow(r) {
-  let u = {
+  return {
     id: r.id,
-    name: r.name || r.handle || 'Usuario',
-    handle: r.handle || 'usuario',
+    name: r.name || r.handle || 'Cinéfilo',
+    handle: r.handle || 'cinefilo',
     colorIdx: r.color_idx ?? r.colorIdx ?? 0,
     isPrivate: !!r.is_private
   };
-  socialUsersById[u.id] = u;
-  return u;
 }
 
 function isMissingPrivacyColErr(e) {
@@ -761,7 +768,7 @@ function isMissingPrivacyColErr(e) {
   return e?.code === '42703' || (msg.includes('is_private') && msg.includes('column'));
 }
 
-async function sbFetchProfilesByIds(ids) {
+async function sbFetchProfilesByIds(ids, state = social) {
   let unique = [...new Set((ids || []).filter(Boolean))];
   if (!unique.length) return [];
   const CHUNK = 40;
@@ -773,13 +780,14 @@ async function sbFetchProfilesByIds(ids) {
       rows = await sbRest(`/rest/v1/kino_profiles?id=in.(${list})&select=id,name,handle,color_idx,is_private`);
     } catch (e) {
       if (isMissingPrivacyColErr(e)) {
-        social.privacySupported = false;
+        state.privacySupported = false;
         rows = await sbRest(`/rest/v1/kino_profiles?id=in.(${list})&select=id,name,handle,color_idx`);
       } else {
         throw e;
       }
     }
-    if (Array.isArray(rows)) rows.forEach(r => all.push(normalizeProfileRow(r)));
+    if (state !== social) return [];
+    if (Array.isArray(rows)) rows.filter(r => r?.id && r.handle).forEach(r => all.push(normalizeProfileRow(r)));
   }
   return all;
 }
@@ -793,57 +801,114 @@ function getAcceptedFollowingIds() {
   return social.following.filter(x => x.status === 'accepted').map(x => x.userId);
 }
 
-async function loadSocialData(silent = true) {
+function canOpenSocialProfile(id) {
+  return getFollowRelation(id) === 'accepted' || social.followers.some(x => x.userId === id);
+}
+
+function missingSocialRpc(e) {
+  return e.code === 'PGRST202' || (e.status === 404 && !e.code);
+}
+
+async function fetchSocialRows(uid, state) {
+  const order = 'order=created_at.desc,follower_id,following_id';
+  const user = encodeURIComponent(uid);
+  const legacy = `/rest/v1/kino_follows?or=(follower_id.eq.${user},following_id.eq.${user})&select=follower_id,following_id,status,created_at&${order}`;
+  let path = `/rest/v1/rpc/kino_social_connections?${order}`;
+  let rows = [];
+  const limit = 500;
+  while (state === social) {
+    let batch;
+    try {
+      batch = await sbRest(`${path}&limit=${limit}&offset=${rows.length}`);
+    } catch (e) {
+      // Las instalaciones anteriores a v58 aún consultan las dos tablas por separado.
+      if (path === legacy || !missingSocialRpc(e)) throw e;
+      path = legacy;
+      rows = [];
+      continue;
+    }
+    if (!Array.isArray(batch)) throw new Error('No se pudo leer la lista de amigos.');
+    rows.push(...batch);
+    if (batch.length < limit) break;
+  }
+  return rows;
+}
+
+async function loadSocialData(silent = true, force = false) {
   if (!CLOUD_ENABLED || !cloudSession || !curUser) return;
-  if (social.loading) return;
+  if (social.loading && !force) return;
   if (!navigator.onLine) {
     if (!silent) toast('Sin conexión');
     return;
   }
-  let uid = curUser.id;
-  social.loading = true;
-  social.err = '';
-  if (!silent && tab === 'u') renderFriendsCardIntoDom();
+  const state = social;
+  const uid = curUser.id;
+  const loadId = ++state.loadId;
+  const current = () => state === social && loadId === state.loadId && curUser?.id === uid;
+  state.loading = true;
+  state.err = '';
+  if (tab === 'u') renderFriendsCardIntoDom();
 
   try {
-    let rows = await sbRest(`/rest/v1/kino_follows?or=(follower_id.eq.${encodeURIComponent(uid)},following_id.eq.${encodeURIComponent(uid)})&select=follower_id,following_id,status,created_at&order=created_at.desc`);
-    let following = [];
-    let followers = [];
-    let requests = [];
-    let needIds = [];
-
-    (Array.isArray(rows) ? rows : []).forEach(r => {
-      if (r.follower_id === uid) {
-        following.push({ userId: r.following_id, status: r.status || 'pending', createdAt: r.created_at || '' });
-        needIds.push(r.following_id);
-      } else if (r.following_id === uid) {
-        if (r.status === 'accepted') {
-          followers.push({ userId: r.follower_id, status: 'accepted', createdAt: r.created_at || '' });
-          needIds.push(r.follower_id);
-        } else if (r.status === 'pending') {
-          requests.push({ userId: r.follower_id, status: 'pending', createdAt: r.created_at || '' });
-          needIds.push(r.follower_id);
-        }
+    const rows = await fetchSocialRows(uid, state);
+    if (!current()) return;
+    const following = [], followers = [], requests = [];
+    const profiles = new Map(), needIds = new Set();
+    for (const r of rows) {
+      const outgoing = r.follower_id === uid;
+      if (!outgoing && r.following_id !== uid) continue;
+      const userId = outgoing ? r.following_id : r.follower_id;
+      if (!userId || userId === uid || !['pending', 'accepted'].includes(r.status)) continue;
+      const list = outgoing ? following : r.status === 'accepted' ? followers : requests;
+      list.push({ userId, status: r.status, createdAt: r.created_at || '' });
+      if (r.profile?.id === userId && r.profile.handle) {
+        profiles.set(userId, normalizeProfileRow(r.profile));
+      } else {
+        needIds.add(userId);
       }
-    });
-
-    if (needIds.length) {
-      await sbFetchProfilesByIds(needIds);
     }
 
-    social.following = following;
-    social.followers = followers;
-    social.requests = requests;
-    social.loaded = true;
-    social.err = '';
+    // Un perfil ausente o restringido no debe ocultar la relación ni las otras fichas.
+    if (needIds.size) {
+      try {
+        const extra = await sbFetchProfilesByIds([...needIds], state);
+        extra.forEach(u => profiles.set(u.id, u));
+      } catch (e) {
+        // La fila conserva sus acciones y ofrece reintentar la consulta.
+      }
+    }
+    if (!current()) return;
+    const hadAccess = friendView && getFollowRelation(friendView.user.id) === 'accepted';
+    profiles.forEach(u => { socialUsersById[u.id] = u; });
+    Object.assign(state, { following, followers, requests, loaded: true });
+    const allowed = new Set(getAcceptedFollowingIds());
+    for (const id of Object.keys(friendItemsCache)) {
+      if (!allowed.has(id)) delete friendItemsCache[id];
+    }
+    if (tab === 'fp' && friendView) {
+      const id = friendView.user.id;
+      if (!allowed.has(id)) closeFriendItemModal();
+      if (!canOpenSocialProfile(id)) {
+        friendView = null;
+        tab = 'u';
+      } else {
+        friendView.user = socialUsersById[id] || friendView.user;
+        if (!allowed.has(id)) friendView.items = [];
+      }
+      R();
+      if (!hadAccess && allowed.has(id)) loadFriendProfileItems(id);
+    }
   } catch (e) {
-    social.err = e.status === 404 || e.code === '42P01'
+    if (!current()) return;
+    state.err = e.status === 404 || e.code === '42P01'
       ? 'Aún falta configurar el apartado de amigos en Supabase.'
-      : (e.message || 'No se pudo cargar la lista de amigos.');
-    if (!silent) toast(social.err);
+      : 'No se pudieron actualizar los amigos. Vuelve a intentarlo.';
+    if (!silent) toast(state.err);
   } finally {
-    social.loading = false;
-    if (tab === 'u') renderFriendsCardIntoDom();
+    if (current()) {
+      state.loading = false;
+      renderFriendsCardIntoDom();
+    }
   }
 }
 
@@ -851,17 +916,11 @@ function socSearchInput(val) {
   social.searchQ = val;
   clearTimeout(socialSearchTimer);
   let clean = normHandle(val);
-  if (!clean) {
+  if (clean.length < 2) {
     social.searchResults = [];
     social.searchDone = false;
     social.searchErr = '';
     social.searching = false;
-    renderSocSearchResultsIntoDom();
-    return;
-  }
-  if (clean.length < 2) {
-    social.searchDone = false;
-    social.searchErr = '';
     renderSocSearchResultsIntoDom();
     return;
   }
@@ -870,11 +929,14 @@ function socSearchInput(val) {
 
 async function runSocialSearch(fromSubmit = true) {
   if (!CLOUD_ENABLED || !cloudSession || !curUser) return;
+  clearTimeout(socialSearchTimer);
+  const state = social;
   let inp = $('#soc-q');
   if (inp) social.searchQ = inp.value;
   let term = normHandle(social.searchQ);
+  const current = () => state === social && term === normHandle(state.searchQ);
   if (!term || term.length < 2) {
-    if (fromSubmit) toast('Escribe al menos 2 caracteres del @usuario');
+    if (fromSubmit) toast('Escribe al menos 2 caracteres del @cinéfilo');
     return;
   }
   if (!navigator.onLine) {
@@ -902,7 +964,7 @@ async function runSocialSearch(fromSubmit = true) {
         rows = await sbRest(`/rest/v1/kino_profiles?handle=ilike.${pat}&select=id,name,handle,color_idx,is_private&limit=15`);
       } catch (e2) {
         if (isMissingPrivacyColErr(e2)) {
-          social.privacySupported = false;
+          state.privacySupported = false;
           rows = await sbRest(`/rest/v1/kino_profiles?handle=ilike.${pat}&select=id,name,handle,color_idx&limit=15`);
         } else {
           throw e2;
@@ -910,17 +972,22 @@ async function runSocialSearch(fromSubmit = true) {
       }
     }
 
+    if (!current()) return;
     social.searchResults = (Array.isArray(rows) ? rows : [])
       .filter(r => r && r.id && r.id !== curUser.id)
       .map(normalizeProfileRow);
+    social.searchResults.forEach(u => { socialUsersById[u.id] = u; });
     social.searchDone = true;
   } catch (e) {
+    if (!current()) return;
     social.searchResults = [];
     social.searchDone = true;
     social.searchErr = e.message || 'No se pudo buscar ahora.';
   } finally {
-    social.searching = false;
-    renderSocSearchResultsIntoDom();
+    if (current()) {
+      social.searching = false;
+      renderFriendsCardIntoDom();
+    }
   }
 }
 
@@ -968,14 +1035,17 @@ async function socFollowById(targetId) {
     return;
   }
 
+  const state = social;
   let target = socialUsersById[targetId];
   if (!target) {
     try {
       let fetched = await sbFetchProfilesByIds([targetId]);
+      if (state !== social) return;
       target = fetched[0];
+      if (target) socialUsersById[targetId] = target;
     } catch (e) {}
   }
-  if (!target) return toast('Usuario no encontrado');
+  if (!target) return toast('Cinéfilo no encontrado');
 
   if (!navigator.onLine) return toast('Sin conexión');
   let desiredStatus = target.isPrivate ? 'pending' : 'accepted';
@@ -994,7 +1064,14 @@ async function socFollowById(targetId) {
         updated_at: new Date().toISOString()
       })
     });
-    let realStatus = (Array.isArray(saved) && saved[0]?.status) ? saved[0].status : desiredStatus;
+    if (state !== social) return;
+    const realStatus = saved?.[0]?.status;
+    if (!['pending', 'accepted'].includes(realStatus)) {
+      await loadSocialData(true, true);
+      return toast('No se pudo confirmar el seguimiento.');
+    }
+    state.loadId++;
+    state.loading = false;
     social.following = social.following.filter(x => x.userId !== targetId);
     social.following.unshift({ userId: targetId, status: realStatus, createdAt: new Date().toISOString() });
     if (realStatus === 'pending') {
@@ -1003,66 +1080,90 @@ async function socFollowById(targetId) {
       toast(`Ahora sigues a @${target.handle}`);
     }
     renderFriendsCardIntoDom();
-    if (friendView && friendView.user?.id === targetId) R();
-  } catch (e) {
-    toast(e.message || 'No se pudo seguir a este usuario');
-  }
-}
-
-async function socAcceptRequest(fromId) {
-  if (!CLOUD_ENABLED || !cloudSession || !curUser || !fromId) return;
-  if (!navigator.onLine) return toast('Sin conexión');
-  try {
-    await sbRest(`/rest/v1/kino_follows?follower_id=eq.${encodeURIComponent(fromId)}&following_id=eq.${encodeURIComponent(curUser.id)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-      body: JSON.stringify({ status: 'accepted', updated_at: new Date().toISOString() })
-    });
-    let req = social.requests.find(x => x.userId === fromId);
-    social.requests = social.requests.filter(x => x.userId !== fromId);
-    if (!social.followers.some(x => x.userId === fromId)) {
-      social.followers.unshift({ userId: fromId, status: 'accepted', createdAt: req?.createdAt || new Date().toISOString() });
+    if (friendView && friendView.user?.id === targetId) {
+      R();
+      if (realStatus === 'accepted') await loadFriendProfileItems(targetId);
     }
-    let u = socialUsersById[fromId];
-    toast(u ? `Has aceptado a @${u.handle}` : 'Solicitud aceptada');
-    renderFriendsCardIntoDom();
   } catch (e) {
-    toast(e.message || 'No se pudo aceptar la solicitud');
+    toast(e.message || 'No se pudo seguir a este cinéfilo');
   }
 }
 
-async function socRejectRequest(fromId) {
+async function saveRequestResponse(fromId, uid, accept) {
+  try {
+    const changed = await sbRest('/rest/v1/rpc/kino_respond_request', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_from: fromId, p_accept: accept })
+    });
+    return changed === true;
+  } catch (e) {
+    if (!missingSocialRpc(e)) throw e;
+  }
+  const filter = `follower_id=eq.${encodeURIComponent(fromId)}&following_id=eq.${encodeURIComponent(uid)}&status=eq.pending`;
+  const changed = await sbRest(`/rest/v1/kino_follows?${filter}&select=follower_id,following_id,status`, {
+    method: accept ? 'PATCH' : 'DELETE',
+    headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
+    body: accept ? JSON.stringify({ status: 'accepted', updated_at: new Date().toISOString() }) : undefined
+  });
+  return Array.isArray(changed) && changed.some(r =>
+    r.follower_id === fromId && r.following_id === uid && r.status === (accept ? 'accepted' : 'pending'));
+}
+
+async function respondToRequest(fromId, accept) {
   if (!CLOUD_ENABLED || !cloudSession || !curUser || !fromId) return;
   if (!navigator.onLine) return toast('Sin conexión');
+  const state = social;
+  const req = state.requests.find(x => x.userId === fromId);
+  if (!req || state.responding.has(fromId)) return;
+  state.responding.add(fromId);
+  renderFriendsCardIntoDom();
   try {
-    await sbRest(`/rest/v1/kino_follows?follower_id=eq.${encodeURIComponent(fromId)}&following_id=eq.${encodeURIComponent(curUser.id)}`, {
-      method: 'DELETE',
-      headers: { Prefer: 'return=minimal' }
-    });
-    social.requests = social.requests.filter(x => x.userId !== fromId);
-    toast('Solicitud rechazada');
-    renderFriendsCardIntoDom();
+    const changed = await saveRequestResponse(fromId, curUser.id, accept);
+    if (state !== social) return;
+    if (!changed) {
+      toast('No se pudo confirmar el cambio. Comprueba la solicitud.');
+      return;
+    }
+    state.requests = state.requests.filter(x => x.userId !== fromId);
+    if (accept) {
+      if (!state.followers.some(x => x.userId === fromId)) {
+        state.followers.unshift({ ...req, status: 'accepted' });
+      }
+      state.tab = 'followers';
+      const u = socialUsersById[fromId];
+      toast(u ? `Has aceptado a @${u.handle}` : 'Solicitud aceptada');
+    } else {
+      toast('Solicitud rechazada');
+    }
   } catch (e) {
-    toast(e.message || 'No se pudo rechazar la solicitud');
+    if (state === social) toast('No se pudo confirmar la respuesta. Revisa la solicitud.');
+  } finally {
+    if (state === social) {
+      state.responding.delete(fromId);
+      await loadSocialData(true, true);
+      if (state === social && !navigator.onLine) renderFriendsCardIntoDom();
+    }
   }
 }
 
 async function socDeleteFollowEdge(followerId, followingId) {
-  await sbRest(`/rest/v1/kino_follows?follower_id=eq.${encodeURIComponent(followerId)}&following_id=eq.${encodeURIComponent(followingId)}`, {
+  const rows = await sbRest(`/rest/v1/kino_follows?follower_id=eq.${encodeURIComponent(followerId)}&following_id=eq.${encodeURIComponent(followingId)}&select=follower_id,following_id`, {
     method: 'DELETE',
-    headers: { Prefer: 'return=minimal' }
+    headers: { Prefer: 'return=representation' }
   });
+  if (!rows?.length) throw new Error('No se pudo confirmar el cambio. Actualiza la lista.');
 }
 
 function openSocConfirmModal(action, targetId) {
   let u = socialUsersById[targetId];
-  let handle = u ? `@${E(u.handle)}` : 'este usuario';
+  let handle = u ? `@${E(u.handle)}` : 'este cinéfilo';
   closeSocConfirmModal();
   let cfg = action === 'cancel'
     ? { ti: '¿Cancelar solicitud?', tx: `Se retirará tu solicitud de seguimiento a <b>${handle}</b>.`, btn: 'Cancelar solicitud', cls: 'btn-danger' }
     : action === 'remove_follower'
     ? { ti: '¿Quitar seguidor?', tx: `<b>${handle}</b> dejará de ver tus valoraciones y Stats.`, btn: 'Quitar seguidor', cls: 'btn-danger' }
-    : { ti: '¿Dejar de seguir?', tx: `Dejarás de seguir a <b>${handle}</b> y no podrás ver su perfil.`, btn: 'Dejar de seguir', cls: 'btn-danger' };
+    : { ti: '¿Dejar de seguir?', tx: `Dejarás de seguir a <b>${handle}</b> y de ver sus valoraciones.`, btn: 'Dejar de seguir', cls: 'btn-danger' };
 
   let ov = document.createElement('div');
   ov.id = 'soc-ov';
@@ -1088,13 +1189,16 @@ async function execSocConfirm(action, targetId, btn) {
   if (!curUser || !targetId) return;
   if (!navigator.onLine) return toast('Sin conexión');
   if (btn) btn.disabled = true;
+  const state = social;
   try {
     if (action === 'remove_follower') {
       await socDeleteFollowEdge(targetId, curUser.id);
+      if (state !== social) return;
       social.followers = social.followers.filter(x => x.userId !== targetId);
       toast('Seguidor eliminado');
     } else {
       await socDeleteFollowEdge(curUser.id, targetId);
+      if (state !== social) return;
       social.following = social.following.filter(x => x.userId !== targetId);
       delete friendItemsCache[targetId];
       toast(action === 'cancel' ? 'Solicitud cancelada' : 'Has dejado de seguirle');
@@ -1104,8 +1208,8 @@ async function execSocConfirm(action, targetId, btn) {
       }
     }
     closeSocConfirmModal();
-    if (tab === 'u') renderFriendsCardIntoDom();
-    else R();
+    if (tab === 'u' && !document.getElementById('soc-card')) R();
+    await loadSocialData(true, true);
   } catch (e) {
     if (btn) btn.disabled = false;
     toast(e.message || 'No se pudo completar la acción');
@@ -1126,25 +1230,47 @@ function renderSocActionBtn(targetId, isSmall = false) {
 
 function renderSocSearchResultsHtml() {
   if (!CLOUD_ENABLED || !cloudSession) return '';
-  if (social.searching) return `<p class="su" style="margin:8px 2px 2px;font-size:13px">Buscando usuarios…</p>`;
+  if (social.searching) return `<p class="su" style="margin:8px 2px 2px;font-size:13px">Buscando cinéfilos…</p>`;
   if (social.searchErr) return `<p class="su" style="margin:8px 2px 2px;font-size:13px">${E(social.searchErr)}</p>`;
   if (!social.searchDone) return '';
   if (!social.searchResults.length) {
-    return `<p class="su" style="margin:8px 2px 2px;font-size:13px">No se encontró ningún usuario con «@${E(normHandle(social.searchQ))}».</p>`;
+    return `<p class="su" style="margin:8px 2px 2px;font-size:13px">No se encontró ningún cinéfilo con «@${E(normHandle(social.searchQ))}».</p>`;
   }
-  return `<div class="soc-res-list">${social.searchResults.map(u => {
-    let canOpen = getFollowRelation(u.id) === 'accepted';
-    return `<div class="acc-item soc-row${canOpen ? '' : ' no-open'}" data-uid="${E(u.id)}" onclick="${canOpen ? 'openFriendProfileById(this.dataset.uid)' : ''}">
-      <div class="acc-item-l">
-        <i class="u-av" style="background:${userGrad(u)}">${userInitial(u)}</i>
-        <div class="acc-item-tx">
-          <b>${E(u.name)}${u.isPrivate ? ` <span class="soc-lk" title="Cuenta privada">${SVG_LOCK}</span>` : ''}</b>
-          <small>@${E(u.handle)}${u.isPrivate ? ' · Privada' : ' · Pública'}</small>
-        </div>
-      </div>
-      ${renderSocActionBtn(u.id)}
-    </div>`;
-  }).join('')}</div>`;
+  return `<div class="soc-res-list">${social.searchResults.map(u => renderSocialRow(u.id, 'search')).join('')}</div>`;
+}
+
+function renderSocialRow(id, kind) {
+  const u = socialUsersById[id];
+  const request = kind === 'request';
+  const canOpen = u && canOpenSocialProfile(id);
+  const uid = E(id);
+  const pending = social.responding.has(id) ? ' disabled' : '';
+  let actions = '';
+  if (request) {
+    actions = `
+      <button type="button" class="soc-btn sm follow" data-uid="${uid}" onclick="respondToRequest(this.dataset.uid,true)"${pending}>Aceptar</button>
+      <button type="button" class="soc-btn sm muted" data-uid="${uid}" onclick="respondToRequest(this.dataset.uid,false)"${pending}>Rechazar</button>`;
+  } else {
+    if (u || getFollowRelation(id)) actions = renderSocActionBtn(id, kind !== 'search');
+    if (kind === 'followers') {
+      actions += `<button type="button" class="soc-ico-btn" title="Quitar seguidor" aria-label="Quitar seguidor" data-uid="${uid}" onclick="openSocConfirmModal('remove_follower',this.dataset.uid)">✕</button>`;
+    }
+  }
+
+  const details = kind === 'search' ? (u?.isPrivate ? ' · Privada' : ' · Pública') : canOpen ? ' · Ver perfil ›' : '';
+  const label = u ? `
+    <i class="u-av" style="background:${userGrad(u)}">${userInitial(u)}</i>
+    <span class="acc-item-tx">
+      <b>${E(u.name)}${u.isPrivate ? ` <span class="soc-lk" title="Cuenta privada">${SVG_LOCK}</span>` : ''}</b>
+      <small>@${E(u.handle)}${details}</small>
+    </span>` : `<span class="acc-item-tx"><b>Perfil no disponible</b><small>Reintentar</small></span>`;
+  const identity = canOpen || !u
+    ? `<button type="button" class="acc-item-l soc-person" data-uid="${uid}" onclick="${canOpen ? 'openFriendProfileById(this.dataset.uid)' : 'loadSocialData(false,true)'}">${label}</button>`
+    : `<div class="acc-item-l">${label}</div>`;
+  return `<div class="acc-item soc-row no-open" data-uid="${uid}">
+    ${identity}
+    <div class="soc-acts">${actions}</div>
+  </div>`;
 }
 
 function renderSocSearchResultsIntoDom() {
@@ -1152,157 +1278,90 @@ function renderSocSearchResultsIntoDom() {
   if (el) el.innerHTML = renderSocSearchResultsHtml();
 }
 
-function renderFriendsCardInnerHtml() {
-  if (!CLOUD_ENABLED || !cloudSession) {
-    return `
-      <div class="soc-hd"><b>Amigos</b></div>
-      <p class="su" style="margin:6px 0 0;font-size:13px;line-height:1.45">Activa la sincronización en la nube (Supabase) para buscar usuarios por @, seguir perfiles y ver sus valoraciones.</p>
-    `;
-  }
+function renderSocialSummary() {
+  if (!CLOUD_ENABLED || !cloudSession || !social.loaded) return '';
+  const incoming = social.followers.length;
+  const outgoing = getAcceptedFollowingIds().length;
+  return `<p><button type="button" class="acc-soc-ln" onclick="scrollToFriends('followers')">${incoming} ${incoming === 1 ? 'seguidor' : 'seguidores'}</button> · <button type="button" class="acc-soc-ln" onclick="scrollToFriends('following')">${outgoing} ${outgoing === 1 ? 'seguido' : 'seguidos'}</button></p>`;
+}
 
-  let acceptedFollowing = social.following.filter(x => x.status === 'accepted');
-  let pendingOutgoing = social.following.filter(x => x.status === 'pending');
-
-  let requestsHtml = social.requests.length ? `
+function renderSocialLists() {
+  const accepted = getAcceptedFollowingIds();
+  const outgoing = social.following.filter(x => x.status === 'pending');
+  const requests = social.requests.length ? `
     <div class="soc-req-box">
       <div class="soc-sub">Solicitudes pendientes <span class="soc-dot-badge">${social.requests.length}</span></div>
-      ${social.requests.map(r => {
-        let u = socialUsersById[r.userId];
-        if (!u) return '';
-        return `<div class="acc-item soc-row no-open">
-          <div class="acc-item-l">
-            <i class="u-av" style="background:${userGrad(u)}">${userInitial(u)}</i>
-            <div class="acc-item-tx">
-              <b>${E(u.name)}</b>
-              <small>@${E(u.handle)}</small>
-            </div>
-          </div>
-          <div class="soc-acts">
-            <button type="button" class="soc-btn sm follow" data-uid="${E(u.id)}" onclick="socAcceptRequest(this.dataset.uid)">Aceptar</button>
-            <button type="button" class="soc-btn sm muted" data-uid="${E(u.id)}" onclick="socRejectRequest(this.dataset.uid)">Rechazar</button>
-          </div>
-        </div>`;
-      }).join('')}
-    </div>
-  ` : '';
+      ${social.requests.map(x => renderSocialRow(x.userId, 'request')).join('')}
+    </div>` : '';
 
-  let listHtml = '';
+  let list = '';
   if (social.loading && !social.loaded) {
-    listHtml = `<p class="su" style="margin:10px 0 2px;font-size:13px">Cargando amigos…</p>`;
-  } else if (social.err) {
-    listHtml = `<p class="su" style="margin:10px 0 2px;font-size:13px;line-height:1.4">${E(social.err)}</p>`;
-  } else if (social.tab === 'following') {
-    let accHtml = acceptedFollowing.length
-      ? acceptedFollowing.map(x => {
-          let u = socialUsersById[x.userId];
-          if (!u) return '';
-          return `<div class="acc-item soc-row" data-uid="${E(u.id)}" onclick="openFriendProfileById(this.dataset.uid)">
-            <div class="acc-item-l">
-              <i class="u-av" style="background:${userGrad(u)}">${userInitial(u)}</i>
-              <div class="acc-item-tx">
-                <b>${E(u.name)}</b>
-                <small>@${E(u.handle)} · Ver perfil ›</small>
-              </div>
-            </div>
-            ${renderSocActionBtn(u.id, true)}
-          </div>`;
-        }).join('')
-      : `<p class="su" style="margin:10px 0 2px;font-size:13px">Todavía no sigues a nadie. Busca un @usuario arriba.</p>`;
-
-    let outHtml = pendingOutgoing.length ? `
-      <div class="soc-sub" style="margin-top:12px">Solicitudes enviadas (${pendingOutgoing.length})</div>
-      ${pendingOutgoing.map(x => {
-        let u = socialUsersById[x.userId];
-        if (!u) return '';
-        return `<div class="acc-item soc-row no-open">
-          <div class="acc-item-l">
-            <i class="u-av" style="background:${userGrad(u)}">${userInitial(u)}</i>
-            <div class="acc-item-tx">
-              <b>${E(u.name)} <span class="soc-lk" title="Cuenta privada">${SVG_LOCK}</span></b>
-              <small>@${E(u.handle)}</small>
-            </div>
-          </div>
-          ${renderSocActionBtn(u.id, true)}
-        </div>`;
-      }).join('')}
-    ` : '';
-
-    listHtml = accHtml + outHtml;
-  } else {
-    listHtml = social.followers.length
-      ? social.followers.map(x => {
-          let u = socialUsersById[x.userId];
-          if (!u) return '';
-          let canOpen = getFollowRelation(u.id) === 'accepted';
-          return `<div class="acc-item soc-row${canOpen ? '' : ' no-open'}" data-uid="${E(u.id)}" onclick="${canOpen ? 'openFriendProfileById(this.dataset.uid)' : ''}">
-            <div class="acc-item-l">
-              <i class="u-av" style="background:${userGrad(u)}">${userInitial(u)}</i>
-              <div class="acc-item-tx">
-                <b>${E(u.name)}</b>
-                <small>@${E(u.handle)}${canOpen ? ' · Ver perfil ›' : ''}</small>
-              </div>
-            </div>
-            <div class="soc-acts">
-              ${renderSocActionBtn(u.id, true)}
-              <button type="button" class="soc-ico-btn" title="Quitar seguidor" aria-label="Quitar seguidor" data-uid="${E(u.id)}" onclick="event.stopPropagation();openSocConfirmModal('remove_follower',this.dataset.uid)">✕</button>
-            </div>
-          </div>`;
-        }).join('')
-      : `<p class="su" style="margin:10px 0 2px;font-size:13px">Aún no tienes seguidores.</p>`;
+    list = '<p class="su soc-msg">Cargando amigos…</p>';
+  } else if (social.loaded || !social.err) {
+    if (social.tab === 'following') {
+      list = accepted.length
+        ? accepted.map(id => renderSocialRow(id, 'following')).join('')
+        : '<p class="su soc-msg">Todavía no sigues a nadie. Busca un @cinéfilo arriba.</p>';
+      if (outgoing.length) list += `
+        <div class="soc-sub" style="margin-top:12px">Solicitudes enviadas (${outgoing.length})</div>
+        ${outgoing.map(x => renderSocialRow(x.userId, 'outgoing')).join('')}`;
+    } else {
+      list = social.followers.length
+        ? social.followers.map(x => renderSocialRow(x.userId, 'followers')).join('')
+        : '<p class="su soc-msg">Aún no tienes seguidores.</p>';
+    }
   }
 
   return `
+    ${social.err ? `<p class="su soc-msg" role="status">${E(social.err)}</p>` : ''}
+    ${requests}
+    <div class="acc-tabs" style="margin-top:14px;margin-bottom:4px">
+      <button type="button" class="chip${social.tab === 'following' ? ' on' : ''}" onclick="selectSocialTab('following')">Seguidos (${accepted.length})</button>
+      <button type="button" class="chip${social.tab === 'followers' ? ' on' : ''}" onclick="selectSocialTab('followers')">Seguidores (${social.followers.length})</button>
+    </div>
+    <div id="soc-list">${list}</div>
+  `;
+}
+
+function renderFriendsCard() {
+  if (!CLOUD_ENABLED || !cloudSession) {
+    return `<div id="soc-card" class="acc-card">
+      <div class="soc-hd"><b>Amigos</b></div>
+      <p class="su soc-msg">Activa la sincronización en la nube para buscar cinéfilos por @, seguir perfiles y ver sus valoraciones.</p>
+    </div>`;
+  }
+  return `<div id="soc-card" class="acc-card">
     <div class="soc-hd">
       <b>Amigos</b>
       <button type="button" class="soc-ico-btn${social.loading ? ' spin' : ''}" onclick="loadSocialData(false)" title="Actualizar" aria-label="Actualizar amigos">${SVG_REFRESH}</button>
     </div>
     <form class="soc-srow" onsubmit="event.preventDefault();runSocialSearch(true)">
-      <input id="soc-q" type="search" value="${E(social.searchQ)}" placeholder="Buscar @usuario…" autocapitalize="none" autocorrect="off" autocomplete="off" oninput="socSearchInput(this.value)">
+      <input id="soc-q" type="search" value="${E(social.searchQ)}" placeholder="Buscar @cinéfilo…" aria-label="Buscar @cinéfilo" autocapitalize="none" autocorrect="off" autocomplete="off" oninput="socSearchInput(this.value)">
       <button type="submit" class="soc-btn follow">Buscar</button>
     </form>
     <div id="soc-res">${renderSocSearchResultsHtml()}</div>
-    ${requestsHtml}
-    <div class="acc-tabs" style="margin-top:14px;margin-bottom:4px">
-      <button type="button" class="chip${social.tab === 'following' ? ' on' : ''}" onclick="social.tab='following';renderFriendsCardIntoDom()">Seguidos (${acceptedFollowing.length})</button>
-      <button type="button" class="chip${social.tab === 'followers' ? ' on' : ''}" onclick="social.tab='followers';renderFriendsCardIntoDom()">Seguidores (${social.followers.length})</button>
-    </div>
-    <div id="soc-list">${listHtml}</div>
-  `;
+    <div id="soc-lists">${renderSocialLists()}</div>
+  </div>`;
 }
 
-function renderFriendsCard() {
-  return `<div id="soc-card" class="acc-card">${renderFriendsCardInnerHtml()}</div>`;
-}
-
+// Actualiza también las solicitudes y los contadores sin sustituir el buscador activo.
 function renderFriendsCardIntoDom() {
-  let card = document.getElementById('soc-card');
-  if (!card) return;
-  let activeEl = document.activeElement;
-  if (activeEl && activeEl.id === 'soc-q') {
-    let listEl = document.getElementById('soc-list');
-    if (listEl) {
-      let tmp = document.createElement('div');
-      tmp.innerHTML = renderFriendsCardInnerHtml();
-      let nextList = tmp.querySelector('#soc-list');
-      if (nextList) listEl.innerHTML = nextList.innerHTML;
-      let nextTabs = tmp.querySelector('.acc-tabs');
-      let curTabs = card.querySelector('.acc-tabs');
-      if (nextTabs && curTabs) curTabs.innerHTML = nextTabs.innerHTML;
-      renderSocSearchResultsIntoDom();
-      return;
-    }
+  if (tab !== 'u') {
+    ensureUserPill();
+    return;
   }
-  card.innerHTML = renderFriendsCardInnerHtml();
+  const summary = $('#soc-summary');
+  if (summary) summary.innerHTML = renderSocialSummary();
+  const lists = $('#soc-lists');
+  if (lists) lists.innerHTML = renderSocialLists();
+  $('#soc-card .soc-hd button')?.classList.toggle('spin', social.loading);
+  renderSocSearchResultsIntoDom();
 }
 
 function openFriendProfileById(uid) {
-  if (!uid) return;
-  if (getFollowRelation(uid) !== 'accepted') {
-    toast('Sigue a esta cuenta para ver su perfil');
-    return;
-  }
-  let u = socialUsersById[uid];
-  if (!u) return toast('Usuario no encontrado');
+  if (!uid || !canOpenSocialProfile(uid)) return;
+  const u = socialUsersById[uid];
+  if (!u) return toast('Perfil no disponible');
   openFriendProfile(u);
 }
 
@@ -1312,7 +1371,7 @@ async function openFriendProfile(u) {
   friendView = {
     user: u,
     tab: 'items',
-    items: friendItemsCache[u.id] || [],
+    items: getFollowRelation(u.id) === 'accepted' ? friendItemsCache[u.id] || [] : [],
     loading: false,
     err: '',
     q: '',
@@ -1323,11 +1382,12 @@ async function openFriendProfile(u) {
   tab = 'fp';
   R();
   scrollTo({ top: 0, behavior: 'smooth' });
-  await loadFriendProfileItems(u.id, !friendItemsCache[u.id]);
+  if (getFollowRelation(u.id) === 'accepted') await loadFriendProfileItems(u.id, !friendItemsCache[u.id]);
 }
 
 async function loadFriendProfileItems(friendId, force = true) {
-  if (!CLOUD_ENABLED || !cloudSession || !friendId) return;
+  if (!CLOUD_ENABLED || !cloudSession || !friendId || getFollowRelation(friendId) !== 'accepted') return;
+  const state = social;
   if (!force && friendItemsCache[friendId]) {
     if (friendView && friendView.user.id === friendId) {
       friendView.items = friendItemsCache[friendId];
@@ -1351,6 +1411,7 @@ async function loadFriendProfileItems(friendId, force = true) {
 
   try {
     let raw = await cloudFetchAllItems(friendId);
+    if (state !== social || getFollowRelation(friendId) !== 'accepted') return;
     let rated = raw.filter(x => x && x.title && isFinished(x) && sc(x) != null);
     friendItemsCache[friendId] = rated;
     if (friendView && friendView.user.id === friendId) {
@@ -1358,11 +1419,11 @@ async function loadFriendProfileItems(friendId, force = true) {
       friendView.err = '';
     }
   } catch (e) {
-    if (friendView && friendView.user.id === friendId) {
-      friendView.err = e.message || 'No se pudo cargar la biblioteca de este usuario.';
+    if (state === social && friendView && friendView.user.id === friendId) {
+      friendView.err = e.message || 'No se pudo cargar la biblioteca de este cinéfilo.';
     }
   } finally {
-    if (friendView && friendView.user.id === friendId) {
+    if (state === social && friendView && friendView.user.id === friendId) {
       friendView.loading = false;
       R();
     }
@@ -1485,6 +1546,27 @@ function renderFriendProfileView() {
     return renderAccountView();
   }
   let u = friendView.user;
+  // Ser mi seguidor permite abrir su ficha, pero no concede acceso a su biblioteca.
+  if (getFollowRelation(u.id) !== 'accepted') {
+    const pending = getFollowRelation(u.id) === 'pending';
+    return `
+      <button class="sm" onclick="friendView=null;tab='u';R()">← Perfil</button>
+      <div class="acc-card fp-hd" style="margin-top:10px">
+        <div class="acc-hd">
+          <i class="u-av lg" style="background:${userGrad(u)}">${userInitial(u)}</i>
+          <div class="acc-meta">
+            <h2>${E(u.name)}</h2>
+            <p>@${E(u.handle)}</p>
+            <p>${u.isPrivate ? 'Cuenta privada' : 'Cuenta pública'} · Te sigue</p>
+          </div>
+          ${renderSocActionBtn(u.id, true)}
+        </div>
+        <p class="su soc-msg">${pending
+          ? 'Podrás ver sus valoraciones y Stats cuando acepte tu solicitud.'
+          : u.isPrivate ? 'Solicita seguir a este cinéfilo para ver sus valoraciones y Stats.'
+          : 'Sigue a este cinéfilo para ver sus valoraciones y Stats.'}</p>
+      </div>`;
+  }
   let items = friendView.items || [];
   let movies = items.filter(x => x.type != 's').length;
   let series = items.filter(x => x.type == 's').length;
@@ -1698,26 +1780,31 @@ async function addFriendItemToPending() {
 
 async function findFriendReviewsForItem(item) {
   if (!CLOUD_ENABLED || !cloudSession || !curUser || !navigator.onLine || !item?.title) return [];
+  const state = social;
   if (!social.loaded && !social.loading) {
     await loadSocialData(true);
   }
+  if (state !== social) return [];
   let ids = getAcceptedFollowingIds();
   if (!ids.length) return [];
 
   let missing = ids.filter(uid => !Array.isArray(friendItemsCache[uid]));
   const CHUNK = 4;
   for (let i = 0; i < missing.length; i += CHUNK) {
-    if (!curUser || !cloudSession) return [];
+    if (state !== social || !curUser || !cloudSession) return [];
     await Promise.all(missing.slice(i, i + CHUNK).map(async uid => {
       try {
         let raw = await cloudFetchAllItems(uid);
+        if (state !== social || getFollowRelation(uid) !== 'accepted') return;
         friendItemsCache[uid] = raw.filter(x => x && x.title && isFinished(x) && sc(x) != null);
       } catch (e) {}
     }));
   }
 
+  if (state !== social) return [];
   let found = [];
   ids.forEach(uid => {
+    if (getFollowRelation(uid) !== 'accepted') return;
     let list = friendItemsCache[uid];
     if (!Array.isArray(list)) return;
     let match = list.find(fi => isSameTitle(fi, item) && String(fi.rev || '').trim());
@@ -1804,11 +1891,15 @@ function closeFriendReviewsModal() {
   pendingFriendReviews = [];
 }
 
-function scrollToFriends(which) {
+function selectSocialTab(which) {
   social.tab = which === 'followers' ? 'followers' : 'following';
   renderFriendsCardIntoDom();
-  let card = document.getElementById('soc-card');
-  if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  loadSocialData(true);
+}
+
+function scrollToFriends(which) {
+  selectSocialTab(which);
+  $('#soc-lists .acc-tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function openAccountTab() {
@@ -1908,8 +1999,8 @@ async function ensureCloudProfile(sbUser, fallbackName = '', fallbackHandle = ''
     };
   }
   let meta = sbUser.user_metadata || {};
-  let name = fallbackName || meta.name || (sbUser.email || '').split('@')[0] || 'Usuario';
-  let handle = normHandle(fallbackHandle || meta.handle || name) || 'usuario';
+  let name = fallbackName || meta.name || (sbUser.email || '').split('@')[0] || 'Cinéfilo';
+  let handle = normHandle(fallbackHandle || meta.handle || name) || 'cinefilo';
   let colorIdx = Number.isInteger(fallbackColor) ? fallbackColor : (meta.color_idx ?? 0);
 
   let tryHandle = handle;
@@ -1947,7 +2038,7 @@ async function createCloudAccount(e) {
   let handle = normHandle($('#acc-handle')?.value || name);
   let password = ($('#acc-pass')?.value || '').trim();
   if (!name) return toast('Escribe tu nombre');
-  if (!handle || handle.length < 2) return toast('El usuario debe tener al menos 2 caracteres');
+  if (!handle || handle.length < 2) return toast('El @cinéfilo debe tener al menos 2 caracteres');
   if (password.length < 6) return toast('La contraseña debe tener al menos 6 caracteres');
   let email = toAuthEmail(handle);
 
@@ -1957,7 +2048,7 @@ async function createCloudAccount(e) {
     try {
       let existingEmail = await lookupEmailByHandle(handle);
       if (existingEmail) {
-        toast('Ese @usuario ya existe');
+        toast('Ese @cinéfilo ya existe');
         return;
       }
     } catch (rpcErr) {
@@ -1999,7 +2090,7 @@ async function createCloudAccount(e) {
     await activateUser(profile, true);
   } catch (err) {
     let msg = (err.message || '').toLowerCase();
-    if (msg.includes('already registered') || err.code === '23505') toast('Ese @usuario ya existe');
+    if (msg.includes('already registered') || err.code === '23505') toast('Ese @cinéfilo ya existe');
     else toast(err.message || 'No se pudo crear la cuenta');
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'Crear cuenta y entrar'; }
@@ -2010,7 +2101,7 @@ async function loginCloudAccount(e) {
   if (e) e.preventDefault();
   let rawUser = ($('#log-user')?.value || '').trim();
   let password = ($('#log-pass')?.value || '').trim();
-  if (!rawUser || !password) return toast('Introduce tu usuario y contraseña');
+  if (!rawUser || !password) return toast('Introduce tu @cinéfilo y contraseña');
 
   let btn = e?.submitter || null;
   if (btn) { btn.disabled = true; btn.textContent = 'Entrando…'; }
@@ -2021,7 +2112,7 @@ async function loginCloudAccount(e) {
     } else {
       let handle = normHandle(rawUser);
       if (!handle || handle.length < 2) {
-        toast('Introduce un usuario válido');
+        toast('Introduce un @cinéfilo válido');
         return;
       }
       try {
@@ -2044,7 +2135,7 @@ async function loginCloudAccount(e) {
     await activateUser(profile, false);
   } catch (err) {
     let msg = (err.message || '').toLowerCase();
-    if (msg.includes('invalid login')) toast('Usuario o contraseña incorrectos');
+    if (msg.includes('invalid login')) toast('@Cinéfilo o contraseña incorrectos');
     else if (msg.includes('email not confirmed')) toast('Esta cuenta está pendiente de confirmar correo en Supabase');
     else toast(err.message || 'No se pudo iniciar sesión');
   } finally {
@@ -2058,8 +2149,8 @@ async function createAccount(e) {
   let handle = normHandle($('#acc-handle')?.value || name);
   let pin = ($('#acc-pin')?.value || '').trim();
   if (!name) return toast('Escribe tu nombre');
-  if (!handle || handle.length < 2) return toast('El usuario debe tener al menos 2 caracteres');
-  if (USERS.some(u => u.handle === handle)) return toast('Ese @usuario ya existe');
+  if (!handle || handle.length < 2) return toast('El @cinéfilo debe tener al menos 2 caracteres');
+  if (USERS.some(u => u.handle === handle)) return toast('Ese @cinéfilo ya existe');
 
   let pinHash = await hashPin(pin);
   let newUser = {
@@ -2118,7 +2209,7 @@ async function saveProfileChanges(e) {
   let clearPin = $('#ed-u-clearpin')?.checked;
 
   if (!name) return toast('Falta el nombre');
-  if (!handle || handle.length < 2) return toast('Usuario no válido');
+  if (!handle || handle.length < 2) return toast('@Cinéfilo no válido');
 
   if (CLOUD_ENABLED && cloudSession) {
     try {
@@ -2144,14 +2235,14 @@ async function saveProfileChanges(e) {
       toast('Perfil actualizado');
       R();
     } catch (err) {
-      if (err.status === 409 || err.code === '23505') toast('Ese @usuario ya está en uso');
+      if (err.status === 409 || err.code === '23505') toast('Ese @cinéfilo ya está en uso');
       else toast(err.message || 'No se pudo actualizar el perfil');
     }
     return;
   }
 
   if (USERS.some(u => u.id !== curUser.id && u.handle === handle)) {
-    return toast('Ese @usuario ya está en uso');
+    return toast('Ese @cinéfilo ya está en uso');
   }
 
   curUser.name = name;
@@ -2647,10 +2738,13 @@ function ISTY() {
       .u-av.lg{width:54px;height:54px;font-size:22px}
       .u-dot{position:absolute;top:-2px;right:-2px;width:9px;height:9px;border-radius:99px;background:#ef4444;border:2px solid var(--c)}
       .acc-card{background:var(--c);border:1px solid var(--l);border-radius:16px;padding:16px;margin-bottom:14px}
+      .acc-actions{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;margin-top:14px}
+      .acc-actions .btn{min-width:0;min-height:44px;padding:5px 3px;margin:0;font-size:clamp(12px,3.55vw,14px);line-height:1.2;font-weight:600;white-space:normal;overflow-wrap:anywhere;cursor:pointer}
+      @media (max-width:499px){.acc-actions .btn span{display:block}}
       .acc-hd{display:flex;align-items:center;gap:14px}
       .acc-meta{min-width:0;flex:1}
       .acc-meta h2{margin:0;font-size:19px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      .acc-meta p{margin:3px 0 0;font-size:13px;color:var(--m)}
+      .acc-meta p{overflow-wrap:anywhere;margin:3px 0 0;font-size:13px;color:var(--m)}
       .acc-soc-ln{background:none;border:0;color:var(--t);font:inherit;font-size:13px;font-weight:600;padding:0;margin:0;cursor:pointer}
       .acc-soc-ln:hover{text-decoration:underline}
       .acc-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
@@ -2683,6 +2777,14 @@ function ISTY() {
       .soc-srow input{flex:1;min-width:0;height:42px;margin:0;box-sizing:border-box}
       .soc-res-list{margin-top:6px}
       .soc-row.no-open{cursor:default}
+      .soc-msg{margin:10px 0 2px;font-size:13px;line-height:1.45}
+      .soc-person{border:0;background:none;color:inherit;font:inherit;text-align:left;padding:0;cursor:pointer}
+      .soc-row .acc-item-tx small{white-space:normal;overflow-wrap:anywhere}
+      @media (max-width:480px){
+        .soc-req-box .soc-row{flex-direction:column;align-items:stretch}
+        #soc-card .soc-req-box .soc-btn{flex:1;height:36px}
+        #soc-card .acc-tabs .chip{padding:8px 3px;font-size:13px}
+      }
       .soc-acts{display:flex;align-items:center;gap:6px;flex:none}
       .soc-lk{display:inline-flex;align-items:center;vertical-align:middle;opacity:.7;margin-left:3px}
       .soc-btn{height:38px;padding:0 14px;border-radius:11px;border:1px solid var(--l);font:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;flex:none;display:inline-flex;align-items:center;justify-content:center;transition:opacity .15s,transform .15s,background .15s}
@@ -3152,7 +3254,7 @@ function renderAuthScreen() {
       <form class="acc-card" onsubmit="loginCloudAccount(event)">
         <h2 style="margin:0 0 4px;font-size:18px">Iniciar sesión</h2>
         <p class="su" style="margin:0 0 12px">Tus películas y series se cargarán automáticamente desde la nube en cualquier dispositivo.</p>
-        <label>Usuario (@)<input id="log-user" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" placeholder="tuusuario" required></label>
+        <label>Cinéfilo (@)<input id="log-user" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" placeholder="tucinefilo" required></label>
         <label>Contraseña<input id="log-pass" type="password" autocomplete="current-password" placeholder="Tu contraseña" required></label>
         <button type="submit" class="btn" style="margin-top:14px">Iniciar sesión</button>
       </form>
@@ -3163,7 +3265,7 @@ function renderAuthScreen() {
         <p class="su" style="margin:0 0 10px">Tendrás tu biblioteca sincronizada automáticamente en el Mac, el móvil o cualquier navegador.</p>
         ${localCount > 0 ? `<div class="acc-mig">Hemos encontrado <b>${localCount} títulos</b> guardados en este dispositivo. Al crear tu cuenta se subirán automáticamente.</div>` : ''}
         <label>Nombre<input id="acc-name" placeholder="Tu nombre" oninput="suggestHandle(this.value)" required></label>
-        <label>Usuario (@)<input id="acc-handle" placeholder="tuusuario" oninput="this.dataset.touched='1'" autocapitalize="none" autocorrect="off" required></label>
+        <label>Cinéfilo (@)<input id="acc-handle" placeholder="tucinefilo" oninput="this.dataset.touched='1'" autocapitalize="none" autocorrect="off" required></label>
         <label>Contraseña (mínimo 6 caracteres)<input id="acc-pass" type="password" autocomplete="new-password" minlength="6" placeholder="Crea una contraseña" required></label>
         <p class="su" style="margin:10px 0 4px">Color del avatar</p>
         <div class="acc-swatches">
@@ -3190,7 +3292,7 @@ function renderAuthScreen() {
     <div class="acc-card">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
         <b>Perfiles en este dispositivo</b>
-        <small class="su">${USERS.length} ${USERS.length === 1 ? 'usuario' : 'usuarios'}</small>
+        <small class="su">${USERS.length} ${USERS.length === 1 ? 'cinéfilo' : 'cinéfilos'}</small>
       </div>
       ${USERS.map(u => `
         <div class="acc-item" onclick="loginAccount('${u.id}')">
@@ -3216,10 +3318,10 @@ function renderAuthScreen() {
   let createCard = `
     <form class="acc-card" onsubmit="createAccount(event)">
       <h2 style="margin:0 0 4px;font-size:18px">Crear cuenta</h2>
-      <p class="su" style="margin:0 0 10px">Cada usuario tiene su propia biblioteca, listas y copias de seguridad.</p>
+      <p class="su" style="margin:0 0 10px">Cada cinéfilo tiene su propia biblioteca, listas y copias de seguridad.</p>
       ${legCount > 0 ? `<div class="acc-mig">Hemos encontrado <b>${legCount} títulos</b> guardados en este dispositivo. Se vincularán automáticamente a esta cuenta.</div>` : ''}
       <label>Nombre<input id="acc-name" placeholder="Tu nombre" oninput="suggestHandle(this.value)" required></label>
-      <label>Usuario (@)<input id="acc-handle" placeholder="tuusuario" oninput="this.dataset.touched='1'" autocapitalize="none" autocorrect="off" required></label>
+      <label>Cinéfilo (@)<input id="acc-handle" placeholder="tucinefilo" oninput="this.dataset.touched='1'" autocapitalize="none" autocorrect="off" required></label>
       <label>Contraseña o PIN (opcional)<input id="acc-pin" type="password" placeholder="Déjalo vacío para entrar directo"></label>
       <p class="su" style="margin:10px 0 4px">Color del avatar</p>
       <div class="acc-swatches">
@@ -3265,17 +3367,13 @@ function renderAccountView() {
 
   let dotCls = !CLOUD_ENABLED ? '' : (syncState === 'ok' ? 'ok' : syncState === 'syncing' ? 'syncing' : syncState === 'error' ? 'error' : '');
 
-  let socSummaryLine = CLOUD_ENABLED && cloudSession && social.loaded
-    ? `<p><button type="button" class="acc-soc-ln" onclick="scrollToFriends('followers')">${social.followers.length} seguidores</button> · <button type="button" class="acc-soc-ln" onclick="scrollToFriends('following')">${social.following.filter(x => x.status === 'accepted').length} seguidos</button></p>`
-    : '';
-
   let privacyRow = CLOUD_ENABLED && cloudSession ? `
     <div class="priv-row">
       <div class="priv-tx">
         <b>${u.isPrivate ? `${SVG_LOCK} Cuenta privada` : 'Cuenta pública'}</b>
         <small>${u.isPrivate
           ? 'Tendrás que aceptar las solicitudes antes de que vean tus puntuaciones y Stats.'
-          : 'Cualquier usuario puede seguirte directamente y ver tus puntuaciones y Stats.'}</small>
+          : 'Cualquier cinéfilo puede seguirte directamente y ver tus puntuaciones y Stats.'}</small>
       </div>
       <button type="button" class="priv-sw${u.isPrivate ? ' on' : ''}" role="switch" aria-checked="${!!u.isPrivate}" aria-label="Cambiar privacidad de la cuenta" onclick="toggleAccountPrivacy()"><i></i></button>
     </div>
@@ -3285,7 +3383,7 @@ function renderAccountView() {
     <form class="acc-card" onsubmit="saveProfileChanges(event)">
       <h3 style="margin-top:0">Editar perfil</h3>
       <label>Nombre<input id="ed-u-name" value="${E(u.name)}" required></label>
-      <label>Usuario (@)<input id="ed-u-handle" value="${E(u.handle)}" autocapitalize="none" autocorrect="off" ${CLOUD_ENABLED ? 'disabled' : 'required'}></label>
+      <label>Cinéfilo (@)<input id="ed-u-handle" value="${E(u.handle)}" autocapitalize="none" autocorrect="off" ${CLOUD_ENABLED ? 'disabled' : 'required'}></label>
       <p class="su" style="margin:10px 0 4px">Color del avatar</p>
       <div class="acc-swatches">
         ${AVATAR_COLORS.map((pair, idx) => `<button type="button" class="acc-sw${accColorIdx === idx ? ' on' : ''}" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})" onclick="accColorIdx=${idx};R()"></button>`).join('')}
@@ -3310,16 +3408,16 @@ function renderAccountView() {
           <h2>${E(u.name)}${u.isPrivate ? ` <span class="soc-lk" title="Cuenta privada">${SVG_LOCK}</span>` : ''}</h2>
           <p>@${E(u.handle)}</p>
           <p>${vistasCount} vistas · ${viendoCount} viendo · ${pendCount} pendientes</p>
-          ${socSummaryLine}
+          <div id="soc-summary">${renderSocialSummary()}</div>
         </div>
       </div>
       <div class="sync-badge"><span class="sync-dot ${dotCls}"></span><span id="sync-pill-tx">${E(getSyncLabel())}</span></div>
       ${privacyRow}
-      <div class="row2" style="margin-top:14px">
-        <button type="button" class="btn alt" onclick="accColorIdx=${u.colorIdx ?? 0};accEditOpen=!accEditOpen;R()">${accEditOpen ? 'Cerrar edición' : 'Editar perfil'}</button>
-        <button type="button" class="btn alt" onclick="logoutUser()">${CLOUD_ENABLED ? 'Cerrar sesión' : 'Cambiar / Salir'}</button>
+      <div class="acc-actions">
+        <button type="button" class="btn alt" onclick="accColorIdx=${u.colorIdx ?? 0};accEditOpen=!accEditOpen;R()">${accEditOpen ? 'Cerrar <span>edición</span>' : 'Editar <span>perfil</span>'}</button>
+        ${CLOUD_ENABLED ? `<button type="button" class="btn alt" onclick="syncPullCloud(false)">Sincronizar <span>datos</span></button>` : ''}
+        <button type="button" class="btn alt" onclick="logoutUser()">${CLOUD_ENABLED ? 'Cerrar <span>sesión</span>' : 'Cambiar / Salir'}</button>
       </div>
-      ${CLOUD_ENABLED ? `<button type="button" class="btn alt" style="width:100%;margin-top:8px" onclick="syncPullCloud(false)">Sincronizar ahora</button>` : ''}
     </div>
 
     ${renderLocalMigrationCard()}
@@ -4818,8 +4916,8 @@ document.addEventListener('click', () => {
             curUser = {
               id: savedSess.user.id,
               email: savedSess.user.email || '',
-              name: meta.name || (savedSess.user.email || '').split('@')[0] || 'Usuario',
-              handle: normHandle(meta.handle || meta.name || 'usuario'),
+              name: meta.name || (savedSess.user.email || '').split('@')[0] || 'Cinéfilo',
+              handle: normHandle(meta.handle || meta.name || 'cinefilo'),
               colorIdx: meta.color_idx ?? 0,
               isPrivate: !!meta.is_private
             };
