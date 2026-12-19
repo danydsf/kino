@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v73 · Tráileres directos';
+const VER = 'v74 · Amigos y reseñas';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -49,6 +49,7 @@ const emptySocialState = () => ({
   responding: new Set(),
   loadId: 0,
   tab: 'following',
+  expanded: false,
   searchQ: '',
   searchResults: [],
   searching: false,
@@ -59,7 +60,7 @@ const emptySocialState = () => ({
 let social = emptySocialState();
 let socialUsersById = {};
 let socialSearchTimer = null;
-let friendView = null; // { user, tab: 'items'|'stats', items: [], loading: false, err: '', q: '', type: 'all', genre: '', sort: 'top' }
+let friendView = null; // { user, tab: 'items'|'stats', items: [], loading: false, err: '', q: '', type: 'all', genre: '', sort: 'new' }
 let pendingFriendReviews = []; // reseñas cargadas para el modal post-guardado
 let currentFriendItem = null;
 
@@ -783,6 +784,11 @@ async function loadSocialData(silent = true, force = false) {
     profiles.forEach(u => { socialUsersById[u.id] = u; });
     Object.assign(state, { following, followers, requests, loaded: true });
     if (pendingFriendReviews.some(r => getFollowRelation(r.user.id) !== 'accepted')) closeFriendReviewsModal();
+    // Retirar también reseñas de otras cuentas si se ha perdido el acceso con la ficha abierta.
+    if ([...document.querySelectorAll('#fpi-reviews [data-author]')].some(el =>
+        el.dataset.author !== friendView?.user.id && getFollowRelation(el.dataset.author) !== 'accepted')) {
+      closeFriendItemModal();
+    }
     if (tab === 'fp' && friendView) {
       const id = friendView.user.id;
       if (!canOpenSocialProfile(id)) {
@@ -1035,6 +1041,7 @@ async function respondToRequest(fromId, accept) {
         state.followers.unshift({ ...req, status: 'accepted' });
       }
       state.tab = 'followers';
+      state.expanded = false;
       const u = socialUsersById[fromId];
       toast(u ? `Has aceptado a @${u.handle}` : 'Solicitud aceptada');
     } else {
@@ -1199,32 +1206,40 @@ function renderSocialLists() {
       ${social.requests.map(x => renderSocialRow(x.userId, 'request')).join('')}
     </div>` : '';
 
+  // Las relaciones llegan ordenadas por fecha de creación descendente.
+  const followers = social.followers.map(x => x.userId);
+  const ids = social.tab === 'following' ? accepted : followers;
+  const expanded = social.expanded && ids.length > 2;
+  const tabButton = (key, label, count) => {
+    const active = social.tab === key;
+    const disclosure = count > 2 ? `aria-expanded="${active && expanded}"` : '';
+    return `<button type="button" class="chip${active ? ' on' : ''}" aria-controls="soc-list"
+      aria-pressed="${active}" ${disclosure} data-tab="${key}" onclick="selectSocialTab('${key}')">${label} (${count})</button>`;
+  };
+
   let list = '';
   if (social.loading && !social.loaded) {
     list = '<p class="su soc-msg">Cargando amigos…</p>';
   } else if (social.loaded || !social.err) {
-    if (social.tab === 'following') {
-      list = accepted.length
-        ? accepted.map(id => renderSocialRow(id, 'following')).join('')
-        : '<p class="su soc-msg">Todavía no sigues a nadie. Busca un @cinéfilo arriba.</p>';
-      if (outgoing.length) list += `
-        <div class="soc-sub" style="margin-top:12px">Solicitudes enviadas (${outgoing.length})</div>
-        ${outgoing.map(x => renderSocialRow(x.userId, 'outgoing')).join('')}`;
+    if (ids.length) {
+      list = (expanded ? ids : ids.slice(0,2)).map(id => renderSocialRow(id, social.tab)).join('');
     } else {
-      list = social.followers.length
-        ? social.followers.map(x => renderSocialRow(x.userId, 'followers')).join('')
+      list = social.tab === 'following'
+        ? '<p class="su soc-msg">Todavía no sigues a nadie. Busca un @cinéfilo arriba.</p>'
         : '<p class="su soc-msg">Aún no tienes seguidores.</p>';
     }
+    if (social.tab === 'following' && outgoing.length) list += `
+      <div class="soc-sub" style="margin-top:12px">Solicitudes enviadas (${outgoing.length})</div>
+      ${outgoing.map(x => renderSocialRow(x.userId, 'outgoing')).join('')}`;
   }
-
   return `
     ${social.err ? `<p class="su soc-msg" role="status">${E(social.err)}</p>` : ''}
     ${requests}
     <div class="acc-tabs" style="margin-top:14px;margin-bottom:4px">
-      <button type="button" class="chip${social.tab === 'following' ? ' on' : ''}" onclick="selectSocialTab('following')">Seguidos (${accepted.length})</button>
-      <button type="button" class="chip${social.tab === 'followers' ? ' on' : ''}" onclick="selectSocialTab('followers')">Seguidores (${social.followers.length})</button>
+      ${tabButton('following','Seguidos',accepted.length)}
+      ${tabButton('followers','Seguidores',followers.length)}
     </div>
-    <div id="soc-list">${list}</div>
+    <div id="soc-list"${expanded ? ' class="expanded"' : ''}>${list}</div>
   `;
 }
 
@@ -1277,7 +1292,7 @@ async function openFriendProfile(u) {
   closeFriendItemModal();
   friendView = {
     user:u, tab:'items', items:[], loading:canReadFriendRatings(u.id), err:'',
-    q:'', type:'all', genre:'', sort:'top', request:0
+    q:'', type:'all', genre:'', sort:'new', request:0
   };
   tab = 'fp';
   R();
@@ -1287,7 +1302,7 @@ async function openFriendProfile(u) {
 
 // La consulta de la biblioteca personal se reserva a la sincronización.
 // Esta función solo obtiene las fichas que el servidor autoriza para la sesión.
-async function fetchFriendRatings(id, current, reviewsOnly = false) {
+async function fetchFriendRatings(id, current, reviewFor = null) {
   const items = [];
   const cursors = new Set();
   let next = null;
@@ -1299,7 +1314,7 @@ async function fetchFriendRatings(id, current, reviewsOnly = false) {
     try {
       page = await sbRest('/rest/v1/rpc/kino_friend_ratings', {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({p_friend:id, p_after:next, p_reviews_only:reviewsOnly}),
+        body: JSON.stringify({p_friend:id, p_after:next, p_reviews_only:!!reviewFor}),
         signal:controller.signal
       });
     } finally {
@@ -1315,6 +1330,7 @@ async function fetchFriendRatings(id, current, reviewsOnly = false) {
           !Number.isFinite(item.type === 's' ? item.m : item.score)) {
         throw new Error('Ficha de valoración incompleta.');
       }
+      if (reviewFor && !isSameTitle(item, reviewFor)) continue;
       if (item.cover && !/^(?:https:\/\/|data:image\/(?:jpeg|png|webp|gif|avif);base64,)/i.test(item.cover)) delete item.cover;
       items.push(item);
     }
@@ -1347,7 +1363,11 @@ async function loadFriendProfileItems(friendId) {
     const items = await fetchFriendRatings(friendId,current);
     if (!current() || !items) return;
     view.items = items;
-    if (currentFriendItem && !items.some(x => x.id === currentFriendItem.id)) closeFriendItemModal();
+    if (currentFriendItem) {
+      const fresh = items.find(x => x.id === currentFriendItem.id);
+      if (!fresh) closeFriendItemModal();
+      else if (fresh.rev !== currentFriendItem.rev || !isSameTitle(fresh,currentFriendItem)) openFriendItem(fresh.id);
+    }
   } catch (e) {
     if (!current()) return;
     closeFriendItemModal();
@@ -1399,7 +1419,7 @@ function buildFriendCardsHtml() {
     (!friendView.genre || mainGenre(x).toLowerCase() === friendView.genre.toLowerCase()) &&
     (!qLow || [x.title, x.dir, x.cast, x.genre, x.year].join(' ').toLowerCase().includes(qLow))
   );
-  let sKey = friendView.sort || 'top';
+  let sKey = friendView.sort || 'new';
   L.sort(
     sKey === 'top' ? (a, b) => (sc(b) ?? -1) - (sc(a) ?? -1) || (a.ro ?? 1e9) - (b.ro ?? 1e9) || b.t - a.t :
     sKey === 'bot' ? (a, b) => (sc(a) ?? 99) - (sc(b) ?? 99) || a.title.localeCompare(b.title, 'es') :
@@ -1599,24 +1619,9 @@ function openFriendItem(itemId) {
   closeFriendItemModal();
   currentFriendItem = item;
 
-  let u = friendView.user;
   let fScore = sc(item);
   let cmp = getMyCompareMeta(item);
   let hasFinishedMine = cmp.mine && isFinished(cmp.mine);
-  let revText = String(item.rev || '').trim();
-
-  let revHtml = '';
-  if (revText) {
-    if (hasFinishedMine) {
-      revHtml = `<div class="fp-rev"><div class="soc-sub" style="margin-bottom:4px">Reseña de @${E(u.handle)}</div><p>${E(revText)}</p></div>`;
-    } else {
-      revHtml = `<div class="fp-rev">
-        <button type="button" class="soc-btn muted" style="width:100%" onclick="toggleFpiRev(this)">Ver reseña de @${E(u.handle)}</button>
-        <p id="fpi-rev-tx" style="display:none;margin-top:10px">${E(revText)}</p>
-      </div>`;
-    }
-  }
-
   let addBtnHtml = '';
   if (cmp.status === 'none') {
     addBtnHtml = `<button type="button" id="fpi-add-btn" class="soc-btn follow" style="width:100%;height:44px" onclick="addFriendItemToPending()">Añadir a mis Pendientes</button>`;
@@ -1647,21 +1652,79 @@ function openFriendItem(itemId) {
       </div>
       <section class="wp-box" aria-label="Dónde ver"></section>
       <div id="fpi-my-box" class="fp-score-box">${buildMyScoreHtml(item, fScore)}</div>
-      ${revHtml}
+      <div id="fpi-reviews" class="frv-list"></div>
       <div style="margin-top:14px">${addBtnHtml}</div>
       <button type="button" class="btn alt" style="width:100%;margin-top:8px" onclick="closeFriendItemModal()">Cerrar</button>
     </div>
   `;
   document.body.appendChild(ov);
   showWatch(ov.querySelector('.wp-box'), item);
+  showItemReviews(ov.querySelector('#fpi-reviews'), item, friendView, !hasFinishedMine);
 }
 
-function toggleFpiRev(btn) {
-  let tx = document.getElementById('fpi-rev-tx');
-  if (!tx) return;
-  let open = tx.style.display !== 'none';
-  tx.style.display = open ? 'none' : 'block';
-  btn.textContent = open ? `Ver reseña de @${friendView?.user?.handle || 'amigo'}` : 'Ocultar reseña';
+// Mostrar las dos primeras reseñas. Si todavía no has visto el título,
+// el texto solo se muestra al tocar su botón o desplegar el conjunto.
+function appendReviews(list, reviews, hideText) {
+  if (!reviews.length) return;
+  const row = (r, hidden) => `
+    <article class="frv-item" data-author="${E(r.user.id)}">
+      <div class="frv-hd">
+        <div class="acc-item-l">
+          <i class="u-av" style="background:${userGrad(r.user)}">${userInitial(r.user)}</i>
+          <div class="acc-item-tx">
+            <b>${E(r.user.name)}</b>
+            <small>@${E(r.user.handle)}${r.score != null ? ' · ' + fm(r.score) : ''}</small>
+          </div>
+        </div>
+        ${hidden ? '<button type="button" class="soc-btn follow sm" aria-expanded="false" onclick="toggleReview(this)">Ver reseña</button>' : ''}
+      </div>
+      <p class="frv-tx"${hidden ? ' hidden' : ''}>${E(r.rev)}</p>
+    </article>`;
+  // Añadir las respuestas por grupos sin cerrar lo que se esté leyendo.
+  const more = list.querySelector('.reviews-more');
+  if (more) {
+    more.insertAdjacentHTML('beforeend', reviews.map(r => row(r, false)).join(''));
+    return;
+  }
+  const available = Math.max(0, 2 - list.childElementCount);
+  let html = reviews.slice(0, available).map(r => row(r, hideText)).join('');
+  if (reviews.length > available) html += `
+    <details class="reviews-more" ontoggle="this.parentElement.classList.toggle('show-all',this.open)">
+      <summary><span>Ver más reseñas</span><span>Ver menos reseñas</span></summary>
+      ${reviews.slice(available).map(r => row(r, false)).join('')}
+    </details>`;
+  list.insertAdjacentHTML('beforeend', html);
+}
+
+function toggleReview(button) {
+  const text = button.closest('.frv-item').querySelector('.frv-tx');
+  text.hidden = !text.hidden;
+  button.setAttribute('aria-expanded', String(!text.hidden));
+  button.textContent = text.hidden ? 'Ver reseña' : 'Ocultar';
+  button.classList.toggle('follow', text.hidden);
+  button.classList.toggle('muted', !text.hidden);
+}
+
+function reviewsByUser(user, matches) {
+  const seen = new Set(), rows = [];
+  for (const match of matches) {
+    const rev = String(match.rev || '').trim();
+    if (!rev || seen.has(rev)) continue;
+    seen.add(rev);
+    rows.push({user, rev, score:sc(match)});
+  }
+  return rows;
+}
+
+function showItemReviews(list, item, view, hideText) {
+  const owner = view.user;
+  const current = () => list.isConnected && tab === 'fp' && friendView === view &&
+    currentFriendItem === item && canReadFriendRatings(owner.id);
+  if (!current()) return;
+  const matches = view.items.filter(x => x !== item && x.rev && isSameTitle(x, item) &&
+    (!item.tmdbId || !x.tmdbId || String(x.tmdbId) === String(item.tmdbId)));
+  appendReviews(list, reviewsByUser(owner, [item, ...matches]), hideText);
+  findFriendReviewsForItem(item, owner.id, current, rows => appendReviews(list, rows, hideText));
 }
 
 function closeFriendItemModal() {
@@ -1725,31 +1788,33 @@ async function addFriendItemToPending() {
   else renderFriendGridOnly();
 }
 
-async function findFriendReviewsForItem(item) {
+async function findFriendReviewsForItem(item, skipId = null, isActive = () => true, onBatch = null) {
   if (!CLOUD_ENABLED || !cloudSession || !curUser || !navigator.onLine || !item?.title) return [];
   const state = social;
   const viewer = curUser.id;
-  const current = () => state === social && curUser?.id === viewer && !!cloudSession;
+  const current = () => state === social && curUser?.id === viewer && !!cloudSession && isActive();
   if (!social.loaded && !social.loading) await loadSocialData(true);
   if (!current()) return [];
-  const ids = getAcceptedFollowingIds();
+  const ids = getAcceptedFollowingIds().filter(id => id !== skipId);
   const found = [];
-  // Para los avisos solo se reciben títulos con reseña, sin carátulas ni reparto.
+  // Solo títulos con reseña. El orden depende del seguimiento, no de la velocidad de cada respuesta.
   for (let i = 0; i < ids.length; i += 4) {
     if (!current()) return [];
-    await Promise.all(ids.slice(i,i+4).map(async uid => {
+    const batch = await Promise.all(ids.slice(i,i+4).map(async uid => {
       const allowed = () => current() && getFollowRelation(uid) === 'accepted';
       try {
-        const list = await fetchFriendRatings(uid,allowed,true);
-        const match = list?.find(fi => isSameTitle(fi,item) && String(fi.rev || '').trim());
-        if (match && allowed()) found.push({
-          user:socialUsersById[uid] || {id:uid,name:'Amigo',handle:'amigo',colorIdx:0},
-          score:sc(match), rev:String(match.rev).trim()
-        });
+        const matches = await fetchFriendRatings(uid, allowed, item);
+        const user = socialUsersById[uid] || {id:uid,name:'Amigo',handle:'amigo',colorIdx:0};
+        if (matches && allowed()) return reviewsByUser(user, matches);
       } catch {
         // Si un perfil deja de estar disponible, continuar con los demás.
       }
+      return [];
     }));
+    if (!current()) return [];
+    const rows = batch.flat().filter(r => getFollowRelation(r.user.id) === 'accepted');
+    onBatch?.(rows);
+    found.push(...rows);
   }
   return current() ? found.filter(r => getFollowRelation(r.user.id) === 'accepted') : [];
 }
@@ -1783,42 +1848,16 @@ function openFriendReviewsModal(item, reviews) {
       <h2 id="frv-ti" class="bk-ti">${many ? `Reseñas de amigos (${reviews.length})` : 'Reseña de un amigo'}</h2>
       <p class="su" style="margin:6px 0 12px;line-height:1.45">
         ${many
-          ? `${reviews.length} amigos a los que sigues han puntuado y escrito reseña sobre <b>«${E(item.title)}»</b>.`
+          ? `Hay ${reviews.length} reseñas de cinéfilos a los que sigues sobre <b>«${E(item.title)}»</b>.`
           : `<b>@${E(reviews[0].user.handle)}</b> ha puntuado y escrito una reseña sobre <b>«${E(item.title)}»</b>.`}
       </p>
-      <div class="frv-list">
-        ${reviews.map((r, idx) => `
-          <div class="frv-item">
-            <div class="frv-hd">
-              <div class="acc-item-l">
-                <i class="u-av" style="background:${userGrad(r.user)}">${userInitial(r.user)}</i>
-                <div class="acc-item-tx">
-                  <b>${E(r.user.name)}</b>
-                  <small>@${E(r.user.handle)}${r.score != null ? ` · Nota: ${fm(r.score)}` : ''}</small>
-                </div>
-              </div>
-              <button type="button" class="soc-btn follow sm" onclick="toggleFrvText(${idx},this)">Ver reseña</button>
-            </div>
-            <p id="frv-tx-${idx}" class="frv-tx" style="display:none">${E(r.rev)}</p>
-          </div>
-        `).join('')}
-      </div>
+      <div class="frv-list"></div>
       <div class="del-sep"></div>
       <button type="button" class="btn alt" style="width:100%" onclick="closeFriendReviewsModal()">Cerrar</button>
     </div>
   `;
+  appendReviews(ov.querySelector('.frv-list'), reviews, true);
   document.body.appendChild(ov);
-}
-
-function toggleFrvText(idx, btn) {
-  let el = document.getElementById(`frv-tx-${idx}`);
-  if (!el) return;
-  let open = el.style.display !== 'none';
-  el.style.display = open ? 'none' : 'block';
-  if (btn) {
-    btn.textContent = open ? 'Ver reseña' : 'Ocultar';
-    btn.className = open ? 'soc-btn follow sm' : 'soc-btn muted sm';
-  }
 }
 
 function closeFriendReviewsModal() {
@@ -1827,19 +1866,26 @@ function closeFriendReviewsModal() {
   pendingFriendReviews = [];
 }
 
-function selectSocialTab(which) {
-  social.tab = which === 'followers' ? 'followers' : 'following';
-  renderFriendsCardIntoDom();
-  loadSocialData(true);
+function selectSocialTab(which, showAll = false) {
+  const key = which === 'followers' ? 'followers' : 'following';
+  const count = key === 'followers' ? social.followers.length : getAcceptedFollowingIds().length;
+  const focusTab = document.activeElement?.closest('#soc-lists .chip');
+  social.expanded = count > 2 && (showAll || key !== social.tab || !social.expanded);
+  social.tab = key;
+  const lists = $('#soc-lists');
+  if (lists) lists.innerHTML = renderSocialLists();
+  if (focusTab) $('#soc-lists .chip.on')?.focus({preventScroll:true});
+  if (!social.loaded || social.err) loadSocialData(true);
 }
 
 function scrollToFriends(which) {
-  selectSocialTab(which);
+  selectSocialTab(which, true);
   $('#soc-lists .acc-tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function openAccountTab() {
   if (tab !== 'u' && tab !== 'fp') prevTab = tab;
+  social.expanded = false;
   tab = 'u';
   friendView = null;
   yo = false;
@@ -1916,6 +1962,24 @@ async function logoutUser() {
   accLoginUid = '';
   authTab = 'login';
   R();
+}
+
+function avatarSwatches() {
+  const labels = ['Violeta', 'Rosa', 'Verde', 'Naranja', 'Azul', 'Gris'];
+  return `<div class="acc-swatches" role="group" aria-label="Color del avatar">
+    ${AVATAR_COLORS.map((_, idx) => `<button type="button" class="acc-sw${accColorIdx === idx ? ' on' : ''}"
+      aria-label="${labels[idx]}" aria-pressed="${accColorIdx === idx}"
+      style="background:${userGrad({colorIdx:idx})}" onclick="selectAvatarColor(this,${idx})"></button>`).join('')}
+  </div>`;
+}
+
+function selectAvatarColor(button, index) {
+  // Mantener los campos del formulario, incluido el @ elegido a mano.
+  accColorIdx = index;
+  for (const swatch of button.parentElement.children) {
+    swatch.classList.toggle('on', swatch === button);
+    swatch.setAttribute('aria-pressed', String(swatch === button));
+  }
 }
 
 function suggestHandle(nameVal) {
@@ -2808,6 +2872,13 @@ function ISTY() {
       .soc-srow input{flex:1;min-width:0;height:42px;margin:0;box-sizing:border-box}
       .soc-res-list{margin-top:6px}
       .soc-row.no-open{cursor:default}
+      #soc-lists .chip{display:flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:8px 4px;cursor:pointer}
+      #soc-lists .chip[aria-expanded]::after,.reviews-more summary::after{
+        content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;
+        transform:translateY(-2px) rotate(45deg);opacity:.8;flex:none
+      }
+      #soc-lists .chip[aria-expanded=true]::after,.reviews-more[open] summary::after{transform:translateY(2px) rotate(225deg)}
+      #soc-list.expanded{max-height:min(56vh,440px);overflow-y:auto}
       .soc-msg{margin:10px 0 2px;font-size:13px;line-height:1.45}
       .soc-person{border:0;background:none;color:inherit;font:inherit;text-align:left;padding:0;cursor:pointer}
       .soc-row .acc-item-tx small{white-space:normal;overflow-wrap:anywhere}
@@ -2839,7 +2910,7 @@ function ISTY() {
       .fp-cmp.inline{margin:0 0 0 6px;vertical-align:middle}
       .fp-cmp.r{background:linear-gradient(90deg,var(--a),var(--b));color:var(--on)}
       .fp-cmp.p,.fp-cmp.w,.fp-cmp.v,.fp-cmp.none{background:var(--l);color:var(--m)}
-      .fp-mod,.frv-mod{border-color:var(--l)}
+      .del-box.fp-mod,.del-box.frv-mod{border-color:var(--l)}
       .fpi-top{display:flex;gap:14px;align-items:flex-start}
       .fpi-cov{width:92px;height:138px;border-radius:10px;overflow:hidden;flex:none;background:var(--l)}
       .fpi-cov img{width:100%;height:100%;object-fit:cover;display:block}
@@ -2854,12 +2925,17 @@ function ISTY() {
       .fp-diff{font-size:11px;font-weight:700;padding:2px 6px;border-radius:99px;background:var(--c);color:var(--m)}
       .fp-diff.pos{color:#22c55e}
       .fp-diff.neg{color:#ef4444}
-      .fp-rev{margin-top:12px;padding:11px 12px;border-radius:12px;border:1px solid var(--l);background:var(--c)}
-      .fp-rev p{margin:0;font-size:14px;line-height:1.45;white-space:pre-wrap;color:var(--t)}
-      .frv-list{display:flex;flex-direction:column;gap:8px;max-height:50vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+      .frv-list{display:flex;flex-direction:column;gap:8px}
+      #fpi-reviews:not(:empty){margin-top:12px}
       .frv-item{padding:10px 12px;border:1px solid var(--l);border-radius:12px;background:var(--c)}
-      .frv-hd{display:flex;align-items:center;justify-content:space-between;gap:10px}
-      .frv-tx{margin:10px 0 0;padding-top:10px;border-top:1px solid var(--l);font-size:14px;line-height:1.45;white-space:pre-wrap;color:var(--t)}
+      .frv-hd{display:flex;align-items:center;justify-content:space-between;gap:8px}
+      .frv-hd .acc-item-tx small,.fp-sc-col small,.fpi-info{white-space:normal;overflow-wrap:anywhere}
+      .frv-tx{margin:10px 0 0;padding-top:10px;border-top:1px solid var(--l);font-size:14px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--t)}
+      .reviews-more summary{display:flex;align-items:center;justify-content:center;gap:9px;min-height:40px;padding:8px;border-radius:11px;background:var(--l);color:var(--t);font-size:13px;font-weight:600;cursor:pointer;list-style:none}
+      .reviews-more summary::-webkit-details-marker{display:none}
+      .reviews-more:not([open]) summary span:last-child,.reviews-more[open] summary span:first-child,.frv-list.show-all .frv-hd button{display:none}
+      .frv-list.show-all .frv-tx[hidden]{display:block}
+      .reviews-more .frv-item{margin-top:8px}
       .btn-danger{width:100%;height:44px;border:1px solid #dc2626;border-radius:12px;background:#dc2626;color:#fff;font:inherit;font-size:15px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;transition:background .15s,transform .15s}
       .btn-danger:hover{background:#b91c1c;border-color:#b91c1c}
       .btn-danger:active{transform:scale(.98)}
@@ -2904,9 +2980,8 @@ function ISTY() {
       #season-list input{font-size:16px}
       .season-body .ep{font-size:14px}
       .season-body .sm{min-height:40px;min-width:40px;cursor:pointer}
-      .season-actions{display:flex;align-items:center;justify-content:space-between;margin-top:12px;gap:8px;flex-wrap:wrap}
+      .season-actions{margin-top:12px}
       .season-actions .sm{font:inherit;font-size:13px}
-      .season-actions .season-remove{background:transparent;color:var(--m);padding-inline:4px}
       @media(min-width:601px){
         .sh .media-type{max-width:320px}
       }
@@ -3418,9 +3493,7 @@ function renderAuthScreen() {
         <label>Cinéfilo (@)<input id="acc-handle" placeholder="tucinefilo" oninput="this.dataset.touched='1'" autocapitalize="none" autocorrect="off" required></label>
         <label>Contraseña (mínimo 6 caracteres)<input id="acc-pass" type="password" autocomplete="new-password" minlength="6" placeholder="Crea una contraseña" required></label>
         <p class="su" style="margin:10px 0 4px">Color del avatar</p>
-        <div class="acc-swatches">
-          ${AVATAR_COLORS.map((pair, idx) => `<button type="button" class="acc-sw${accColorIdx === idx ? ' on' : ''}" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})" onclick="accColorIdx=${idx};R()"></button>`).join('')}
-        </div>
+        ${avatarSwatches()}
         <button type="submit" class="btn" style="margin-top:14px">Crear cuenta y entrar</button>
       </form>
     `;
@@ -3474,9 +3547,7 @@ function renderAuthScreen() {
       <label>Cinéfilo (@)<input id="acc-handle" placeholder="tucinefilo" oninput="this.dataset.touched='1'" autocapitalize="none" autocorrect="off" required></label>
       <label>Contraseña o PIN (opcional)<input id="acc-pin" type="password" placeholder="Déjalo vacío para entrar directo"></label>
       <p class="su" style="margin:10px 0 4px">Color del avatar</p>
-      <div class="acc-swatches">
-        ${AVATAR_COLORS.map((pair, idx) => `<button type="button" class="acc-sw${accColorIdx === idx ? ' on' : ''}" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})" onclick="accColorIdx=${idx};R()"></button>`).join('')}
-      </div>
+      ${avatarSwatches()}
       <button type="submit" class="btn" style="margin-top:14px">Crear cuenta y entrar</button>
     </form>
   `;
@@ -3535,9 +3606,7 @@ function renderAccountView() {
       <label>Nombre<input id="ed-u-name" value="${E(u.name)}" required></label>
       <label>Cinéfilo (@)<input id="ed-u-handle" value="${E(u.handle)}" autocapitalize="none" autocorrect="off" ${CLOUD_ENABLED ? 'disabled' : 'required'}></label>
       <p class="su" style="margin:10px 0 4px">Color del avatar</p>
-      <div class="acc-swatches">
-        ${AVATAR_COLORS.map((pair, idx) => `<button type="button" class="acc-sw${accColorIdx === idx ? ' on' : ''}" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})" onclick="accColorIdx=${idx};R()"></button>`).join('')}
-      </div>
+      ${avatarSwatches()}
       <label>${CLOUD_ENABLED ? 'Nueva contraseña (mín. 6 caracteres)' : 'Nueva contraseña o PIN'}<input id="ed-u-pin" type="password" placeholder="${CLOUD_ENABLED ? 'Déjalo vacío para mantenerla' : (u.pinHash ? 'Escribe para cambiarla' : 'Añadir protección (opcional)')}"></label>
       ${!CLOUD_ENABLED && u.pinHash ? `<label style="display:flex;align-items:center;gap:8px;margin-top:8px;cursor:pointer"><input id="ed-u-clearpin" type="checkbox" style="width:auto;margin:0"> Quitar contraseña/PIN</label>` : ''}
       <div class="row2" style="margin-top:12px">
@@ -3610,7 +3679,7 @@ function renderAccountView() {
       <p class="su" style="font-size:12px;margin:6px 0 0">Kino busca primero un vídeo directo. Si no lo encuentra, Vimeo y YouTube pueden mostrar anuncios y controles. «Solo vídeos directos» excluye ambos.</p>
     </div>
     <div class="acc-card">
-      <h3 style="margin-top:0">Versión y app</h3>
+      <h3 style="margin-top:0">Versión</h3>
       <p class="su">Kino ${VER}</p>
       <details style="margin:10px 0 14px;font-size:13px;color:var(--m)">
         <summary style="cursor:pointer">Créditos y fuentes</summary>
@@ -3620,8 +3689,8 @@ function renderAccountView() {
       </details>
       <button class="btn alt" onclick="upd()">Buscar actualización</button>
       <p class="su" style="font-size:12px;margin-top:6px">Borra la copia guardada de la app y la vuelve a descargar. No toca tus datos.</p>
-      <h3 style="margin-top:14px">Instalar en el iPhone</h3>
-      <p class="su" style="margin-bottom:0">En Safari: Compartir → Añadir a pantalla de inicio.</p>
+      <h3 style="margin-top:14px">Instalar en el móvil</h3>
+      <p class="su" style="margin-bottom:0">En el buscador: Compartir → Añadir a pantalla de inicio.</p>
     </div>
 
     <button type="button" class="btn-danger" style="margin-bottom:26px" onclick="openDeleteModal()">Eliminar cuenta</button>
@@ -5836,11 +5905,9 @@ function mountSeason(details, i) {
     ${season.eps.map((ep, j) => `<div class="ep">
       <span>Capítulo ${j + 1}</span>
       <input class="n" inputmode="decimal" aria-label="${title}, nota del capítulo ${j + 1}" value="${E(ep.s ?? '')}" oninput="ed.seasons[${i}].eps[${j}].s=n(this.value);updateSeasonScores(${i})">
-      <button type="button" class="sm" aria-label="${title}, eliminar capítulo ${j + 1}" onclick="de(${i},${j})">✕</button>
     </div>`).join('')}
     <div class="season-actions">
       <button type="button" class="sm" onclick="ae(${i})">+ Capítulo</button>
-      <button type="button" class="sm season-remove" aria-label="Eliminar temporada ${i + 1}" onclick="ds(${i})">Eliminar temporada</button>
     </div>
   </div>`);
 }
@@ -5871,9 +5938,7 @@ function changeSeasons(change) {
 }
 
 const asn = () => changeSeasons(() => ed.seasons.push({m:null, eps:[]}));
-const ds = i => changeSeasons(() => ed.seasons.splice(i,1));
 const ae = i => changeSeasons(() => ed.seasons[i].eps.push({s:null}));
-const de = (i,j) => changeSeasons(() => ed.seasons[i].eps.splice(j,1));
 
 // La media de una serie se muestra sin convertirla en una nota manual.
 function syncFeatureScore() {
