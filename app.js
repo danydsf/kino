@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v70 · Valoraciones de amigos';
+const VER = 'v71 · Temporadas desplegables';
 const TR_VER = 10;
 
 const AVATAR_COLORS = [
@@ -2806,6 +2806,30 @@ function ISTY() {
       .tag.dragc{position:fixed;margin:0;z-index:40;pointer-events:none;transform:scale(1.08);box-shadow:0 8px 22px #0006}
       .tag.ed{padding:0 6px}
       .sh .tb .tag input.te{font:inherit;color:inherit;background:transparent;border:0;outline:0;padding:5px 6px;margin:0;min-width:0;width:auto;flex:none;border-radius:99px}
+      .sh .feature-head .ttl:focus{border-bottom:0;box-shadow:inset 0 -2px var(--a)}
+      .sh .media-type{display:flex;gap:8px;margin:0 0 16px}
+      .media-type .chip{flex:1;min-width:0;min-height:44px;cursor:pointer}
+      .media-type .chip:disabled{opacity:.45;cursor:default}
+      .media-type .chip.on:disabled{opacity:1}
+      .sh .se{padding:0;margin:8px 0}
+      .se summary{display:flex;gap:10px;align-items:center;min-height:52px;padding:12px 14px;cursor:pointer;list-style:none;border-radius:14px}
+      .se summary::-webkit-details-marker{display:none}
+      .se summary b{font-size:15px;font-weight:600}
+      .se summary small{margin-left:auto;color:var(--m);font-variant-numeric:tabular-nums;font-size:13px}
+      .se summary::after{content:"";flex:none;width:7px;height:7px;margin:0 3px 4px 2px;border:solid var(--m);border-width:0 1.8px 1.8px 0;transform:rotate(45deg)}
+      .se[open] summary::after{transform:rotate(225deg);margin-block:4px 0}
+      .se summary:focus-visible{outline:2px solid var(--t);outline-offset:2px}
+      .season-body{padding:0 12px 12px;border-top:1px solid var(--l)}
+      #season-list .row2 label{min-width:0}
+      #season-list input{font-size:16px}
+      .season-body .ep{font-size:14px}
+      .season-body .sm{min-height:40px;min-width:40px;cursor:pointer}
+      .season-actions{display:flex;align-items:center;justify-content:space-between;margin-top:12px;gap:8px;flex-wrap:wrap}
+      .season-actions .sm{font:inherit;font-size:13px}
+      .season-actions .season-remove{background:transparent;color:var(--m);padding-inline:4px}
+      @media(min-width:601px){
+        .sh .media-type{max-width:320px}
+      }
       .sh .feature-head{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"title score actions" "media media media";align-items:center;gap:14px;margin:0 0 12px}
       .feature-info{grid-area:title;min-width:0}
       .feature-head .hd{grid-area:actions;gap:8px;justify-content:flex-end}
@@ -3723,7 +3747,7 @@ async function im() {
 }
 
 //  Integración TMDB + Tráiler
-let tmdbTimer = null, tmdbSelection = 0;
+let tmdbTimer = null, tmdbSelection = null;
 const TMDB_API = 'https://kino.b25f5j6svy.workers.dev/3/';
 // La disponibilidad cambia según el país y el día. No se guarda dentro de las
 // fichas personales ni se sincroniza con Supabase.
@@ -5035,60 +5059,96 @@ function ITMDB() {
   }
 }
 
+// Una ficha elegida en TMDB conserva su tipo. Otra búsqueda puede sustituirla.
+function syncEditorType() {
+  const loading = tmdbSelection?.item === ed;
+  const type = loading ? tmdbSelection.type : ed.type;
+  for (const button of document.querySelectorAll('#m .media-type button')) {
+    const active = button.dataset.type === type;
+    button.classList.toggle('on', active);
+    button.setAttribute('aria-pressed', String(active));
+    button.disabled = loading || (!!ed.tmdbId && !active);
+  }
+  $('#save-item').disabled = loading;
+}
+
 function tmdbSearch(val) {
   clearTimeout(tmdbTimer);
-  let dd = $('#tmdb-dd');
-  if (!dd) return;
-  let qTxt = val.trim();
-  if (qTxt.length < 2) {
-    dd.style.display = 'none';
-    dd.innerHTML = '';
-    return;
+  if (tmdbSelection) {
+    tmdbSelection = null;
+    syncEditorType();
   }
+  const dd = $('#tmdb-dd');
+  if (!dd) return;
+  dd.style.display = 'none';
+  dd.replaceChildren();
+  const qTxt = val.trim();
+  if (qTxt.length < 2) return;
   tmdbTimer = setTimeout(async () => {
+    const current = () => dd.isConnected && $('#ft').value.trim() === qTxt && !tmdbSelection;
+    if (!current()) return;
     dd.style.display = 'block';
     dd.innerHTML = '<div style="padding:12px;font-size:13px;color:var(--m)">Buscando…</div>';
     try {
-      let res = await fetch(`${TMDB_API}search/multi?query=${encodeURIComponent(qTxt)}&language=es-ES`);
+      const res = await fetch(`${TMDB_API}search/multi?query=${encodeURIComponent(qTxt)}&language=es-ES`);
       if (!res.ok) throw 0;
-      let data = await res.json();
-      let items = (data.results || []).filter(x => x.media_type === 'movie' || x.media_type === 'tv').slice(0, 8);
+      const data = await res.json();
+      if (!current()) return;
+      const items = (data.results || []).filter(x => x.media_type === 'movie' || x.media_type === 'tv').slice(0, 8);
       if (!items.length) {
         dd.style.display = 'none';
         dd.innerHTML = '';
         return;
       }
       dd.innerHTML = items.map(it => {
-        let title = it.title || it.name || '';
-        let yr = (it.release_date || it.first_air_date || '').slice(0, 4);
-        let tipo = it.media_type === 'tv' ? 'Serie' : 'Película';
-        let img = it.poster_path
-          ? `<img src="https://image.tmdb.org/t/p/w92${it.poster_path}" alt="">`
+        const title = it.title || it.name || '';
+        const yr = (it.release_date || it.first_air_date || '').slice(0, 4);
+        const tipo = it.media_type === 'tv' ? 'Serie' : 'Película';
+        const img = it.poster_path
+          ? `<img src="https://image.tmdb.org/t/p/w92${E(it.poster_path)}" alt="">`
           : '<div class="tmdb-ph"></div>';
-        return `<div class="tmdb-it" onclick="tmdbPick(${it.id},'${it.media_type}')">${img}<div class="tmdb-tx"><b>${E(title)}</b><small>${tipo}${yr ? ' · ' + yr : ''}</small></div></div>`;
+        return `<div class="tmdb-it">${img}<div class="tmdb-tx"><b>${E(title)}</b><small>${tipo}${yr ? ' · ' + E(yr) : ''}</small></div></div>`;
       }).join('');
+      items.forEach((it,i) => {
+        dd.children[i].onclick = () => tmdbPick(it.id, it.media_type, it);
+      });
     } catch (e) {
-      dd.style.display = 'none';
+      if (current()) dd.style.display = 'none';
     }
   }, 350);
 }
 
-async function tmdbPick(tmdbId, mediaType) {
+async function tmdbPick(tmdbId, mediaType, result = null) {
+  if (!ed || !['tv','movie'].includes(mediaType)) return;
   clearTimeout(tmdbTimer);
-  let dd = $('#tmdb-dd');
+  const dd = $('#tmdb-dd');
   if (dd) dd.style.display = 'none';
   toast('Cargando ficha…');
-  const selection = ++tmdbSelection;
-  const current = ed;
+  const selection = tmdbSelection = { item:ed, type:mediaType === 'tv' ? 's' : 'm' };
+  const current = () => ed === selection.item && tmdbSelection === selection;
+  syncEditorType();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
   try {
-    const res = await fetch(`${TMDB_API}${mediaType}/${tmdbId}?language=es-ES&append_to_response=credits,images,videos,external_ids,watch/providers&include_image_language=es,en,null`);
-    if (!res.ok) throw 0;
-    const f = await res.json();
-    if (!ed || ed !== current || selection !== tmdbSelection) return;
+    let f;
+    try {
+      const res = await fetch(`${TMDB_API}${mediaType}/${tmdbId}?language=es-ES&append_to_response=credits,images,videos,external_ids,watch/providers&include_image_language=es,en,null`, {signal:controller.signal});
+      if (!res.ok) throw 0;
+      f = await res.json();
+      if (!(f?.title || f?.name)) throw 0;
+    } catch (e) {
+      // Si falla el detalle al dar de alta, el resultado ya incluye el tipo y el título.
+      if (!current() || ed.id || !result) throw e;
+      f = result;
+    }
+    if (!current()) return;
+    const sameItem = ed.type === selection.type && ed.tmdbId === tmdbId;
+    const keepSeasons = sameItem && (ed.seasons?.length > 1 ||
+      ed.seasons?.[0]?.eps?.length || ed.seasons?.[0]?.m != null);
 
     ed.st = $('#fs')?.value || ed.st;
     ed.rev = $('#fr')?.value || ed.rev;
-    ed.type = mediaType === 'tv' ? 's' : 'm';
+    ed.type = selection.type;
     if (ed.type === 'm' && ed.st === 'w') ed.st = 'v';
     ed.title = f.title || f.name || '';
     let origTitle = f.original_title || f.original_name || '';
@@ -5109,6 +5169,7 @@ async function tmdbPick(tmdbId, mediaType) {
     if (!posters.length && f.poster_path) posters = [`https://image.tmdb.org/t/p/w500${f.poster_path}`];
     ed.tmdbPosters = posters;
     if (posters.length) ed.cover = posters[0];
+    else if (ed.tmdbId && !sameItem) ed.cover = '';
 
     parkTrailerHost();
     trailerState.delete(ed);
@@ -5132,7 +5193,8 @@ async function tmdbPick(tmdbId, mediaType) {
     delete ed._badYt;
     delete ed._badMp4;
 
-    if (ed.type === 's') {
+    if (ed.type === 'm') ed.seasons = [];
+    else if (!keepSeasons) {
       let validSeasons = (f.seasons || []).filter(s => s.season_number > 0 && s.episode_count > 0);
       ed.seasons = validSeasons.length
         ? validSeasons.map(s => ({ m: null, eps: Array.from({ length: s.episode_count }, () => ({ s: null })) }))
@@ -5141,9 +5203,15 @@ async function tmdbPick(tmdbId, mediaType) {
 
     tmdbAutoTrailer(ed, f);
     E2();
-    toast('Datos cargados');
+    toast(f === result ? 'Ficha básica cargada. Faltan detalles de TMDB.' : 'Datos cargados');
   } catch (e) {
-    if (ed === current && selection === tmdbSelection) toast('No se pudo cargar la ficha');
+    if (current()) toast('No se pudo cargar la ficha');
+  } finally {
+    clearTimeout(timer);
+    if (current()) {
+      tmdbSelection = null;
+      syncEditorType();
+    }
   }
 }
 
@@ -5386,6 +5454,8 @@ function tmdbSetPoster(url) {
 // ===== Fin integración TMDB + Tráiler =====
 
 function op(id) {
+  clearTimeout(tmdbTimer);
+  tmdbSelection = null;
   clearTimeout(warmIntent);
   clearTimeout(warmIdle);
   parkTrailerHost();
@@ -5430,23 +5500,82 @@ function rd() {
   if (ed.type !== 's' && ed.st === 'w') ed.st = 'v';
 }
 
-const u = () => {
-  syncFeatureScore();
-  let e = $('#sa');
-  if (e) e.textContent = fm(SA(ed));
-  ed.seasons.forEach((s, i) => {
-    let t = $('#sm' + i);
-    if (t) t.textContent = fm(EA(s));
-  });
+const seasonProgress = s => {
+  const count = s.eps.length;
+  return count ? `${s.eps.filter(e => e.s != null).length}/${count} cap.` : 'Sin capítulos';
 };
 
-const SE = () => {
-  let n1 = ed.seasons.length == 1;
-  let mv = (id, v) => `<label>Nota media<div class="mv" id="${id}">${fm(v)}</div></label>`;
-  return `<div class="row2"><label>Temporadas<input inputmode="numeric" value="${ed.seasons.length}" onchange="ts(this.value)"></label>${mv('sa', SA(ed))}</div><p class="su" style="font-size:12px;margin:2px 0 6px">La nota media aparece cuando todos los capítulos y temporadas tienen nota.</p>` +
-    ed.seasons.map((s, i) => `<div class="se"><div class="row2"><b>Temporada ${i + 1}</b><button class="sm" onclick="ae(${i})">+ capítulo</button><button class="sm" onclick="ds(${i})">✕</button></div>${n1 ? '' : `<div class="row2"><label>Nota<input inputmode="decimal" value="${s.m ?? ''}" oninput="ed.seasons[${i}].m=n(this.value);u()"></label>${mv('sm' + i, EA(s))}</div>`}${s.eps.map((e, j) => `<div class="ep"><span>Capítulo ${j + 1}</span><input class="n" inputmode="decimal" value="${e.s ?? ''}" oninput="ed.seasons[${i}].eps[${j}].s=n(this.value);u()"><button class="sm" onclick="de(${i},${j})">✕</button></div>`).join('')}</div>`).join('') +
-    `<button class="btn alt" onclick="asn()">+ Temporada</button>`;
+function updateSeasonScores(i) {
+  syncFeatureScore();
+  $('#sa').textContent = fm(SA(ed));
+  const season = ed.seasons[i];
+  const mean = $('#sm' + i);
+  if (mean) mean.textContent = fm(EA(season));
+  $('#progress-' + i).textContent = seasonProgress(season);
+}
+
+const meanField = (id, value) =>
+  `<label>Nota media<div class="mv" id="${id}">${fm(value)}</div></label>`;
+
+// Cada ficha empieza cerrada. Los campos se crean al desplegar la temporada.
+function mountSeason(details, i) {
+  if (!details.isConnected || !details.open || details.querySelector('.season-body')) return;
+  const season = ed.seasons[i];
+  const title = `Temporada ${i + 1}`;
+  details.insertAdjacentHTML('beforeend', `<div class="season-body">
+    ${ed.seasons.length === 1 ? '' : `<div class="row2">
+      <label>Nota<input inputmode="decimal" aria-label="Nota de la temporada ${i + 1}" value="${E(season.m ?? '')}" oninput="ed.seasons[${i}].m=n(this.value);updateSeasonScores(${i})"></label>
+      ${meanField('sm' + i, EA(season))}
+    </div>`}
+    ${season.eps.map((ep, j) => `<div class="ep">
+      <span>Capítulo ${j + 1}</span>
+      <input class="n" inputmode="decimal" aria-label="${title}, nota del capítulo ${j + 1}" value="${E(ep.s ?? '')}" oninput="ed.seasons[${i}].eps[${j}].s=n(this.value);updateSeasonScores(${i})">
+      <button type="button" class="sm" aria-label="${title}, eliminar capítulo ${j + 1}" onclick="de(${i},${j})">✕</button>
+    </div>`).join('')}
+    <div class="season-actions">
+      <button type="button" class="sm" onclick="ae(${i})">+ Capítulo</button>
+      <button type="button" class="sm season-remove" aria-label="Eliminar temporada ${i + 1}" onclick="ds(${i})">Eliminar temporada</button>
+    </div>
+  </div>`);
+}
+
+function SE(opened = new Set()) {
+  return `<div class="row2">
+    <label>Temporadas<input inputmode="numeric" value="${ed.seasons.length}" onchange="ts(this.value)"></label>
+    ${meanField('sa', SA(ed))}
+  </div>
+  <p class="su" style="font-size:12px;margin:2px 0 6px">La nota media aparece cuando todos los capítulos y temporadas tienen nota.</p>
+  ${ed.seasons.map((s, i) => `<details class="se" ${opened.has(s) ? 'open' : ''} ontoggle="mountSeason(this,${i})">
+    <summary><b>Temporada ${i + 1}</b><small id="progress-${i}">${seasonProgress(s)}</small></summary>
+  </details>`).join('')}
+  <button type="button" class="btn alt" onclick="asn()">+ Temporada</button>`;
+}
+
+// Conservar las temporadas abiertas por referencia, aunque cambie su número.
+// No se vuelve a crear el resto de la ficha ni se guarda este estado en la nube.
+function changeSeasons(change) {
+  const list = $('#season-list');
+  const opened = new Set();
+  list.querySelectorAll('details').forEach((el,i) => {
+    if (el.open) opened.add(ed.seasons[i]);
+  });
+  change();
+  list.innerHTML = SE(opened);
+  list.querySelectorAll('details').forEach((el,i) => mountSeason(el,i));
+  syncFeatureScore();
+}
+
+const asn = () => changeSeasons(() => ed.seasons.push({m:null, eps:[]}));
+const ds = i => changeSeasons(() => ed.seasons.splice(i,1));
+const ts = value => {
+  const count = Math.min(30, Math.max(0, parseInt(value,10) || 0));
+  if (count < ed.seasons.length) toast('Para quitar una temporada, ábrela y pulsa «Eliminar temporada».');
+  changeSeasons(() => {
+    while (ed.seasons.length < count) ed.seasons.push({m:null, eps:[]});
+  });
 };
+const ae = i => changeSeasons(() => ed.seasons[i].eps.push({s:null}));
+const de = (i,j) => changeSeasons(() => ed.seasons[i].eps.splice(j,1));
 
 // La media de una serie se muestra sin convertirla en una nota manual.
 function syncFeatureScore() {
@@ -5530,7 +5659,10 @@ function E2() {
     : `<option value="v" ${x.st != 'p' ? 'selected' : ''}>Terminada</option><option value="p" ${x.st == 'p' ? 'selected' : ''}>Pendiente</option>`;
 
   $('#m').innerHTML = `<div class="sh">
-${x.id ? '' : `<div class="row2" style="margin-top:10px"><button class="chip${s ? '' : ' on'}" onclick="ty('m')">Película</button><button class="chip${s ? ' on' : ''}" onclick="ty('s')">Serie</button></div>`}
+${x.id ? '' : `<div class="media-type" role="group" aria-label="Tipo de título">
+  <button type="button" class="chip" data-type="m" onclick="ty('m')">Película</button>
+  <button type="button" class="chip" data-type="s" onclick="ty('s')">Serie</button>
+</div>`}
 <div class="feature-head">
 <div class="hd"><button type="button" id="tr-sound" hidden></button><button type="button" aria-label="Cerrar ficha" class="x" onclick="cl()">✕</button></div>
 <div class="feature-info tmdb-w"><textarea id="ft" class="ttl" rows="1" placeholder="Título" oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px';tmdbSearch(this.value)" onkeydown="if(event.key=='Enter'){event.preventDefault();$('#tmdb-dd').style.display='none';this.blur()}else if(event.key=='Escape'){$('#tmdb-dd').style.display='none'}">${E(x.title)}</textarea><div id="tmdb-dd" class="tmdb-dd"></div></div>
@@ -5557,9 +5689,10 @@ ${postersHtml}
 <p class="su" style="margin:12px 0 4px">Actores principales</p><div class="tb" onclick="$('#faca').focus()"><span id="tga">${TG('a')}</span><input id="faca" onkeydown="ak(event,'a')" onblur="ab('a')" enterkeyhint="done" autocomplete="off"></div><p id="th" class="su" style="font-size:12px;margin:4px 0 0;display:${x.ca.length ? 'block' : 'none'}">Toca un nombre para elegir su rol (<b>protagonista</b> en tono intenso, <b>co-protagonista</b> en tono medio) o editarlo. Arrástralo para cambiar el orden.</p>
 <label>Reseña<textarea id="fr" rows="3">${E(x.rev)}</textarea></label>
 <label>Estado<select id="fs">${statusOptions}</select></label>
-${s ? SE() : ''}
-<div class="row2" style="margin-top:16px"><button class="btn" onclick="sv()">Guardar</button>${x.id ? '<button class="btn alt" onclick="dl()">Eliminar</button>' : ''}</div></div>`;
+${s ? `<div id="season-list">${SE()}</div>` : ''}
+<div class="row2" style="margin-top:16px"><button id="save-item" class="btn" onclick="sv()">Guardar</button>${x.id ? '<button class="btn alt" onclick="dl()">Eliminar</button>' : ''}</div></div>`;
 
+  syncEditorType();
   titleObserver?.disconnect();
   fitMovieTitle();
   bindFeatureScore(ed);
@@ -5607,33 +5740,16 @@ const cc = () => { pm(0); $('#fl').click(); };
 const qc = () => { ed.cover = ''; pvr(); pm(0); };
 
 const ty = t => {
+  if (!ed || ed.id || ed.tmdbId || tmdbSelection || ed.type === t) return;
   rd();
-  if (ed.type !== t) {
-    // Una película y una serie pueden compartir el mismo número en TMDB.
-    parkTrailerHost();
-    trailerState.delete(ed);
-    for (const field of ['tmdbId', 'trWikiId', 'trOriginalTitle', 'trBackdrop', 'trStoreLinks', 'trClips',
-        'trailer', 'trailers', 'vimeoTrailers', 'mp4Trailer', 'mp4Trailers', '_trv', '_trChecked', '_trSources']) {
-      delete ed[field];
-    }
-  }
+  parkTrailerHost();
+  trailerState.delete(ed);
   ed.type = t;
   if (t == 'm' && ed.st == 'w') ed.st = 'v';
   if (t == 's' && !ed.seasons.length) ed.seasons = [{ m: null, eps: [] }];
   E2();
 };
-const asn = () => { rd(); ed.seasons.push({ m: null, eps: [] }); E2(); };
-const ds = i => { rd(); ed.seasons.splice(i, 1); E2(); };
-const ts = v => {
-  rd();
-  let k = Math.min(30, Math.max(0, parseInt(v) || 0));
-  if (k < ed.seasons.length) toast('Para quitar temporadas usa la ✕');
-  while (ed.seasons.length < k) ed.seasons.push({ m: null, eps: [] });
-  E2();
-};
-const ae = i => { rd(); ed.seasons[i].eps.push({ s: null }); E2(); };
-const de = (i, j) => { rd(); ed.seasons[i].eps.splice(j, 1); E2(); };
-const cl = () => { titleObserver?.disconnect(); parkTrailerHost(); tmClose(); gmClose(); $('#m').innerHTML = ''; ed = null; tge = null; };
+const cl = () => { clearTimeout(tmdbTimer); tmdbSelection = null; titleObserver?.disconnect(); parkTrailerHost(); tmClose(); gmClose(); $('#m').innerHTML = ''; ed = null; tge = null; };
 
 const LK = { a: 'ca', d: 'dr', g: 'gr' };
 const TG = k => ed[LK[k]].map((a, i) => {
@@ -5924,6 +6040,7 @@ const tmOpen = (el, i) => {
 })();
 
 function sv() {
+  if (!ed || tmdbSelection) return;
   rd();
   if (!ed.title.trim()) return toast('Falta el título');
   delete ed.ca;
