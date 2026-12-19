@@ -12,8 +12,8 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v72 · Resumen de temporadas';
-const TR_VER = 10;
+const VER = 'v73 · Tráileres directos';
+const TR_VER = 11;
 
 const AVATAR_COLORS = [
   ['#6366f1', '#8b5cf6'],
@@ -2353,13 +2353,77 @@ function trailerSession(item) {
   return trailerState.get(item);
 }
 
-// Vídeos promocionales directos por identificador TMDB. Solo se enlazan, no se copian.
-// Fuente de la edición original de Dune: https://www.dunemovie.com/toolkit/
+// Avances del material promocional de cada película. Clave de cine + ID de TMDB.
 const studioTrailers = {
+  // https://www.barbie-themovie.com/toolkit/
+  'm/346698': [
+    'https://d2bu9v0mnky9ur.cloudfront.net/barbie/toolkit/barbie_trailer2.mp4',
+    'https://d2bu9v0mnky9ur.cloudfront.net/barbie/toolkit/barbie_trailer1.mp4',
+    'https://d2bu9v0mnky9ur.cloudfront.net/barbie/toolkit/barbie_trailer3.mp4',
+  ],
+  // https://www.beetlejuicemovie.com/toolkit/
+  'm/917496': [
+    'https://d2bu9v0mnky9ur.cloudfront.net/beetlejuicebeetlejuice/toolkit/BEETLEJUICE_BEETLEJUICE_Official_Trailer.mp4',
+    'https://d2bu9v0mnky9ur.cloudfront.net/beetlejuicebeetlejuice/toolkit/BEETLEJUICE_BEETLEJUICE_Official_Trailer_2.mp4',
+  ],
+  // https://www.f1themovie.com/toolkit/
+  'm/911430': [
+    'https://d2bu9v0mnky9ur.cloudfront.net/f1themovie/dom_trlr_3_no_gb_txtd_1080p_2398_f1_1080p_no_slate_MOV-rev-1.mp4',
+    'https://d2bu9v0mnky9ur.cloudfront.net/f1themovie/fml912_f1_dom_trlr_2_txtd_1920x1080_2398_20_st_prhq.mp4',
+  ],
+  // https://www.finaldestinationmovie.com/toolkit/
+  'm/574475': [
+    'https://d2bu9v0mnky9ur.cloudfront.net/finaldestinationbloodlines/toolkit/Final_Destination_Bloodlines_Official_Trailer.mp4',
+    'https://d2bu9v0mnky9ur.cloudfront.net/finaldestinationbloodlines/toolkit/Final_Destination_Bloodlines_Official_Teaser_Trailer.mp4',
+  ],
+  // https://www.godzillaxkongmovie.com/toolkit/
+  'm/823464': [
+    'https://d2bu9v0mnky9ur.cloudfront.net/godzillaxkongmovie/toolkit/dom_trlr_1a_online_no_gb_txtd_1080p_2398_gxktne_1080p.mp4',
+  ],
+  // https://www.lotrthewaroftherohirrim.com/toolkit/
+  'm/839033': [
+    'https://d2bu9v0mnky9ur.cloudfront.net/lotrthewaroftherohirrim/toolkit/LOTR_The_War_of_the_Rohirrim_Official_Trailer.mp4',
+  ],
+  // https://www.mortalkombatmovie.com/toolkit/
+  'm/931285': [
+    'https://d2bu9v0mnky9ur.cloudfront.net/mortalkombat2/toolkit/dom_trlr_2_txtd_1080p_2398_mortalkombat2_1080p_no_slate_MOV_rev_1.mp4',
+  ],
+  // https://www.onebattleafteranothermovie.com/toolkit/
+  'm/1054867': [
+    'https://d2bu9v0mnky9ur.cloudfront.net/onebattleafteranother/toolkit/official_Trailer2.mp4',
+    'https://d2bu9v0mnky9ur.cloudfront.net/onebattleafteranother/toolkit/Official_Trailer.mp4',
+  ],
+  // https://www.sinnersmovie.com/toolkit/
+  'm/1233413': [
+    'https://d2bu9v0mnky9ur.cloudfront.net/sinners/toolkit/trailer_2.mp4',
+    'https://d2bu9v0mnky9ur.cloudfront.net/sinners/toolkit/WRSR0168000D-DOM_TRLR_1_4K_UHD_159_UHD_no_slate-rev-1.mp4',
+  ],
+  // https://www.spacejam.com/toolkit/
+  'm/379686': [
+    'https://d2bu9v0mnky9ur.cloudfront.net/spacejam/toolkit/trailers/SJANL_Full-Wide_1080_Twitter.mp4',
+    'https://d2bu9v0mnky9ur.cloudfront.net/spacejam/toolkit/trailers/SJANL_Trailer-2_Twitter_Wide-1080p.mp4',
+  ],
+  // https://www.thebatman.com/toolkit/
+  'm/414906': [
+    'https://d2bu9v0mnky9ur.cloudfront.net/thebatman/toolkit/dom_trailer_1b_no_gb_txtd_1080p_2398_batman_1080p_no_slate_MOV-rev-1.mp4',
+    'https://d2bu9v0mnky9ur.cloudfront.net/thebatman/toolkit/TheBatman_Trailer2_Wide_Twitter-Instagram.mp4',
+    'https://d2bu9v0mnky9ur.cloudfront.net/thebatman/toolkit/TheBatman_BatAndCatTrailer.mp4',
+  ],
+  // https://www.whatisthematrix.com/toolkit/
+  'm/624860': [
+    'https://d2bu9v0mnky9ur.cloudfront.net/matrix/toolkit/TheMatrix_Facebook_Twitter_Wide_Full.mp4',
+    'https://d2bu9v0mnky9ur.cloudfront.net/matrix/toolkit/TheMatrix_Facebook-Wide_Full.mp4',
+  ],
+  // https://www.supermanmovie.com/toolkit/
+  'm/1061474': [
+    'https://d2bu9v0mnky9ur.cloudfront.net/superman/toolkit/dom_trlr_6a_no_gb_txtd_1080p_2398_superman_1080p_no_slate_MOV-rev-1.mp4',
+    'https://d2bu9v0mnky9ur.cloudfront.net/superman/toolkit/dom_online_trlr_2_no_gb_txtd_1080p_2398_superman_1080p_no_slate_MOV-rev-1.mp4',
+  ],
+  // https://www.dunemovie.com/toolkit/
   'm/1170608': [
     'https://d2bu9v0mnky9ur.cloudfront.net/dune3/toolkit/dne945_dune_3_dom_trlr_5_online_no_gb_1080.mp4',
-    'https://d2bu9v0mnky9ur.cloudfront.net/dune3/dom_trlr_1_no_gb_txtd_1080p_2398_dune3_1080p_no_slate_MOV-rev-1.mp4'
-  ]
+    'https://d2bu9v0mnky9ur.cloudfront.net/dune3/dom_trlr_1_no_gb_txtd_1080p_2398_dune3_1080p_no_slate_MOV-rev-1.mp4',
+  ],
 };
 
 function trailerUrls(item) {
@@ -2387,9 +2451,12 @@ function directTrailers(item) {
     .filter(u => /\.(?:mp4|m4v|webm)$/i.test(new URL(u).pathname));
   const studio = [...(studioTrailers[item.type + '/' + id] || [])];
   // En conexiones limitadas, prioriza el avance de menor tasa de bits.
-  if (navigator.connection?.saveData || /[23]g/.test(navigator.connection?.effectiveType || '')) studio.reverse();
+  if (studio.length > 1 && (navigator.connection?.saveData || /[23]g/.test(navigator.connection?.effectiveType || ''))) {
+    if ([1170608,1061474,574475].includes(Number(id))) studio.reverse();
+    if (Number(id) === 346698) studio.unshift(studio.pop());
+  }
   const failed = trailerSession(item).failed;
-  return [...new Set([...custom, ...trailerUrls(item), ...studio])].filter(url => !failed.has(url));
+  return [...new Set([...custom, ...studio, ...trailerUrls(item)])].filter(url => !failed.has(url));
 }
 
 function trailerVideo(url, preload) {
@@ -2648,12 +2715,16 @@ function scheduleTrailerWarmup() {
   if (!allowWarmup()) return;
   warmIdle = setTimeout(() => {
     if (!allowWarmup() || warmTrailer?.intent) return;
-    // Solo la primera carátula visible de la vista actual, nunca la biblioteca completa.
+    // Preparar referencias de hasta diez películas visibles, pero solo un reproductor.
+    const visible = [];
     for (const card of document.querySelectorAll('#v [data-tr-id]')) {
       const box = card.getBoundingClientRect();
-      if (box.top >= innerHeight) break;
-      if (box.bottom > 40 && box.width) return prewarmTrailer(card.dataset.trId, false);
+      if (box.top >= innerHeight || visible.length >= 10) break;
+      if (box.bottom > 40 && box.width) visible.push(card.dataset.trId);
     }
+    if (!visible.length) return;
+    prepareMovieLinks(visible.map(id => D.find(x => x.id == id)).filter(Boolean));
+    prewarmTrailer(visible[0], false);
   }, 300);
 }
 
@@ -3536,7 +3607,7 @@ function renderAccountView() {
         ${[['tap','Reproducir al tocar la imagen'],['auto','Reproducir automáticamente'],['direct','Solo vídeos directos']].map(([value,label]) =>
           `<option value="${value}" ${trailerMode() === value ? 'selected' : ''}>${label}</option>`).join('')}
       </select>
-      <p class="su" style="font-size:12px;margin:6px 0 0">Vimeo y YouTube se reproducen dentro de Kino. Pueden mostrar anuncios y controles. La opción de vídeos directos los excluye.</p>
+      <p class="su" style="font-size:12px;margin:6px 0 0">Kino busca primero un vídeo directo. Si no lo encuentra, Vimeo y YouTube pueden mostrar anuncios y controles. «Solo vídeos directos» excluye ambos.</p>
     </div>
     <div class="acc-card">
       <h3 style="margin-top:0">Versión y app</h3>
@@ -4545,6 +4616,201 @@ function appleSearch(url, background = false) {
   return promise;
 }
 
+// Cine. El índice local solo contiene identificadores públicos de Wikidata
+// (P4947 → P6398). Las direcciones de vídeo proceden siempre del proveedor.
+let movieIndex, movieIndexTask;
+const movieRows = new Map(), movieCharts = new Map();
+const movieMarkets = ['es','us'];
+const appleGenre = {
+  'accion':4401,'aventura':4401,'animacion':4410,'anime':4402,'comedia':4404,'documental':4405,
+  'drama':4406,'familia':4410,'terror':4408,'romance':4412,
+  'ciencia ficcion':4413,'fantasia':4413,'suspense':4416,
+  'musica':4411,'western':4418,'pelicula de tv':4421, 'intriga':4416
+};
+
+function readMovieIndex() {
+  if (!movieIndexTask) {
+    movieIndexTask = trailerJson('kino-trailers.json?v=73', {}, 5000).then(index => {
+      movieIndex = index || {};
+      if (!index) setTimeout(() => { movieIndexTask = null; }, 60000);
+    });
+  }
+  return movieIndexTask;
+}
+
+function movieStoreIds(item) {
+  const keys = item.type === 'm' && movieIndex?.[item.tmdbId];
+  return Array.isArray(keys) ? keys.filter(id => Number.isSafeInteger(id) && id > 0) : [];
+}
+
+// Compartir la misma consulta entre portadas. No se descargan sus vídeos.
+async function lookupMovieRows(items, country, background) {
+  const keys = new Set(), waiting = new Set(), missing = [];
+  const now = Date.now();
+  for (const [k,v] of movieRows) if (now >= v.until) movieRows.delete(k);
+  for (const item of items) {
+    for (const id of movieStoreIds(item)) {
+      if (keys.has(id)) continue;
+      keys.add(id);
+      const old = movieRows.get(country + id);
+      if (old) waiting.add(old.promise);
+      else if (missing.length < 80) missing.push(id);
+    }
+  }
+  if (missing.length) {
+    const url = 'https://itunes.apple.com/lookup?id=' + missing.join(',') + '&country=' + country;
+    const promise = appleSearch(url, background).then(data => {
+      const results = new Map();
+      for (const row of data?.results || []) {
+        if (row.kind === 'feature-movie') results.set(Number(row.trackId),row);
+      }
+      for (const id of missing) {
+        const key = country + id;
+        const entry = movieRows.get(key);
+        if (entry?.promise !== promise) continue;
+        if (!data) movieRows.delete(key);
+        else entry.row = results.get(id);
+      }
+    });
+    for (const id of missing) movieRows.set(country + id, {promise, until:now+300000});
+    waiting.add(promise);
+  }
+  await Promise.all(waiting);
+}
+
+function movieTitleKey(title) {
+  return normalizeTrailerTitle(String(title || '').replace(/\s*\((?:19\d\d|20\d\d|doblada|dubbed)\)\s*$/i,''));
+}
+
+function appleMovieSource(row, item, exact) {
+  if (!row || subtitledVersion(row.trackName)) return;
+  const url = row.previewUrl, link = row.trackViewUrl;
+  if (!/^https:\/\/(?:[\w-]+\.)*(?:apple\.com|mzstatic\.com)\/[^?#]+\.(?:mp4|m4v|mov)(?:\?|$)/i.test(url) ||
+      !/^https:\/\/(?:itunes|tv)\.apple\.com\//i.test(link)) return;
+  const date = parseInt(row.releaseDate,10), year = parseInt(item.year,10);
+  if (!exact && (!date || date !== year)) return;
+  if (date && year && (date < year - 1 || date > year + 2)) return;
+  return {url,link};
+}
+
+// Los estrenos pueden llegar a las listas de Apple antes de figurar en Wikidata.
+// Una lista es común a toda la sesión. No incluye datos del usuario en la petición.
+async function loadMovieChart(country, genre = '') {
+  const key = country + genre;
+  const old = movieCharts.get(key);
+  if (old && old.until > Date.now()) return old.promise;
+  if (genre && (movieCharts.size >= 8 || navigator.connection?.saveData)) return;
+  const chart = {until:Date.now()+1800000, rows:new Map()};
+  movieCharts.set(key,chart);
+  const url = 'https://itunes.apple.com/' + country + '/rss/topmovies/limit=100/' +
+    (genre ? 'genre=' + genre + '/' : '') + 'json';
+  chart.promise = trailerJson(url,{},3800).then(data => {
+    if (!Array.isArray(data?.feed?.entry)) { chart.until = Date.now()+60000; return; }
+    for (const entry of data.feed.entry) {
+      const links = Array.isArray(entry.link) ? entry.link : [];
+      const clip = links.find(l => l.attributes?.rel === 'enclosure' &&
+        l.attributes['im:assetType'] === 'preview' && /^video\//.test(l.attributes.type));
+      const title = entry['im:name']?.label, date = entry['im:releaseDate']?.label;
+      const duration = Number(clip?.['im:duration']?.label);
+      if (!title || !date || !clip || !(duration >= 10000 && duration <= 360000)) continue;
+      const key = movieTitleKey(title) + '/' + date.slice(0,4);
+      // Descartar homónimos del mismo año.
+      chart.rows.set(key,chart.rows.has(key) ? null : {
+        trackName:title, releaseDate:date, previewUrl:clip.attributes.href,
+        trackViewUrl:links.find(l => l.attributes?.rel === 'alternate')?.attributes.href
+      });
+    }
+  });
+  return chart.promise;
+}
+
+function movieCategory(item) {
+  return appleGenre[normalizeTrailerTitle(String(item.genre || '').split(',')[0])];
+}
+
+function readyMovieSources(item, failed) {
+  if (item.type !== 'm') return;
+  const ids = movieStoreIds(item), sources = new Map();
+  const names = [item.title,item.trOriginalTitle].filter(Boolean).map(movieTitleKey);
+  const add = (row, exact) => {
+    const hit = appleMovieSource(row,item,exact);
+    if (hit && !failed?.has(hit.url)) sources.set(hit.url,hit.link);
+  };
+  for (const country of movieMarkets) {
+    for (const id of ids) {
+      const found = movieRows.get(country + id);
+      if (found && found.until > Date.now()) add(found.row,true);
+    }
+    for (const key of [country, country + movieCategory(item)]) {
+      const chart = movieCharts.get(key);
+      if (!chart || chart.until <= Date.now()) continue;
+      for (const name of names) add(chart.rows.get(name+'/'+item.year),false);
+    }
+  }
+  if (!sources.size) return;
+  return {mp4Trailers:[...sources.keys()],trStoreLinks:Object.fromEntries(sources)};
+}
+
+function prepareMovieLinks(items) {
+  const movies = items.filter(x => x.type === 'm' && x.tmdbId && !directTrailers(x).length);
+  if (!movies.length) return;
+  readMovieIndex().then(async () => {
+    if (!allowWarmup()) return;
+    const linked = movies.filter(x => movieStoreIds(x).length);
+    if (!linked.length) return;
+    await lookupMovieRows(linked,'es',true);
+    if (!allowWarmup()) return;
+    const unresolved = linked.filter(x => !readyMovieSources(x));
+    if (unresolved.length) await lookupMovieRows(unresolved,'us',true);
+  }).catch(()=>{});
+}
+
+async function fastMovieTrailer(item, job) {
+  if (!item.tmdbId) {
+    const film = await matchTmdbTitle(item);
+    if (job.outdated()) return false;
+    if (film?.id) {
+      item.tmdbId = film.id;
+      item.trOriginalTitle ||= film.original_title;
+      job.publish({tmdbId:film.id});
+      if (directTrailers(item).some(url => !job.failed.has(url))) return true;
+    }
+  }
+  await readMovieIndex();
+  if (job.outdated()) return false;
+  const linked = movieStoreIds(item).length > 0;
+  let found = false;
+  const check = () => {
+    if (found || job.outdated()) return;
+    const hit = readyMovieSources(item,job.failed);
+    if (hit) {
+      found = true;
+      job.publish(hit);
+    }
+  };
+  check();
+  if (found) return true;
+  const market = async country => {
+    if (linked) {
+      await lookupMovieRows([item],country,!job.open);
+      check();
+    }
+    if (found || job.outdated() || !job.open || !item.year) return;
+    await loadMovieChart(country);
+    check();
+    const genre = movieCategory(item);
+    if (found || job.outdated() || !genre || !job.open) return;
+    await loadMovieChart(country,genre);
+    check();
+  };
+  const es = market('es');
+  await Promise.race([es, new Promise(r=>setTimeout(r,140))]);
+  if (!found && !job.outdated()) await market('us');
+  await es;
+  return found;
+}
+
+
 async function fetchAppleTrailers(item, original, ids, job, onResult, early = false) {
   const english = job.english || '';
   const series = item.type === 's';
@@ -4959,6 +5225,7 @@ async function startInlineTrailer(item, host, cvr, choice) {
       }});
     } else {
       const player = run.player = new Player(frame);
+      player.on('playing', () => { if (valid()) run.started = true; });
       player.on('error', e => {
         if (e?.name !== 'NotAllowedError' && (!e?.method || ['play','loadVideo'].includes(e.method))) failed(false);
       });
@@ -4984,17 +5251,22 @@ async function startInlineTrailer(item, host, cvr, choice) {
 function mountTrailerSlot(item) {
   const cvr = $('#m .cvr');
   if (!cvr || !item || ed !== item) return;
-  if (inlineRun?.item === item && inlineRun.host.isConnected) return;
+  if (inlineRun?.item === item && inlineRun.host.isConnected) {
+    // Solo sustituir un reproductor que aún no ha arrancado, sin interrumpir al usuario.
+    if (inlineRun.started || trailerSession(item).requested || !directTrailers(item).length) return;
+  }
   if (inlineRun) stopInlineTrailer();
   const state = trailerSession(item);
   const list = directTrailers(item);
   const current = activeTrailer?.state === state && list.includes(activeTrailer.key);
   const key = list.includes(state.choice) ? state.choice : current ? activeTrailer.key : list[0];
   if (activeTrailer && (!current || activeTrailer.key !== key)) parkTrailerHost();
-  const options = !key && (trailerMode() === 'auto' || !state.lookup || state.allowInline) ? inlineChoices(item) : [];
+  const hold = state.lookup && !state.allowInline && !state.requested &&
+    (trailerMode() !== 'auto' || item.type === 'm');
+  const options = !key && !hold ? inlineChoices(item) : [];
   const image = /^\/[\w.-]+$/.test(item.trBackdrop || '') ?
     'https://image.tmdb.org/t/p/w780' + item.trBackdrop : '';
-  if (!key && !options.length && !image && !state.tried?.size && !(state.lookup && item.cover)) {
+  if (!key && !options.length && !image && !state.tried?.size && !state.lookup) {
     $('#trw-host')?.remove();
     $('#tr-note')?.remove();
     return;
@@ -5238,7 +5510,7 @@ function freshTrailers(data) {
   if (!data || data._trv !== TR_VER || !data._trChecked) return false;
   const age = Date.now() - data._trChecked;
   if (trailerUrls(data).length) return age >= 0 && age < 7 * 86400000;
-  return data._trSources === 67 && age >= 0 && age < 2 * 60000;
+  return data._trSources === 73 && age >= 0 && age < 2 * 60000;
 }
 
 function applyTrailers(item, { excludedEditions, ...found }) {
@@ -5270,7 +5542,7 @@ async function getTrailerMatches(item, selected, job) {
   // Si el catálogo tarda, empieza a buscar por título sin esperar a los identificadores.
   let early;
   const quickSearch = setTimeout(() => {
-    if (!job.open || outdated() || appleTimes.length >= 12) return;
+    if (!job.open || outdated() || movieStoreIds(item).length || appleTimes.length >= 12) return;
     early = fetchAppleTrailers(item, item.trOriginalTitle, [], job, result => {
       if (!trailerUrls(job.found).length) publish({ mp4Trailers: result.urls, trStoreLinks: result.links });
     }, true).catch(() => {});
@@ -5315,7 +5587,7 @@ async function getTrailerMatches(item, selected, job) {
   // Una sola ficha en español proporciona imagen, vídeos e identificadores.
   // Si ya tenemos el identificador de Wikidata no hay que esperar a TMDB.
   const detail = (selected ? Promise.resolve(selected)
-    : path && (item._trSources !== 67 || !knownWiki || !item.trBackdrop || !item.trailers?.length)
+    : path && (item._trSources !== 73 || !knownWiki || !item.trBackdrop || !item.trailers?.length)
       ? fetchTmdb(path + '?language=es-ES&append_to_response=videos,external_ids')
       : Promise.resolve(null)).then(data => {
         original ||= data?.original_title || data?.original_name || '';
@@ -5378,7 +5650,11 @@ async function getTrailerMatches(item, selected, job) {
 function tmdbAutoTrailer(item, selected = null, force = false, onWarm = null, cachedOnly = false) {
   if (!item?.title) return;
   const state = trailerSession(item);
-  if (state.lookup || (!force && (directTrailers(item).length || freshTrailers(item)))) return;
+  if (state.lookup || (!force && directTrailers(item).length)) return;
+  // Los resultados de la portada se pueden usar dentro del propio toque.
+  const prepared = readyMovieSources(item,state.failed);
+  if (prepared) { applyTrailers(item,prepared); onWarm?.(); return; }
+  if (!force && freshTrailers(item)) return;
   const key = trailerKey(item);
   const account = curUser?.id;
   const title = item.title, type = item.type;
@@ -5405,6 +5681,10 @@ function tmdbAutoTrailer(item, selected = null, force = false, onWarm = null, ca
       ![...job.listeners.values()].some(isActive => isActive());
     job.publish = patch => {
       if (job.outdated()) return;
+      if (patch.mp4Trailers && job.found.mp4Trailers) {
+        patch.mp4Trailers = [...new Set([...job.found.mp4Trailers, ...patch.mp4Trailers])];
+        patch.trStoreLinks = {...job.found.trStoreLinks, ...patch.trStoreLinks};
+      }
       Object.assign(job.found, patch);
       for (const fn of job.listeners.keys()) fn(job.found);
     };
@@ -5418,10 +5698,18 @@ function tmdbAutoTrailer(item, selected = null, force = false, onWarm = null, ca
         if (cachedOnly || !navigator.onLine) return;
         if (cached?.trWikiId) snapshot.trWikiId ||= cached.trWikiId;
         if (cached?.tmdbId) snapshot.tmdbId ||= cached.tmdbId;
-        await getTrailerMatches(snapshot, selected, job);
+        if (snapshot.type === 'm') {
+          // Una resolución lenta no retrasa la búsqueda clásica ni el reproductor de reserva.
+          const quick = fastMovieTrailer(snapshot,job).catch(() => false);
+          await Promise.race([quick,new Promise(r => setTimeout(r,450))]);
+          if (job.outdated()) return;
+          if (!trailerUrls(job.found).length && !directTrailers(snapshot).some(u => !job.failed.has(u))) {
+            await Promise.all([quick, getTrailerMatches(snapshot,selected,job)]);
+          } else await quick;
+        } else await getTrailerMatches(snapshot,selected,job);
         // Una cuota agotada o un proveedor caído no equivalen a un catálogo vacío.
         if (job.outdated() || ((!job.open || job.incomplete) && !trailerUrls(job.found).length)) return;
-        job.publish({ _trv: TR_VER, _trSources: 67, _trChecked: Date.now() });
+        job.publish({ _trv: TR_VER, _trSources: 73, _trChecked: Date.now() });
         dbPut(key, job.found).catch(() => {});
       }
       trailerMemo.set(key, job.found);
@@ -5435,11 +5723,15 @@ function tmdbAutoTrailer(item, selected = null, force = false, onWarm = null, ca
   if (!onWarm) {
     job.open = true;
     job.failed = state.failed;
-    if (trailerMode() === 'tap') choiceTimer = setTimeout(() => {
-      if (!valid() || activeTrailer) return;
-      state.allowInline = true;
-      mountTrailerSlot(item);
-    }, 250);
+    const mode = trailerMode();
+    state.allowInline = false;
+    if (mode === 'tap' || (mode === 'auto' && item.type === 'm')) {
+      choiceTimer = setTimeout(() => {
+        if (!valid() || activeTrailer) return;
+        state.allowInline = true;
+        mountTrailerSlot(item);
+      }, mode === 'tap' ? 250 : 850);
+    }
   }
   job.listeners.set(notify, valid);
   state.lookup = job.promise.finally(() => {
