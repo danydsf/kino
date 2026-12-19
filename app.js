@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v71 · Temporadas desplegables';
+const VER = 'v72 · Resumen de temporadas';
 const TR_VER = 10;
 
 const AVATAR_COLORS = [
@@ -2811,6 +2811,15 @@ function ISTY() {
       .media-type .chip{flex:1;min-width:0;min-height:44px;cursor:pointer}
       .media-type .chip:disabled{opacity:.45;cursor:default}
       .media-type .chip.on:disabled{opacity:1}
+      .sh .season-summary{
+        display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;
+        margin:20px auto 16px;text-align:center
+      }
+      .season-summary dt{font-size:13px;font-weight:500;line-height:1.3;color:var(--m)}
+      .season-summary dd{
+        margin:4px 0 0;color:var(--t);font-size:clamp(30px,8.5vw,36px);
+        font-weight:650;line-height:1.1;letter-spacing:-.055em;font-variant-numeric:tabular-nums
+      }
       .sh .se{padding:0;margin:8px 0}
       .se summary{display:flex;gap:10px;align-items:center;min-height:52px;padding:12px 14px;cursor:pointer;list-style:none;border-radius:14px}
       .se summary::-webkit-details-marker{display:none}
@@ -5195,10 +5204,15 @@ async function tmdbPick(tmdbId, mediaType, result = null) {
 
     if (ed.type === 'm') ed.seasons = [];
     else if (!keepSeasons) {
-      let validSeasons = (f.seasons || []).filter(s => s.season_number > 0 && s.episode_count > 0);
-      ed.seasons = validSeasons.length
-        ? validSeasons.map(s => ({ m: null, eps: Array.from({ length: s.episode_count }, () => ({ s: null })) }))
-        : [{ m: null, eps: [] }];
+      // Los especiales de TMDB (temporada 0) quedan fuera de la lista y del total.
+      const seasons = (f.seasons || []).filter(s => s.season_number > 0)
+        .sort((a,b) => a.season_number - b.season_number);
+      const total = Math.max(seasons.length, Number.isInteger(f.number_of_seasons) ? f.number_of_seasons : 0);
+      const partial = total > seasons.length;
+      ed.seasons = Array.from({length:total}, (_, i) => {
+        const season = partial ? seasons.find(s => s.season_number === i + 1) : seasons[i];
+        return {m:null, eps:Array.from({length:season?.episode_count || 0}, () => ({s:null}))};
+      });
     }
 
     tmdbAutoTrailer(ed, f);
@@ -5540,11 +5554,10 @@ function mountSeason(details, i) {
 }
 
 function SE(opened = new Set()) {
-  return `<div class="row2">
-    <label>Temporadas<input inputmode="numeric" value="${ed.seasons.length}" onchange="ts(this.value)"></label>
-    ${meanField('sa', SA(ed))}
-  </div>
-  <p class="su" style="font-size:12px;margin:2px 0 6px">La nota media aparece cuando todos los capítulos y temporadas tienen nota.</p>
+  return `<dl class="season-summary">
+    <div><dt>Temporadas</dt><dd id="season-count">${ed.seasons.length || (ed.tmdbId ? '–' : 0)}</dd></div>
+    <div><dt>Nota media</dt><dd id="sa" aria-live="polite">${fm(SA(ed))}</dd></div>
+  </dl>
   ${ed.seasons.map((s, i) => `<details class="se" ${opened.has(s) ? 'open' : ''} ontoggle="mountSeason(this,${i})">
     <summary><b>Temporada ${i + 1}</b><small id="progress-${i}">${seasonProgress(s)}</small></summary>
   </details>`).join('')}
@@ -5567,13 +5580,6 @@ function changeSeasons(change) {
 
 const asn = () => changeSeasons(() => ed.seasons.push({m:null, eps:[]}));
 const ds = i => changeSeasons(() => ed.seasons.splice(i,1));
-const ts = value => {
-  const count = Math.min(30, Math.max(0, parseInt(value,10) || 0));
-  if (count < ed.seasons.length) toast('Para quitar una temporada, ábrela y pulsa «Eliminar temporada».');
-  changeSeasons(() => {
-    while (ed.seasons.length < count) ed.seasons.push({m:null, eps:[]});
-  });
-};
 const ae = i => changeSeasons(() => ed.seasons[i].eps.push({s:null}));
 const de = (i,j) => changeSeasons(() => ed.seasons[i].eps.splice(j,1));
 
