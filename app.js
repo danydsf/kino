@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v74 · Amigos y reseñas';
+const VER = 'v75 · Estado de las películas';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -2958,6 +2958,18 @@ function ISTY() {
       .media-type .chip{flex:1;min-width:0;min-height:44px;cursor:pointer}
       .media-type .chip:disabled{opacity:.45;cursor:default}
       .media-type .chip.on:disabled{opacity:1}
+      .movie-status{border:0;min-width:0;margin:12px 0 0;padding:0}
+      .movie-status legend{padding:0;margin-bottom:6px;color:var(--m);font-size:13px}
+      .status-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+      .status-choices button{
+        appearance:none;min-height:44px;padding:9px 4px;cursor:pointer;
+        background:var(--l);color:var(--t);border:1px solid transparent;border-radius:12px;
+        font:inherit;font-size:15px;font-weight:600
+      }
+      .status-choices button:disabled{opacity:1;color:var(--m);-webkit-text-fill-color:currentColor;cursor:default}
+      .status-choices button[aria-pressed=true]{background:#fff;color:#111113;border-color:#0002}
+      .status-choices button:focus-visible{outline:2px solid var(--t);outline-offset:2px}
+      #status-help{font-size:12px;color:var(--m);margin:6px 0 0}
       .sh .season-summary{
         display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;
         margin:20px auto 16px;text-align:center
@@ -5496,10 +5508,8 @@ async function tmdbPick(tmdbId, mediaType, result = null) {
     const keepSeasons = sameItem && (ed.seasons?.length > 1 ||
       ed.seasons?.[0]?.eps?.length || ed.seasons?.[0]?.m != null);
 
-    ed.st = $('#fs')?.value || ed.st;
     ed.rev = $('#fr')?.value || ed.rev;
-    ed.type = selection.type;
-    if (ed.type === 'm' && ed.st === 'w') ed.st = 'v';
+    setEditorType(selection.type);
     ed.title = f.title || f.name || '';
     let origTitle = f.original_title || f.original_name || '';
     ed.year = (f.release_date || f.first_air_date || '').slice(0, 4);
@@ -5838,10 +5848,15 @@ function op(id) {
   $('#m').scrollTop = 0;
   if (id) {
     ed = JSON.parse(JSON.stringify(D.find(x => x.id == id)));
+    if (ed.type === 'm') {
+      // Fichas antiguas con nota en texto o sin estado explícito.
+      if (typeof ed.score === 'string') ed.score = n(ed.score);
+      if (ed.st == null && ed.score != null) ed.st = 'v';
+    }
   } else if (tab == 'w') {
     ed = { id: 0, type: 's', title: '', dir: '', year: '', genre: '', cast: '', rev: '', score: null, m: null, seasons: [{ m: null, eps: [] }], cover: '', trailer: '', trailers: [], mp4Trailer: '', mp4Trailers: [], st: 'w', t: Date.now() };
   } else {
-    ed = { id: 0, type: 'm', title: '', dir: '', year: '', genre: '', cast: '', rev: '', score: null, m: null, seasons: [], cover: '', trailer: '', trailers: [], mp4Trailer: '', mp4Trailers: [], st: tab == 'p' ? 'p' : 'v', t: Date.now() };
+    ed = { id: 0, type: 'm', title: '', dir: '', year: '', genre: '', cast: '', rev: '', score: null, m: null, seasons: [], cover: '', trailer: '', trailers: [], mp4Trailer: '', mp4Trailers: [], st: '', t: Date.now() };
   }
   if (id) {
     // Tomar la fuente ya preparada dentro del clic, antes de cualquier await.
@@ -5871,8 +5886,17 @@ function rd() {
   ed.dir = ed.dr.map(a => a.n).join(' / ');
   ed.genre = ed.gr.map(g => g.n).join(', ');
   ed.rev = g('fr');
-  ed.st = g('fs');
-  if (ed.type !== 's' && ed.st === 'w') ed.st = 'v';
+  if (ed.type === 's') ed.st = g('fs');
+}
+
+// Al cambiar de tipo no heredar el estado de una serie en una película.
+function setEditorType(type) {
+  if (type !== ed.type) {
+    ed.type = type;
+    ed.st = type === 'm' ? '' : tab === 'w' ? 'w' : tab === 'p' ? 'p' : 'v';
+  } else if (type === 's') {
+    ed.st = $('#fs').value;
+  }
 }
 
 const seasonProgress = s => {
@@ -5940,6 +5964,33 @@ function changeSeasons(change) {
 const asn = () => changeSeasons(() => ed.seasons.push({m:null, eps:[]}));
 const ae = i => changeSeasons(() => ed.seasons[i].eps.push({s:null}));
 
+// La nota habilita una opción, pero la elección siempre la hace el usuario.
+function allowedMovieStatus(score) {
+  if (score == null) return 'p';
+  return Number.isFinite(score) && score >= 0 && score <= 10 ? 'v' : '';
+}
+
+function syncMovieStatus() {
+  if (ed?.type !== 'm') return;
+  const allowed = allowedMovieStatus(ed.score);
+  if (ed.st !== allowed) ed.st = '';
+  for (const button of document.querySelectorAll('#m .status-choices button')) {
+    button.disabled = button.value !== allowed;
+    button.setAttribute('aria-pressed', String(ed.st === button.value));
+  }
+  const hint = $('#status-help');
+  const message = allowed === 'p' ? 'Puntúa la película para marcarla como terminada.'
+    : allowed === 'v' ? 'Borra la nota para marcarla como pendiente.'
+    : 'Introduce una nota de 0 a 10 o deja el campo vacío.';
+  if (hint.textContent !== message) hint.textContent = message;
+}
+
+function chooseMovieStatus(status) {
+  if (ed?.type !== 'm' || status !== allowedMovieStatus(ed.score)) return;
+  ed.st = status;
+  syncMovieStatus();
+}
+
 // La media de una serie se muestra sin convertirla en una nota manual.
 function syncFeatureScore() {
   const field = $('#feature-score');
@@ -5949,15 +6000,17 @@ function syncFeatureScore() {
   field.classList.toggle('wide',field.value.length > 3);
   const average = ed.type === 's' && ed.m == null && value != null;
   field.setAttribute('aria-label', average ? 'Nota media. Escribe tu nota de 0 a 10' : 'Tu nota de 0 a 10');
+  syncMovieStatus();
 }
 
 function bindFeatureScore(item) {
   const field = $('#feature-score');
   const key = item.type === 's' ? 'm' : 'score';
   syncFeatureScore();
-  let original, previous, selection;
+  let original, originalStatus, previous, selection;
   field.onfocus = () => {
     original = item[key];
+    originalStatus = item.st;
     previous = field.value;
     if (!previous) return;
     field.select();
@@ -5976,12 +6029,16 @@ function bindFeatureScore(item) {
     }
     previous = raw;
     item[key] = n(raw);
+    syncMovieStatus();
     field.classList.toggle('wide',raw.length > 3);
   };
   field.onkeydown = event => {
     if (event.key !== 'Enter' && event.key !== 'Escape') return;
     event.preventDefault();
-    if (event.key === 'Escape') item[key] = original;
+    if (event.key === 'Escape') {
+      item[key] = original;
+      if (item.type === 'm') item.st = originalStatus;
+    }
     field.blur();
   };
   field.onblur = () => {
@@ -6012,14 +6069,24 @@ function E2() {
   if (!ed.gr) ed.gr = (ed.genre || '').split(',').map(s => s.trim()).filter(Boolean).map(n => ({ n, r: '' }));
   let x = ed;
   let s = x.type == 's';
-  if (!s && x.st == 'w') x.st = 'v';
   let postersHtml = (x.tmdbPosters && x.tmdbPosters.length > 1)
     ? `<div class="tmdb-ps">${x.tmdbPosters.map(u => `<img src="${u}" class="${x.cover === u ? 'on' : ''}" onclick="tmdbSetPoster('${u}')" alt="">`).join('')}</div>`
     : '';
 
-  let statusOptions = s
-    ? `<option value="v" ${x.st != 'p' && x.st != 'w' ? 'selected' : ''}>Terminada</option><option value="w" ${x.st == 'w' ? 'selected' : ''}>Viendo</option><option value="p" ${x.st == 'p' ? 'selected' : ''}>Pendiente</option>`
-    : `<option value="v" ${x.st != 'p' ? 'selected' : ''}>Terminada</option><option value="p" ${x.st == 'p' ? 'selected' : ''}>Pendiente</option>`;
+  const statusControl = s
+    ? `<label>Estado<select id="fs">
+        <option value="v" ${x.st != 'p' && x.st != 'w' ? 'selected' : ''}>Terminada</option>
+        <option value="w" ${x.st == 'w' ? 'selected' : ''}>Viendo</option>
+        <option value="p" ${x.st == 'p' ? 'selected' : ''}>Pendiente</option>
+      </select></label>`
+    : `<fieldset class="movie-status" aria-describedby="status-help">
+        <legend>Estado</legend>
+        <div class="status-choices">
+          <button type="button" value="v" onclick="chooseMovieStatus(this.value)">Terminada</button>
+          <button type="button" value="p" onclick="chooseMovieStatus(this.value)">Pendiente</button>
+        </div>
+        <p id="status-help" aria-live="polite"></p>
+      </fieldset>`;
 
   $('#m').innerHTML = `<div class="sh">
 ${x.id ? '' : `<div class="media-type" role="group" aria-label="Tipo de título">
@@ -6051,7 +6118,7 @@ ${postersHtml}
 <p id="gh" class="su" style="font-size:12px;margin:4px 0 0;display:${x.gr.length > 1 ? 'block' : 'none'}">El género destacado es el <b>principal</b> para los filtros. Toca otro para cambiarlo.</p>
 <p class="su" style="margin:12px 0 4px">Actores principales</p><div class="tb" onclick="$('#faca').focus()"><span id="tga">${TG('a')}</span><input id="faca" onkeydown="ak(event,'a')" onblur="ab('a')" enterkeyhint="done" autocomplete="off"></div><p id="th" class="su" style="font-size:12px;margin:4px 0 0;display:${x.ca.length ? 'block' : 'none'}">Toca un nombre para elegir su rol (<b>protagonista</b> en tono intenso, <b>co-protagonista</b> en tono medio) o editarlo. Arrástralo para cambiar el orden.</p>
 <label>Reseña<textarea id="fr" rows="3">${E(x.rev)}</textarea></label>
-<label>Estado<select id="fs">${statusOptions}</select></label>
+${statusControl}
 ${s ? `<div id="season-list">${SE()}</div>` : ''}
 <div class="row2" style="margin-top:16px"><button id="save-item" class="btn" onclick="sv()">Guardar</button>${x.id ? '<button class="btn alt" onclick="dl()">Eliminar</button>' : ''}</div></div>`;
 
@@ -6107,8 +6174,7 @@ const ty = t => {
   rd();
   parkTrailerHost();
   trailerState.delete(ed);
-  ed.type = t;
-  if (t == 'm' && ed.st == 'w') ed.st = 'v';
+  setEditorType(t);
   if (t == 's' && !ed.seasons.length) ed.seasons = [{ m: null, eps: [] }];
   E2();
 };
@@ -6406,6 +6472,11 @@ function sv() {
   if (!ed || tmdbSelection) return;
   rd();
   if (!ed.title.trim()) return toast('Falta el título');
+  if (ed.type === 'm' && (!ed.st || ed.st !== allowedMovieStatus(ed.score))) {
+    syncMovieStatus();
+    $('#m .status-choices button:enabled')?.focus();
+    return toast('Elige el estado de la película antes de guardar');
+  }
   delete ed.ca;
   delete ed.dr;
   delete ed.gr;
