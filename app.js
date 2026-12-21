@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v76 · Pendientes de amigos';
+const VER = 'v76.1 · Pendientes de amigos';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
