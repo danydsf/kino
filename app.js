@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v77 · Pendientes de películas y series';
+const VER = 'v78 · Selector líquido';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -2941,6 +2941,37 @@ function ISTY() {
       #h #ch{margin-top:2px;margin-bottom:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:100%}
       #ch .chip{display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
       #ch .chip .c-arr{font-size:10px;opacity:.72;line-height:1}
+      /* Solo el filtro principal de Vistas. */
+      #h #ch.kino-flow{
+        display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;
+        position:relative;isolation:isolate;gap:0;min-width:0;max-width:540px;
+        min-height:52px;padding:4px;border-radius:15px;background:var(--l);
+        -webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none
+      }
+      #ch.kino-flow .chip,#ch.kino-flow .flow-ink>span{
+        display:flex;align-items:center;justify-content:center;min-width:0;
+        padding:0;border:0;border-radius:11px;background:transparent;color:var(--b);
+        font:inherit;font-weight:600;font-size:clamp(13px,3.8vw,15px);
+        line-height:1.2;letter-spacing:-.02em;white-space:nowrap
+      }
+      #ch.kino-flow .chip{min-height:44px;cursor:pointer;touch-action:manipulation}
+      #ch.kino-flow .chip:focus-visible{outline:2px solid var(--t);outline-offset:2px;z-index:2}
+      #ch.kino-flow .flow-ink{
+        display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+        position:absolute;inset:4px;pointer-events:none;z-index:1;background:var(--a)
+      }
+      #ch.kino-flow .flow-ink>span{color:var(--on)}
+      #ch.kino-flow .flow-name{position:relative}
+      #ch.kino-flow .on .flow-name::after{
+        content:"";position:absolute;left:calc(100% + 5px);top:calc(50% - 4px);
+        width:5px;height:5px;box-sizing:border-box;border:solid currentColor;
+        border-width:0 1.5px 1.5px 0;transform:rotate(45deg);opacity:.85
+      }
+      #ch.kino-flow.sort-open .on .flow-name::after{top:calc(50% - 1px);transform:rotate(225deg)}
+      @supports not (clip-path:inset(0 round 11px)){
+        #ch.kino-flow .flow-ink{display:none}
+        #ch.kino-flow .chip.on{background:var(--a);color:var(--on)}
+      }
       .sort-m{position:fixed;z-index:70;min-width:190px;max-width:calc(100vw - 16px);background:var(--c);border:1px solid var(--l);border-radius:14px;box-shadow:0 10px 28px #0006;overflow:hidden;padding:4px 0}
       .sort-m-lb{font-size:11px;color:var(--m);padding:6px 14px 4px;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
       .sort-m button{display:flex;justify-content:space-between;align-items:center;width:100%;padding:11px 14px;border:0;background:none;color:var(--t);font:inherit;font-size:14px;text-align:left;cursor:pointer}
@@ -3402,7 +3433,234 @@ function ensureUserPill() {
   }
 }
 
+// El selector de Vistas conserva los botones y el menú de ordenación entre renders.
+const mainTypeFilter = (() => {
+  const keys = ['all', 'm', 's'];
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const canFlow = window.CSS?.supports('clip-path', 'path("M0 0 H10 V10 Z")');
+  let group, ink, buttons, selected, frame = 0, pose = null;
+
+  function smooth(a, b, t) {
+    const u = Math.max(0, Math.min(1, (t - a) / (b - a)));
+    return u * u * (3 - 2 * u);
+  }
+
+  // Tiempo, posición horizontal y profundidad de seis puntos de la superficie.
+  const waves=[
+    [0,    0,1,    .24,1,    .52,1,    .73,1,    .89,1,     1,1],
+    [.065, 0,.976, .23,1,    .52,1,    .75,.985, .93,1,     1.048,.61],
+    [.15,  0,.79,  .19,.945, .47,.94,  .78,.78,  1.015,.91, 1.245,.22],
+    [.245, 0,.63,  .23,.79,  .57,.71,  .92,.42,  1.29,.82,  1.545,.24],
+    [.345, 0,.41,  .22,.61,  .57,.47,  .97,.21,  1.58,.85,  1.855,.29],
+    [.415, 0,.31,  .21,.5,   .59,.35,  .98,.15,  1.75,.935, 2,.52],
+    [.49,  0,.18,  .26,.41,  .65,.24,  .95,.135, 1.64,.85,  2,1],
+    [.565, .025,.1,.36,.28,  .69,.17,  .93,.095, 1.44,.975, 2,.945],
+    [.655, .28,.06,.52,.155, .8,.065,  .976,.15, 1.275,1,   2,.89],
+    [.735, .765,.1,.89,.16,  1,.42,    1.135,1,  1.62,.93,  2,1],
+    [.8,   1.019,.8,1.14,1,  1.28,1,   1.475,.95,1.79,1,    2,1],
+    [.88,  .977,.9,1.13,1,   1.3,1,    1.49,1,   1.79,.98,  2,1],
+    [.946, 1.005,.98,1.17,1, 1.35,1,   1.54,1,   1.8,1,     2,1],
+    [1,    1,1,    1.18,1,   1.38,1,   1.58,1,   1.8,1,     2,1]
+  ];
+  function surface(t) {
+    let k=0;
+    while(k<waves.length-2 && waves[k+1][0]<t) k++;
+    const a=waves[k],b=waves[k+1],p=waves[k-1]||a,q=waves[k+2]||b;
+    const dt=b[0]-a[0],u=(t-a[0])/dt, v=1-u;
+    const tangent=(l,r)=> l*r>0?2*l*r/(l+r):0;
+    const values=[];
+    for(let i=1;i<a.length;i++){
+      const m=(b[i]-a[i])/dt;
+      const left=p===a?0:tangent((a[i]-p[i])/(a[0]-p[0]),m);
+      const right=q===b?0:tangent(m,(q[i]-b[i])/(q[0]-b[0]));
+      values.push(a[i]*v*v*(1+2*u)+b[i]*u*u*(1+2*v)+dt*u*v*(v*left-u*right));
+    }
+    return values;
+  }
+  function liquid(t,from,to,cell,h) {
+    const f=surface(t), r=11;
+    const x=[],z=[];
+    // De Todo a Series (o al revés) la cresta atraviesa la casilla intermedia
+    // en un solo movimiento. El filtro intermedio nunca se activa.
+    const extra=Math.abs(to-from)===2 ? 1 : 0;
+    const tail=extra*smooth(.17,.77,t);
+    const head=extra*smooth(.03,.54,t);
+    for(let i=0;i<6;i++){
+      x.push((tail+f[2*i]*(1+(head-tail)/2))*cell);
+      z.push(f[2*i+1]);
+    }
+    const surge=Math.sin(Math.PI*Math.min(1,t/.5))**2;
+    const ret=Math.sin(Math.PI*Math.max(0,Math.min(1,(t-.45)/.38)))**2;
+    const radius=(i)=>Math.min(r,z[i]*h*.49);
+    const ra=radius(0),rb=radius(5);
+    const X=x.slice();X[0]+=ra;X[5]-=rb;
+    const clamp=n=>Math.min(1,Math.max(0,n));
+    const curves=[];
+    // La cresta se curva hacia delante y rebota al alcanzar el otro extremo.
+    for(let i=0;i<5;i++){
+      const dx=X[i+1]-X[i];
+      let a=.39,b=.61;
+      if(i===3){a+=.12*surge;b+=.08*surge;}
+      if(i===4){a+=.38*surge;b-=.47*surge;}
+      if(i===2){a-=.15*ret;b-=.15*ret;}
+      curves.push([X[i]+dx*a,X[i]+dx*b]);
+    }
+    // Aproximar el volumen constante durante el trasvase.
+    let low=.35,high=1.48;
+    for(let j=0;j<12;j++){
+      const s=(low+high)*.5;
+      let area=ra*clamp(z[0]*s)+rb*clamp(z[5]*s);
+      for(let i=0;i<5;i++){
+        const mid=(X[i]+X[i+1])*.2+(curves[i][0]+curves[i][1])*.3;
+        area+=(mid-X[i])*clamp(z[i]*s)+(X[i+1]-mid)*clamp(z[i+1]*s);
+      }
+      if(area<cell)low=s;else high=s;
+    }
+    const y=z.map(d=>h*(1-clamp(d*(low+high)/2)));
+    // Todos los fotogramas tienen los mismos puntos. Si se pulsa de nuevo
+    // antes de terminar, se puede continuar desde el contorno visible.
+    const l=x[0], e=x[5], K=1-.552285;
+    const al=Math.min(ra,(h-y[0])*.5), ar=Math.min(rb,(h-y[5])*.5);
+    const pts=[l+ra,h, l+ra*K,h, l,h-al*K, l,h-al, l,y[0]+al,
+               l,y[0]+al*K, l+ra*K,y[0], l+ra,y[0]];
+    for(let i=0;i<5;i++){
+      pts.push(curves[i][0],y[i],curves[i][1],y[i+1],X[i+1],y[i+1]);
+    }
+    pts.push(e-rb*K,y[5], e,y[5]+ar*K, e,y[5]+ar, e,h-ar,
+             e,h-ar*K, e-rb*K,h, e-rb,h);
+    for(let i=0;i<pts.length;i+=2){
+      pts[i]=from<to ? from*cell+pts[i] : (from+1)*cell-pts[i];
+    }
+    return pts;
+  }
+
+  function path(points) {
+    let i=0, d='';
+    for (const command of 'MCLCCCCCCCLC') {
+      d+=command;
+      const end=i+(command==='C' ? 6 : 2);
+      while(i<end) d+=points[i++].toFixed(2)+' ';
+    }
+    return 'path("'+d+'Z")';
+  }
+
+  function settle() {
+    cancelAnimationFrame(frame);
+    frame=0;
+    pose=null;
+    if (ink) ink.style.clipPath='inset(0 '+((2-selected)*100/3)+'% 0 '+(selected*100/3)+'% round 11px)';
+  }
+
+  function flow(previous) {
+    cancelAnimationFrame(frame);
+    if (!canFlow || reduce.matches || previous==null) return settle();
+    const {width,height}=ink.getBoundingClientRect();
+    if (!width || !height) return settle();
+    const cell=width/3, to=selected, startPose=pose;
+    const from=startPose
+      ? Math.max(0, Math.min(2, Math.floor((startPose[0]+startPose[startPose.length-2])/(2*cell))))
+      : previous;
+    const distance=Math.abs(to-from);
+    const duration=distance===0 ? 190 : distance===1 ? 680 : 760;
+    const start=performance.now();
+    function draw(now) {
+      const t=Math.max(0,(now-start)/duration);
+      if (t>=1 || reduce.matches) return settle();
+      const next=distance ? liquid(t,from,to,cell,height) : liquid(0,to,to,cell,height);
+      const mix=startPose ? smooth(0,distance ? .35 : 1,t) : 1;
+      pose=mix===1 ? next : next.map((v,i)=>startPose[i]+mix*(v-startPose[i]));
+      ink.style.clipPath=path(pose);
+      frame=requestAnimationFrame(draw);
+    }
+    draw(start);
+  }
+
+  function onKey(e) {
+    let i=buttons.indexOf(e.target);
+    if (i<0 || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key==='ArrowRight') i=(i+1)%3;
+    else if (e.key==='ArrowLeft') i=(i+2)%3;
+    else if (e.key==='Home') i=0;
+    else if (e.key==='End') i=2;
+    else return;
+    e.preventDefault();
+    buttons[i].focus({preventScroll:true});
+    if (selected!==i) chipTap(keys[i],buttons[i]);
+  }
+
+  function mount(el) {
+    group=el;
+    group.classList.add('kino-flow');
+    group.setAttribute('role','group');
+    group.setAttribute('aria-label','Filtrar títulos vistos');
+    group.replaceChildren();
+    ink=document.createElement('div');
+    ink.className='flow-ink';
+    ink.setAttribute('aria-hidden','true');
+    buttons=keys.map(key=>{
+      const b=document.createElement('button');
+      b.type='button';
+      b.className='chip';
+      b.dataset.f=key;
+      b.onclick=()=>chipTap(key,b);
+      const label=document.createElement('span');
+      label.className='flow-name';
+      label.textContent=SECTION_LABELS[key];
+      b.appendChild(label);
+      group.appendChild(b);
+      const copy=document.createElement('span');
+      copy.appendChild(label.cloneNode(true));
+      ink.appendChild(copy);
+      return b;
+    });
+    group.appendChild(ink);
+    group.addEventListener('keydown',onKey);
+  }
+
+  function syncMenu() {
+    if (!group || selected==null) return;
+    const open=sortMenuKey===keys[selected];
+    group.classList.toggle('sort-open',open);
+    buttons[selected].setAttribute('aria-expanded',String(open));
+  }
+
+  function render(el, key) {
+    if (group!==el) mount(el);
+    const previous=selected;
+    selected=keys.indexOf(key);
+    if (selected<0) selected=0;
+    buttons.forEach((b,i)=>{
+      const active=i===selected;
+      b.classList.toggle('on',active);
+      ink.children[i].classList.toggle('on',active);
+      b.setAttribute('aria-pressed',String(active));
+      if (active) b.setAttribute('aria-label',SECTION_LABELS[keys[i]]+', ordenar y filtrar por plataforma');
+      else {
+        b.removeAttribute('aria-expanded');
+        b.removeAttribute('aria-label');
+      }
+    });
+    syncMenu();
+    if (previous!==selected) flow(previous);
+  }
+
+  function clear() {
+    if (!group) return;
+    settle();
+    group.removeEventListener('keydown',onKey);
+    group.classList.remove('kino-flow','sort-open');
+    group.removeAttribute('role');
+    group.removeAttribute('aria-label');
+    group.replaceChildren();
+    group=ink=buttons=selected=null;
+  }
+
+  window.addEventListener('resize',()=>{if(frame) settle();});
+  return {render,clear,syncMenu};
+})();
+
 function syncChipArrows() {
+  mainTypeFilter.syncMenu();
   document.querySelectorAll('#ch .chip').forEach(btn => {
     let arr = btn.querySelector('.c-arr');
     if (arr) arr.textContent = btn.dataset.f === sortMenuKey ? '▴' : '▾';
@@ -3843,6 +4101,7 @@ function R() {
   hideLegacySort();
   ensureUserPill();
   if (!curUser) {
+    mainTypeFilter.clear();
     resetPlatforms();
     closeSortMenu();
     renderAuthScreen();
@@ -3862,8 +4121,13 @@ function R() {
     ['t', NAV_ICONS.t, 'Stats']
   ].map(([k, i, t]) => `<button class="${tab == k || (k == 't' && tab == 'h') ? 'on' : ''}" onclick="tab='${k}';friendView=null;yo=false;closeSortMenu();R()"><span>${i}</span>${t}</button>`).join('');
 
-  if ($('#ch')) {
-    $('#ch').style.display = '';
+  const filters = $('#ch');
+  if (tab !== 'l') mainTypeFilter.clear();
+  if (filters && tab === 'l') {
+    filters.style.display = '';
+    mainTypeFilter.render(filters, f);
+  } else if (filters) {
+    filters.style.display = '';
     $('#ch').innerHTML = (tab === 'w' ? [['s','Series']] : [
       ['all', 'Todo'],
       ['m', 'Películas'],
