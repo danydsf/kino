@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v78 · Selector líquido';
+const VER = 'v79 · Biblioteca y filtros';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -37,7 +37,7 @@ const NAV_ICONS = {
 let D = [], USERS = [], curUser = null, legacyData = null, localCandidates = [];
 let cloudSession = null, syncState = CLOUD_ENABLED ? 'idle' : 'local', lastSyncMsg = '', cloudLoaded = false;
 let syncBusy = null, syncWrites = Promise.resolve();
-let tab = 'l', prevTab = 'l', f = 'all', sort = 'new', sortBy = { all: 'new', m: 'new', s: 'new' }, sortMenuKey = '', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
+let tab = 'l', prevTab = 'l', f = 'all', sort = 'new', sortBy = { all: 'new', m: 'new', s: 'new' }, q = '', ed = null, gf = '', yf = '', hk = 'd', dbc = null, sy = 'off', tge = null;
 
 // Estado social (Amigos, seguidores y perfil de amigo)
 const emptySocialState = () => ({
@@ -1334,7 +1334,7 @@ function openFriendProfileById(uid) {
 }
 
 function friendListState() {
-  return {items:[], loading:false, err:'', q:'', type:'all', genre:'', sort:'new', request:0};
+  return {items:[], loading:false, err:'', q:'', type:'all', genre:'', year:'', platform:null, sort:'new', request:0};
 }
 
 function activeFriendList() {
@@ -1353,7 +1353,7 @@ function selectFriendTab(key) {
 async function openFriendProfile(u) {
   if (!u || !canOpenSocialProfile(u.id)) return;
   parkTrailerHost();
-  closeSortMenu();
+  closeFilters();
   closeFriendItemModal();
   friendView = {
     ...friendListState(), user:u, tab:'items', pending:friendListState(), loading:canReadFriendRatings(u.id)
@@ -1465,16 +1465,6 @@ function friendProfileStatus() {
 }
 
 
-function fpFilterSet(key, val) {
-  if (!friendView) return;
-  activeFriendList()[key] = val;
-  if (key === 'q') {
-    renderFriendGridOnly();
-  } else {
-    R();
-  }
-}
-
 function getMyCompareMeta(item) {
   let mine = findMyMatch(item);
   if (!mine) return { status: 'none', mine: null, myScore: null, label: 'No está en tu lista', shortLabel: '', cls: '' };
@@ -1493,6 +1483,7 @@ function buildFriendCardsHtml() {
   const list = activeFriendList();
   let qLow = String(list.q || '').trim().toLowerCase();
   let L = list.items.filter(x =>
+    platformMatches(x) && yearMatches(x.year,list.year) &&
     (list.type === 'all' || x.type === list.type) &&
     (!list.genre || mainGenre(x).toLowerCase() === list.genre.toLowerCase()) &&
     (!qLow || [x.title, x.dir, x.cast, x.genre, x.year].join(' ').toLowerCase().includes(qLow))
@@ -1505,15 +1496,14 @@ function buildFriendCardsHtml() {
     (a, b) => (b.t || 0) - (a.t || 0)
   );
 
+  updateShelfMeta(L.length,list.items.length);
   if (!L.length) {
+    if (list.platform && platformScan?.scope===list) return '<p class="em">Buscando títulos disponibles…</p>';
     const empty = pending ? 'no tiene películas ni series pendientes.' : 'todavía no tiene títulos terminados y puntuados en su biblioteca sincronizada.';
     return `<p class="em">${list.items.length ? 'No hay títulos con esos filtros.' : `@${E(friendView.user.handle)} ${empty}`}</p>`;
   }
 
-  const count = pending
-    ? (L.length === list.items.length ? '' : `${L.length} de ${list.items.length} pendientes`)
-    : `${L.length} ${L.length === 1 ? 'valorada' : 'valoradas'}`;
-  return `${count ? `<p class="su" style="margin:6px 0 10px">${count}</p>` : ''}<div class="g">${L.map(x => {
+  return `<div class="g">${L.map(x => {
     let cmp = getMyCompareMeta(x);
     if (pending) {
       const saved = cmp.status === 'p', watching = cmp.status === 'w';
@@ -1531,13 +1521,13 @@ function buildFriendCardsHtml() {
       </article>`;
     }
     let cmpHtml = cmp.shortLabel ? `<span class="fp-cmp ${cmp.cls}">${E(cmp.shortLabel)}</span>` : '';
-    return `<div class="cd" data-id="${E(String(x.id))}" onclick="openFriendItem(this.dataset.id)"><div class="cv">${cov(x)}<b class="bd">${fm(sc(x))}</b>${x.type == 's' ? '<i class="tg">Serie</i>' : ''}</div><p class="ti">${E(x.title)}</p><p class="su">${E([x.dir, x.year].filter(Boolean).join(' · '))}</p>${cmpHtml}</div>`;
+    return `<div class="cd" role="button" tabindex="0" data-id="${E(String(x.id))}" onclick="openFriendItem(this.dataset.id)"><div class="cv">${cov(x)}<b class="bd">${fm(sc(x))}</b>${x.type == 's' ? '<i class="tg">Serie</i>' : ''}</div><p class="ti">${E(x.title)}</p><p class="su">${E([x.dir, x.year].filter(Boolean).join(' · '))}</p>${cmpHtml}</div>`;
   }).join('')}</div>`;
 }
 
 function renderFriendGridOnly() {
   let el = document.getElementById('fp-list');
-  if (el) el.innerHTML = buildFriendCardsHtml();
+  if (el && shelfKey() && tab==='fp') el.innerHTML = buildFriendCardsHtml();
 }
 
 function renderFriendStatsHtml(items, u) {
@@ -1573,7 +1563,7 @@ function renderFriendStatsHtml(items, u) {
   let top10 = [...items].sort((a, b) => sc(b) - sc(a) || (a.ro ?? 1e9) - (b.ro ?? 1e9)).slice(0, 10);
 
   return `
-    <div class="kp" style="grid-template-columns:repeat(4,1fr)">
+    <div class="kp k-totals" style="grid-template-columns:repeat(4,1fr)">
       <div><b>${items.length}</b>valoradas</div>
       <div><b>${fm(avg)}</b>media</div>
       <div><b>${movies}</b>películas</div>
@@ -1626,44 +1616,17 @@ function renderFriendProfileView() {
   const tabs = [['items','Valoradas']];
   if (getFollowRelation(u.id) === 'accepted') tabs.push(['pending','Pendientes']);
   tabs.push(['stats','Estadísticas']);
-  const sorts = pending ? SORT_OPTS.filter(([k]) => k === 'new' || k === 'az') : SORT_OPTS;
   let movies = items.filter(x => x.type != 's').length;
   let series = items.filter(x => x.type == 's').length;
 
-  let gm = new Map();
-  items.map(mainGenre).filter(Boolean).forEach(g => {
-    let key = g.toLowerCase();
-    if (!gm.has(key)) gm.set(key, g);
-  });
-  let genres = [...gm.values()].sort((a, b) => a.localeCompare(b, 'es'));
-  if (!list.loading && !list.err && list.genre && !genres.some(g => g.toLowerCase() === list.genre.toLowerCase())) {
-    list.genre = '';
-  }
-
+  if (!list.loading && !list.err && list.genre && !items.some(x=>mainGenre(x).toLowerCase()===list.genre.toLowerCase())) list.genre='';
   let bodyHtml = '';
   if (list.err || list.loading) {
     bodyHtml = friendProfileStatus();
   } else if (friendView.tab === 'stats') {
     bodyHtml = renderFriendStatsHtml(items, u);
   } else {
-    bodyHtml = `
-      <input id="fp-q" type="search" class="fp-search" value="${E(list.q)}" placeholder="Buscar en sus ${pending ? 'pendientes' : 'valoraciones'}…" oninput="fpFilterSet('q', this.value)">
-      <div class="row2" style="margin-bottom:10px">
-        <select aria-label="Género" onchange="fpFilterSet('genre', this.value)">
-          <option value="">Géneros</option>
-          ${genres.map(g => `<option value="${E(g)}"${g.toLowerCase() === list.genre.toLowerCase() ? ' selected' : ''}>${E(g)}</option>`).join('')}
-        </select>
-        <select aria-label="Orden" onchange="fpFilterSet('sort', this.value)">
-          ${sorts.map(([k, lbl]) => `<option value="${k}"${list.sort === k ? ' selected' : ''}>${lbl}</option>`).join('')}
-        </select>
-      </div>
-      <div class="fp-chips" role="group" aria-label="Tipo de título">
-        ${[['all', 'Todo'], ['m', 'Películas'], ['s', 'Series']].map(([k, t]) =>
-          `<button type="button" class="chip${list.type === k ? ' on' : ''}" aria-pressed="${list.type === k}" onclick="fpFilterSet('type','${k}')">${t}</button>`
-        ).join('')}
-      </div>
-      <div id="fp-list">${buildFriendCardsHtml()}</div>
-    `;
+    bodyHtml = `<div id="friend-tools" class="k-tools">${shelfControls(true)}</div><div id="fp-list"></div>`;
   }
 
   return `
@@ -2009,8 +1972,7 @@ function openAccountTab() {
   social.expanded = false;
   tab = 'u';
   friendView = null;
-  yo = false;
-  closeSortMenu();
+  closeFilters();
   accEditOpen = false;
   R();
   scrollTo({ top: 0, behavior: 'smooth' });
@@ -2066,7 +2028,7 @@ async function logoutUser() {
   parkTrailerHost();
   closeDeleteModal();
   closeBackupModal();
-  closeSortMenu();
+  closeFilters();
   resetSocialState();
   cloudLoaded = false;
   if (CLOUD_ENABLED && cloudSession) {
@@ -2930,54 +2892,130 @@ function ISTY() {
     let st = document.createElement('style');
     st.id = 'tgst';
     st.textContent = `
-      #nv button span{display:inline-flex;align-items:center;justify-content:center;height:22px}
-      #nv button svg{display:block}
-      .h-top{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;width:100%!important;margin:0 0 14px!important;box-sizing:border-box!important;position:relative!important;grid-column:1/-1}
-      .h-top > :first-child{margin-top:0!important;margin-bottom:0!important;flex:0 1 auto!important;width:auto!important;min-width:0!important}
-      #h .s-row{display:flex;align-items:center;gap:10px;width:100%;margin:0 0 12px;box-sizing:border-box}
-      #h #s{box-sizing:border-box;width:100%;height:44px;margin:0 0 12px;display:block}
-      #h .s-row > #s{flex:1;min-width:0;margin:0}
-      #h .row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;width:100%;margin:0 0 12px;box-sizing:border-box}
-      #h #ch{margin-top:2px;margin-bottom:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:100%}
-      #ch .chip{display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
-      #ch .chip .c-arr{font-size:10px;opacity:.72;line-height:1}
-      /* Solo el filtro principal de Vistas. */
-      #h #ch.kino-flow{
+      /* v79. Estructura común a la biblioteca propia y la de otros perfiles. */
+      body{padding-left:max(14px,env(safe-area-inset-left,0px));padding-right:max(14px,env(safe-area-inset-right,0px));padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))}
+      #h,#v{max-width:1240px;margin-inline:auto}
+      #h-top{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:62px;margin:0 0 8px}
+      #lg{margin:0 0 0 -12px;padding:0;border:0;background:none;display:flex;align-items:center}
+      #lg img{height:60px;width:auto}
+      #h-top #u-pill{max-width:52%;height:38px}
+      #u-pill .u-av{width:26px;height:26px}
+      .k-tools{width:100%;min-width:0}
+      .k-searchline{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+      .k-query{position:relative;display:flex;flex:1;align-items:center;min-width:0}
+      .k-query svg{position:absolute;left:12px;color:var(--m);pointer-events:none}
+      .k-query input,#h #s{min-width:0;min-height:44px;margin:0;padding:9px 10px 9px 39px;font-size:16px;font-weight:400;border-radius:12px;appearance:none;-webkit-appearance:none}
+      .k-query input::placeholder{color:var(--m);opacity:1;font-size:clamp(13px,3.8vw,16px)}
+      .k-filter-trigger{display:grid;place-items:center;position:relative;flex:none;width:46px;height:44px;border:1px solid var(--l);border-radius:12px;background:var(--c);color:var(--t);padding:0;cursor:pointer}
+      .k-filter-trigger[data-active]{background:var(--a);color:var(--on);border-color:transparent}
+      .k-filter-trigger:active,#nv button:active{opacity:.72}
+      .k-tools,.k-filter-trigger,#nv button,#k-filters button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+      .k-tools [hidden]{display:none!important}
+      #own-tools .kino-flow,#friend-tools .kino-flow{
         display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;
-        position:relative;isolation:isolate;gap:0;min-width:0;max-width:540px;
-        min-height:52px;padding:4px;border-radius:15px;background:var(--l);
-        -webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none
+        position:relative;isolation:isolate;gap:0;min-width:0;width:100%;margin:0;
+        min-height:50px;padding:3px;border-radius:14px;background:var(--l);
+        user-select:none;-webkit-user-select:none
       }
-      #ch.kino-flow .chip,#ch.kino-flow .flow-ink>span{
+      .k-tools .kino-flow .chip,.k-tools .flow-ink>span{
         display:flex;align-items:center;justify-content:center;min-width:0;
         padding:0;border:0;border-radius:11px;background:transparent;color:var(--b);
-        font:inherit;font-weight:600;font-size:clamp(13px,3.8vw,15px);
+        font:inherit;font-weight:600;font-size:clamp(14px,3.95vw,16px);
         line-height:1.2;letter-spacing:-.02em;white-space:nowrap
       }
-      #ch.kino-flow .chip{min-height:44px;cursor:pointer;touch-action:manipulation}
-      #ch.kino-flow .chip:focus-visible{outline:2px solid var(--t);outline-offset:2px;z-index:2}
-      #ch.kino-flow .flow-ink{
+      .k-tools .kino-flow .chip{min-height:44px;cursor:pointer;touch-action:manipulation}
+      .k-tools .kino-flow .chip:focus-visible{outline:2px solid var(--t);outline-offset:1px;z-index:2}
+      .k-tools .flow-ink{
         display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
-        position:absolute;inset:4px;pointer-events:none;z-index:1;background:var(--a)
+        position:absolute;inset:3px;pointer-events:none;z-index:1;background:var(--a)
       }
-      #ch.kino-flow .flow-ink>span{color:var(--on)}
-      #ch.kino-flow .flow-name{position:relative}
-      #ch.kino-flow .on .flow-name::after{
-        content:"";position:absolute;left:calc(100% + 5px);top:calc(50% - 4px);
-        width:5px;height:5px;box-sizing:border-box;border:solid currentColor;
-        border-width:0 1.5px 1.5px 0;transform:rotate(45deg);opacity:.85
-      }
-      #ch.kino-flow.sort-open .on .flow-name::after{top:calc(50% - 1px);transform:rotate(225deg)}
+      .k-tools .flow-ink>span{color:var(--on)}
       @supports not (clip-path:inset(0 round 11px)){
-        #ch.kino-flow .flow-ink{display:none}
-        #ch.kino-flow .chip.on{background:var(--a);color:var(--on)}
+        .k-tools .flow-ink{display:none}
+        .k-tools .kino-flow .chip.on{background:var(--a);color:var(--on)}
       }
-      .sort-m{position:fixed;z-index:70;min-width:190px;max-width:calc(100vw - 16px);background:var(--c);border:1px solid var(--l);border-radius:14px;box-shadow:0 10px 28px #0006;overflow:hidden;padding:4px 0}
-      .sort-m-lb{font-size:11px;color:var(--m);padding:6px 14px 4px;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
-      .sort-m button{display:flex;justify-content:space-between;align-items:center;width:100%;padding:11px 14px;border:0;background:none;color:var(--t);font:inherit;font-size:14px;text-align:left;cursor:pointer}
-      .sort-m button:hover,.sort-m button:active{background:var(--l)}
-      .sort-m button.on{font-weight:600}
-      .sort-m button + button{border-top:1px solid var(--l)}
+      .k-meta{display:flex;align-items:center;justify-content:space-between;min-height:44px;gap:8px;color:var(--m);font-size:14px}
+      .k-count{min-width:0;overflow-wrap:anywhere}
+      .k-order{display:flex;align-items:center;gap:9px;min-height:44px;position:relative;cursor:pointer;color:var(--b);padding:0 4px 0 6px;white-space:nowrap}
+      .k-order:after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+      .k-order:focus-within{outline:2px solid var(--a);outline-offset:-2px;border-radius:8px}
+      .k-order select{cursor:pointer;position:absolute;inset:0;opacity:0;height:100%;font-size:16px;padding:0;border:0}
+      .k-active:not(:empty){display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+      .k-active button,.k-availability button{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font:inherit;font-size:13px;border:1px solid var(--l);border-radius:9px;padding:5px 10px;min-height:34px;background:var(--c);color:var(--t);max-width:100%;overflow-wrap:anywhere}
+      .k-active button span{font-size:17px}
+      .k-availability:not(:empty){font-size:12px;color:var(--m);margin:7px 0 0;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+      #k-filters{width:min(440px,calc(100% - 32px));max-width:none;max-height:90vh;max-height:90dvh;overflow-y:auto;overscroll-behavior:contain;color:var(--t);background:var(--bg);border:1px solid var(--l);border-radius:20px;padding:0}
+      #k-filters:not([open]){display:none}
+      #k-filters::backdrop{background:rgba(0,0,0,.58)}
+      #k-filters.k-legacy[open]{position:fixed;inset:0;z-index:140;box-shadow:0 0 0 150vmax #0009}
+      html.k-lock{overflow:hidden}
+      #k-filter-form{padding:14px 20px 20px}
+      #k-filters .k-panel-title{display:flex;align-items:center;justify-content:space-between;gap:8px}
+      #k-filters h2{margin:0;font-size:21px;letter-spacing:-.03em}
+      #k-filters button{border:0;background:none;color:var(--t);font:inherit;min-height:44px;cursor:pointer}
+      #k-filters .k-close{width:44px;font-size:26px;line-height:1;margin-right:-10px}
+      #k-filters label{display:block;color:var(--b);font-size:14px;margin:12px 0 0}
+      #k-filters select{display:block;margin-top:5px;padding:9px 12px;min-height:46px;font-size:16px}
+      #k-filters .su{margin:8px 0 20px;color:var(--m)}
+      .k-panel-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+      #k-filters .k-panel-actions button{background:var(--l);border-radius:11px;font-size:15px;font-weight:600}
+      #k-filters .k-panel-actions button[type=submit]{background:var(--a);color:var(--on)}
+      @media(max-width:600px){
+        #k-filters{width:100%;margin:auto 0 0;border-radius:22px 22px 0 0;border-bottom:0}
+        #k-filter-form{padding:12px 16px calc(18px + env(safe-area-inset-bottom,0px))}
+      }
+      #nv{z-index:4;background:var(--c);justify-content:center;padding:0 max(3px,env(safe-area-inset-right,0px)) env(safe-area-inset-bottom,0px) max(3px,env(safe-area-inset-left,0px))}
+      #nv .k-nav{display:grid;align-items:center;grid-template-columns:minmax(0,.84fr) minmax(0,1.16fr) clamp(48px,15vw,80px) minmax(0,.84fr) minmax(0,1.16fr);width:min(100%,660px);min-height:64px}
+      #nv button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;line-height:1.2;min-height:60px;padding:6px 0;font-size:clamp(11px,3.1vw,13px);font-weight:500;letter-spacing:-.015em;cursor:pointer;color:var(--m)}
+      #nv button.on{color:var(--a);font-weight:650}
+      #nv button span{display:flex;align-items:center;justify-content:center;height:22px}
+      #nv button svg{display:block;width:22px;height:22px}
+      #nv #fab{position:static;justify-self:center;align-self:center;min-height:44px;height:44px;width:44px;margin:0;padding:0;border-radius:50%;background:var(--a);color:var(--on);box-shadow:none}
+      #nv #fab svg{width:23px;height:23px}
+      #v .g{grid-template-columns:repeat(auto-fill,minmax(164px,1fr));align-items:start;gap:18px 14px}
+      #v .g .cd{min-width:0;overflow-wrap:anywhere}
+      #v .g .fp-pending{align-self:stretch}
+      #v .g .cv{border-radius:13px}
+      #v .g .ti{font-size:15px;line-height:1.25;margin:8px 0 3px;letter-spacing:-.018em}
+      #v .g .su{font-size:13px;line-height:1.35;color:var(--m)}
+      #v .g .bd{top:7px;right:7px;bottom:auto;background:var(--a);color:var(--on);line-height:1.25;padding:4px 9px;font-weight:700;font-variant-numeric:tabular-nums}
+      #v .g .tg{left:7px;top:7px;max-width:calc(100% - 68px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      #v .g .tg{font-variant-numeric:tabular-nums}
+      #v .g .cv:not(:has(.bd)) .tg{max-width:calc(100% - 14px)}
+      #v .g .cd:focus-visible{outline:2px solid var(--a);outline-offset:3px;border-radius:14px}
+      #v .acc-tabs.fp-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;padding:3px;border-radius:14px;background:var(--l)}
+      #v .acc-tabs.fp-tabs[data-sections="3"]{grid-template-columns:repeat(3,minmax(0,1fr))}
+      #v .fp-tabs .chip{min-height:44px;background:transparent;color:var(--b);font-weight:600;letter-spacing:-.02em;border:0;border-radius:11px}
+      #v .fp-tabs .chip.on{background:var(--a);color:var(--on)}
+      #v .kp>*{min-width:0;overflow-wrap:anywhere}
+      #v .k-stat-head{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px}
+      #v .k-stat-head h1{font-size:clamp(23px,6.6vw,27px);letter-spacing:-.025em}
+      #v .k-stat-head .u-pill{min-width:0;max-width:46%}
+      @media(max-width:600px){
+        #v .g{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 14px}
+      }
+      @media(min-width:761px){
+        #h,#v{padding-inline:10px}
+        .k-tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,42%);column-gap:20px;align-items:center}
+        .k-searchline{margin:0}
+        .k-tools.is-watching .k-searchline,.k-meta,.k-active,.k-availability{grid-column:1/-1}
+        #h-top{margin:6px 0 12px}
+        #lg img{height:70px}
+        #lg{margin-left:-14px}
+        #v .g{gap:22px 18px}
+        #nv button:not(#fab):hover{color:var(--t)}
+      }
+      @media(max-width:460px){
+        #v .kp.k-totals{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+      }
+      @media(max-width:359px){
+        #v .g{gap:14px 10px}
+        #v .g .ti{font-size:14px}
+        #v .g .su{font-size:12px}
+        #nv button{letter-spacing:-.035em}
+        .k-query input,#h #s{padding-left:33px;padding-right:4px}
+        .k-query svg{left:9px;width:17px}
+      }
       .u-pill{position:static!important;flex:none!important;height:40px;margin:0 0 0 auto!important;border:1px solid var(--l);border-radius:99px;background:var(--c);color:var(--t);font:inherit;font-size:13px;font-weight:600;padding:0 12px 0 6px;display:inline-flex;align-items:center;gap:7px;cursor:pointer;max-width:min(165px,54vw);z-index:2}
       .u-pill:active{transform:scale(.97)}
       .u-pill span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -3062,11 +3100,6 @@ function ISTY() {
       .fp-open span{display:block;overflow-wrap:anywhere}
       .fp-open .su{color:var(--m);margin-top:2px}
       .fp-pending .fp-save{width:100%;margin-top:auto;min-height:40px;padding:0 6px;border-radius:12px}
-      .fp-search{box-sizing:border-box;width:100%;height:44px;margin:0 0 10px;display:block}
-      .fp-chips{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px}
-      .fp-chips .chip{cursor:pointer}
-      @media(max-width:359px){.fp-chips .chip{padding:8px 10px}}
-      #v .row2 select{-webkit-appearance:none;appearance:none;box-sizing:border-box;width:100%;min-width:0;height:44px;margin:0;border-radius:12px;-webkit-border-radius:12px;padding:0 30px 0 12px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}
       .fp-cmp{display:inline-flex;align-items:center;margin-top:4px;padding:2px 7px;border-radius:99px;font-size:11px;font-weight:600;background:var(--l);color:var(--t);line-height:1.3}
       .fp-cmp.inline{margin:0 0 0 6px;vertical-align:middle}
       .fp-cmp.r{background:linear-gradient(90deg,var(--a),var(--b));color:var(--on)}
@@ -3225,7 +3258,7 @@ function ISTY() {
       .tr-store img{height:30px;width:auto;display:block}
       .wp-box:empty{display:none}
       .wp-box{margin:12px 0 14px;padding:12px 13px;background:var(--c);border-radius:14px;border:1px solid var(--l);color:var(--t);font-size:13px}
-      .wp-head,.wp-list,.wp-selection{display:flex;align-items:center}
+      .wp-head,.wp-list{display:flex;align-items:center}
       .wp-head{justify-content:space-between;gap:8px;color:var(--m);font-size:12px}
       .wp-head strong{font-size:13px;color:var(--t);font-weight:620}
       .wp-head a{color:inherit;text-decoration:none}
@@ -3239,22 +3272,6 @@ function ISTY() {
       .wp-empty{margin:8px 0 0;color:var(--m);font-size:12px}
       .wp-box .wp-retry{font-size:12px;padding:0}
       .wp-mode{width:100%;background:var(--bg);color:var(--t);font:inherit;padding:9px;border-radius:10px;border:1px solid var(--l);margin-top:7px}
-      .wp-selection{flex-wrap:wrap;gap:8px;margin:0 0 10px;color:var(--m);font-size:13px}
-      .wp-selection small:last-child{margin-left:auto}
-      .wp-selection button{font:inherit;display:flex;align-items:center;gap:9px;padding:5px 11px;background:var(--c);color:var(--t);border:1px solid var(--l);border-radius:18px;cursor:pointer}
-      .wp-selection span{font-size:16px;line-height:1}
-      .sort-m{overflow-y:auto;overscroll-behavior:contain}
-      .sort-m .wp-trigger{gap:18px}
-      .sort-m .wp-trigger small,.sort-m .wp-options small{color:var(--m);font-size:12px}
-      .sort-m.wp-menu{width:min(272px,calc(100vw - 16px));display:flex;flex-direction:column;overflow:hidden;padding:0}
-      .sort-m .wp-back{border-bottom:1px solid var(--l);font-weight:600;flex-shrink:0}
-      .wp-options{overflow-y:auto;overscroll-behavior:contain;max-height:43vh}
-      .wp-options button{gap:12px}
-      .wp-options button span{overflow-wrap:anywhere}
-      .wp-options button small{flex:none}
-      .wp-options button.on{background:var(--l)}
-      .wp-state{font-size:11px;color:var(--m);padding:9px 14px;border-top:1px solid var(--l);flex-shrink:0}
-      .wp-state button{display:inline;padding:0 4px;color:var(--t);width:auto;font-size:12px}
       .sh .trw[data-tap]:empty::before{content:attr(data-caption);position:absolute;inset:0;display:grid;place-items:center;background:var(--c);color:var(--t);font-size:14px}
       @media(max-width:440px){
         .wp-box{padding:10px 11px}
@@ -3299,141 +3316,11 @@ function ISTY() {
 }
 ISTY();
 
-function hideLegacySort() {
-  document.querySelectorAll('select').forEach(sel => {
-    if (sel.closest('#m, #v, #del-ov, #bk-ov, #fpi-ov, #frv-ov, #soc-ov')) return;
-    if (sel.id === 'gs' || sel.id === 'ys') return;
-    let onch = sel.getAttribute('onchange') || '';
-    let optText = [...sel.options].map(o => o.textContent || '').join(' ');
-    let isSortSel =
-      /\bsort\b/i.test(onch) ||
-      /^(so|sr|srt|sort|ord|order|or|ss)$/i.test(sel.id || '') ||
-      /recient|mejor|peor|valorad|a-z|antigu|nuev|ordenar/i.test(optText);
-    if (isSortSel) {
-      sel.style.setProperty('display', 'none', 'important');
-      sel.setAttribute('aria-hidden', 'true');
-      let p = sel.parentElement;
-      if (
-        p &&
-        p.id !== 'h' &&
-        p.id !== 'ch' &&
-        !p.classList.contains('row2') &&
-        p !== document.body &&
-        p.children.length === 1 &&
-        !p.querySelector('#ch, #s, #gs, #ys, #yw')
-      ) {
-        p.style.setProperty('display', 'none', 'important');
-      }
-    }
-  });
-}
-
-function findBrandEl() {
-  let h = $('#h');
-  const isBad = el =>
-    !el ||
-    el.nodeType !== 1 ||
-    ['SELECT', 'INPUT', 'TEXTAREA', 'SCRIPT', 'STYLE', 'LINK', 'META'].includes(el.tagName) ||
-    ['s', 'ch', 'gs', 'ys', 'yw', 'u-pill', 'h-top', 'v', 'm', 'nv', 'fab', 'to', 'del-ov', 'bk-ov', 'fpi-ov', 'frv-ov', 'soc-ov', 'vw', 'tr-dock'].includes(el.id) ||
-    el.classList.contains('row2') ||
-    el.classList.contains('s-row') ||
-    el.classList.contains('chip') ||
-    el.closest('#v, #m, #nv, #to, #del-ov, #bk-ov, #fpi-ov, #frv-ov, #soc-ov, #vw, #tr-dock') ||
-    !!el.querySelector('#s, #gs, #ys, #yw, #ch, select, .chip');
-
-  const isLogoLike = el =>
-    el.matches('h1, img, svg, a, .logo, .brand, [onclick*="home"]') ||
-    !!el.querySelector('h1, img, svg, .logo, .brand, [onclick*="home"]') ||
-    /kino/i.test(el.textContent || '');
-
-  if (h) {
-    let direct = [...h.children].find(el => !isBad(el) && isLogoLike(el));
-    if (direct) return direct;
-
-    let prev = h.previousElementSibling;
-    if (prev && !isBad(prev) && isLogoLike(prev)) return prev;
-  }
-
-  let cands = [...document.querySelectorAll('[onclick*="home"], .logo, .brand, header h1, header img, body > h1, body > img, body > a, body > svg')];
-  return cands.find(el => !isBad(el) && !el.parentElement?.closest('[onclick*="home"], .logo, .brand')) || null;
-}
-
-function setExternalHeaderTopVisible(show) {
-  let ht = $('#h-top');
-  let h = $('#h');
-  if (ht && h && !h.contains(ht)) {
-    ht.style.setProperty('display', show ? 'flex' : 'none', 'important');
-  }
-}
-
 function avatarDotHtml() {
   return social.requests.length > 0 ? '<i class="u-dot" aria-hidden="true"></i>' : '';
 }
 
-function ensureUserPill() {
-  let h = $('#h');
-  let sInp = $('#s');
-  if (!h || !sInp) return;
-
-  let oldRow = sInp.closest('.s-row');
-  if (oldRow && oldRow.parentNode) {
-    oldRow.parentNode.insertBefore(sInp, oldRow);
-    oldRow.remove();
-  }
-
-  let hTop = $('#h-top');
-  if (hTop && hTop.querySelector('#ch, #s, #gs, #ys, #yw, select, .chip')) {
-    let parent = hTop.parentNode;
-    while (hTop.firstChild) {
-      let ch = hTop.firstChild;
-      if (ch.id === 'u-pill') hTop.removeChild(ch);
-      else parent.insertBefore(ch, hTop);
-    }
-    hTop.remove();
-    hTop = null;
-  }
-
-  if (!hTop) {
-    let brand = findBrandEl();
-    if (brand && brand.parentNode) {
-      hTop = document.createElement('div');
-      hTop.id = 'h-top';
-      hTop.className = 'h-top';
-      brand.parentNode.insertBefore(hTop, brand);
-      hTop.appendChild(brand);
-      if (!h.contains(hTop) && h.parentElement === hTop.parentElement) {
-        let hs = getComputedStyle(h);
-        hTop.style.paddingLeft = hs.paddingLeft;
-        hTop.style.paddingRight = hs.paddingRight;
-      }
-    }
-  }
-
-  let pill = $('#u-pill');
-  if (!pill) {
-    pill = document.createElement('button');
-    pill.id = 'u-pill';
-    pill.type = 'button';
-    pill.className = 'u-pill';
-    pill.setAttribute('aria-label', 'Abrir perfil');
-    pill.title = 'Perfil';
-    pill.onclick = () => openAccountTab();
-  }
-
-  if (hTop && pill.parentNode !== hTop) {
-    hTop.appendChild(pill);
-  }
-
-  let showPill = !!curUser && (tab == 'l' || tab == 'p' || tab == 'w');
-  if (showPill) {
-    pill.style.display = 'inline-flex';
-    pill.innerHTML = `<i class="u-av" style="background:${userGrad(curUser)}">${userInitial(curUser)}${avatarDotHtml()}</i><span>@${E(curUser.handle)}</span>`;
-  } else {
-    pill.style.display = 'none';
-  }
-}
-
-// El selector de Vistas conserva los botones y el menú de ordenación entre renders.
+// Selector líquido compartido entre las bibliotecas propia y ajenas.
 const mainTypeFilter = (() => {
   const keys = ['all', 'm', 's'];
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -3585,14 +3472,14 @@ const mainTypeFilter = (() => {
     else return;
     e.preventDefault();
     buttons[i].focus({preventScroll:true});
-    if (selected!==i) chipTap(keys[i],buttons[i]);
+    if (selected!==i) chipTap(keys[i]);
   }
 
   function mount(el) {
     group=el;
     group.classList.add('kino-flow');
     group.setAttribute('role','group');
-    group.setAttribute('aria-label','Filtrar títulos vistos');
+    group.setAttribute('aria-label','Filtrar por tipo de título');
     group.replaceChildren();
     ink=document.createElement('div');
     ink.className='flow-ink';
@@ -3602,7 +3489,7 @@ const mainTypeFilter = (() => {
       b.type='button';
       b.className='chip';
       b.dataset.f=key;
-      b.onclick=()=>chipTap(key,b);
+      b.onclick=()=>chipTap(key);
       const label=document.createElement('span');
       label.className='flow-name';
       label.textContent=SECTION_LABELS[key];
@@ -3617,15 +3504,8 @@ const mainTypeFilter = (() => {
     group.addEventListener('keydown',onKey);
   }
 
-  function syncMenu() {
-    if (!group || selected==null) return;
-    const open=sortMenuKey===keys[selected];
-    group.classList.toggle('sort-open',open);
-    buttons[selected].setAttribute('aria-expanded',String(open));
-  }
-
   function render(el, key) {
-    if (group!==el) mount(el);
+    if (group!==el) { clear(); mount(el); }
     const previous=selected;
     selected=keys.indexOf(key);
     if (selected<0) selected=0;
@@ -3634,13 +3514,7 @@ const mainTypeFilter = (() => {
       b.classList.toggle('on',active);
       ink.children[i].classList.toggle('on',active);
       b.setAttribute('aria-pressed',String(active));
-      if (active) b.setAttribute('aria-label',SECTION_LABELS[keys[i]]+', ordenar y filtrar por plataforma');
-      else {
-        b.removeAttribute('aria-expanded');
-        b.removeAttribute('aria-label');
-      }
     });
-    syncMenu();
     if (previous!==selected) flow(previous);
   }
 
@@ -3648,7 +3522,7 @@ const mainTypeFilter = (() => {
     if (!group) return;
     settle();
     group.removeEventListener('keydown',onKey);
-    group.classList.remove('kino-flow','sort-open');
+    group.classList.remove('kino-flow');
     group.removeAttribute('role');
     group.removeAttribute('aria-label');
     group.replaceChildren();
@@ -3656,91 +3530,235 @@ const mainTypeFilter = (() => {
   }
 
   window.addEventListener('resize',()=>{if(frame) settle();});
-  return {render,clear,syncMenu};
+  return {render,clear};
 })();
 
-function syncChipArrows() {
-  mainTypeFilter.syncMenu();
-  document.querySelectorAll('#ch .chip').forEach(btn => {
-    let arr = btn.querySelector('.c-arr');
-    if (arr) arr.textContent = btn.dataset.f === sortMenuKey ? '▴' : '▾';
-  });
+// Herramientas de colección. Las listas ajenas solo usan los títulos que autorizó Supabase.
+function ownTab() { return ['l','p','w'].includes(tab); }
+function shelfKey() {
+  if (!curUser) return null;
+  if (ownTab()) return tab;
+  if (tab!=='fp' || !friendView || friendView.tab==='stats' || !canReadFriendRatings(friendView.user.id)) return null;
+  if (friendView.tab==='pending' && getFollowRelation(friendView.user.id)!=='accepted') return null;
+  const list=activeFriendList();
+  return list.loading || list.err ? null : list;
+}
+function shelfItems(scope) {
+  return typeof scope==='object' ? scope.items : D.filter(x=>matchTab(x) && (tab!=='w' || x.type==='s'));
+}
+function shelfOptions(scope) {
+  if (typeof scope==='object') return scope;
+  const type=tab==='w' ? 's' : f;
+  return {genre:gf,year:yf,platform:platformSelections.get(tab),type,sort:sortBy[type] || 'new',q};
+}
+function shelfTools() { return $(tab==='fp' ? '#friend-tools' : '#own-tools'); }
+function shelfIcon(content, size=21) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${content}</svg>`;
+}
+function shelfControls(friend=false) {
+  const hint=friend ? (friendView.tab==='pending' ? 'Buscar en sus pendientes…' : 'Buscar en sus valoraciones…') : 'Buscar título, director, actor…';
+  const value=friend ? activeFriendList().q : q;
+  const sorts=friend && friendView.tab==='pending' ? SORT_OPTS.filter(([k])=>k==='new'||k==='az') : SORT_OPTS;
+  return `<div class="k-searchline">
+    <div class="k-query">
+      ${shelfIcon('<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>')}
+      <input id="${friend?'fp-q':'s'}" type="search" enterkeyhint="search" placeholder="${hint}" aria-label="${hint}" value="${E(value)}" oninput="searchShelf(this.value)">
+    </div>
+    <button class="k-filter-trigger" type="button" aria-label="Filtros" aria-haspopup="dialog" aria-controls="k-filters" onclick="showFilters(this)">
+      ${shelfIcon('<path d="M3 5h10m4 0h4M3 12h3m4 0h11M3 19h11m4 0h3"/><circle cx="15" cy="5" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="19" r="2"/>',23)}
+    </button>
+  </div>
+  <div class="k-types" id="${friend?'fp-ch':'ch'}"></div>
+  <div class="k-active"></div>
+  <div class="k-availability" role="status"></div>
+  <div class="k-meta">
+    <span class="k-count" role="status"></span>
+    <label class="k-order"><span aria-hidden="true"></span>
+      <select aria-label="Ordenar por" onchange="orderShelf(this.value)">
+        ${sorts.map(([k,label])=>`<option value="${k}">${label}</option>`).join('')}
+      </select>
+    </label>
+  </div>`;
 }
 
-function closeSortMenu() {
-  let el = document.getElementById('sort-m');
-  if (el) el.remove();
-  sortMenuKey = '';
-  if (!currentPlatform()) platformScan = null;
-  syncChipArrows();
+function searchShelf(value) {
+  const scope=shelfKey();
+  if (!scope) return;
+  if (tab==='fp') scope.q=value;
+  else q=value.toLowerCase();
+  refreshShelfResults();
 }
 
-function chipTap(k, btnEl) {
-  if (tab !== 'w' && f !== k) {
-    closeSortMenu();
-    f = k;
-    sort = sortBy[f] || 'new';
-    R();
-    return;
-  }
-  if (sortMenuKey === k) {
-    closeSortMenu();
-    return;
-  }
-  openSortMenu(k, btnEl);
+function chipTap(key) {
+  const scope=shelfKey();
+  if (!scope || tab==='w' || shelfOptions(scope).type===key) return;
+  if (tab==='fp') scope.type=key;
+  else f=key;
+  mainTypeFilter.render(shelfTools().querySelector('.k-types'),key);
+  refreshShelfResults();
 }
 
-function openSortMenu(k, btnEl) {
-  closeSortMenu();
-  if (yo) {
-    yo = false;
-    RYS();
-  }
-  let anchor = btnEl || $(`#ch .chip[data-f="${k}"]`);
-  if (!anchor) return;
-  let cur = sortBy[k] || 'new';
-  let d = document.createElement('div');
-  d.id = 'sort-m';
-  d.className = 'sort-m';
-  d.innerHTML = `<div class="sort-m-lb">Ordenar · ${SECTION_LABELS[k] || ''}</div>` +
-    SORT_OPTS.map(([val, lbl]) =>
-      `<button type="button" class="${cur === val ? 'on' : ''}" onclick="setSectionSort('${k}','${val}')"><span>${lbl}</span>${cur === val ? '<span>✓</span>' : ''}</button>`
-    ).join('') +
-    '<button type="button" class="wp-trigger" aria-haspopup="true" onclick="openPlatformMenu()"><span>Plataformas</span><small>' +
-      (currentPlatform() ? '✓ ' : '') + '›</small></button>';
-  document.body.appendChild(d);
-  placeSortMenu(d,anchor);
-  sortMenuKey = k;
-  syncChipArrows();
+function orderShelf(key) {
+  const scope=shelfKey();
+  if (!scope || !(key in SORT_LABELS)) return;
+  if (tab==='fp') scope.sort=key;
+  else sortBy[tab==='w' ? 's' : f]=key;
+  refreshShelfResults();
 }
 
-function setSectionSort(k, val) {
-  sortBy[k] = val;
-  sort = val;
-  closeSortMenu();
-  R();
+function updateShelfMeta(count,total) {
+  const scope=shelfKey();
+  if (!scope) return;
+  const tools=shelfTools();
+  if (!tools) return;
+  const opt=shelfOptions(scope);
+  const suffix=tab==='w' ? (count===1?'serie en curso':'series en curso') :
+    tab==='fp' ? (friendView.tab==='pending' ? (count===1?'pendiente':'pendientes') : (count===1?'valorada':'valoradas')) :
+    count===1?'título':'títulos';
+  const meta=tools.querySelector('.k-count');
+  const label=tab==='fp' && friendView.tab==='pending' && count!==total ? `${count} de ${total} pendientes` : `${count} ${suffix}`;
+  if (meta.textContent!==label) meta.textContent=label;
+  const select=tools.querySelector('.k-order select');
+  if (select.value!==opt.sort) select.value=opt.sort;
+  tools.querySelector('.k-order span').textContent=SORT_LABELS[opt.sort] || 'Recientes';
+  const active=[['genre',opt.genre],['year',yearLabel(opt.year)],['platform',opt.platform?.name]].filter(([,v])=>v);
+  const trigger=tools.querySelector('.k-filter-trigger');
+  trigger.toggleAttribute('data-active',!!active.length);
+  trigger.setAttribute('aria-label',active.length ? 'Filtros activos, '+active.map(([,v])=>v).join(', ') : 'Filtros');
+  const tokens=tools.querySelector('.k-active');
+  const html=active.map(([id,text])=>`<button type="button" aria-label="Quitar filtro ${E(text)}" onclick="removeShelfFilter('${id}')">${E(text)}<span aria-hidden="true">×</span></button>`).join('');
+  if (tokens.dataset.rendered!==html) {
+    tokens.innerHTML=html;
+    tokens.dataset.rendered=html;
+  }
+  const msg=tools.querySelector('.k-availability');
+  const idx=platformIndexes.get(scope);
+  const detail=platformScan?.index===idx && idx ? `Consultando ${idx.done} de ${idx.total}` :
+    idx?.failures ? `${idx.failures} sin confirmar <button type="button" onclick="retryAvailability()">Reintentar</button>` : '';
+  const status=opt.platform ? 'España · JustWatch'+(detail?' · '+detail:'') : '';
+  if (msg.dataset.rendered!==status) {msg.innerHTML=status;msg.dataset.rendered=status;}
 }
 
-document.addEventListener('pointerdown', e => {
-  if (sortMenuKey && !e.target.closest('#sort-m') && !e.target.closest('#ch .chip')) {
-    closeSortMenu();
+function yearLabel(value) {
+  if (!value) return '';
+  return value.endsWith('s') ? `${parseInt(value,10)}–${parseInt(value,10)+9}` : value;
+}
+function yearMatches(value,chosen) {
+  if (!chosen) return true;
+  const y=parseInt(value,10);
+  return chosen.endsWith('s') ? Math.floor(y/10)*10===parseInt(chosen,10) : String(y)===chosen;
+}
+
+function filterOptions(items,opts) {
+  const genres=new Map(), years=new Map(), decades=new Map();
+  for (const x of items) {
+    const genre=mainGenre(x);
+    if (genre) genres.set(genre.toLowerCase(),genre);
+    const y=parseInt(x.year,10);
+    if (!(y>0 && y<10000)) continue;
+    const d=Math.floor(y/10)*10;
+    years.set(y,(years.get(y)||0)+1);
+    decades.set(d,(decades.get(d)||0)+1);
   }
-}, true);
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') {
-    if (document.getElementById('frv-ov')) closeFriendReviewsModal();
-    else if (document.getElementById('fpi-ov')) closeFriendItemModal();
-    else if (document.getElementById('soc-ov')) closeSocConfirmModal();
-    else if (document.getElementById('bk-ov')) closeBackupModal();
-    else if (document.getElementById('del-ov')) closeDeleteModal();
-    else if (sortMenuKey) closeSortMenu();
+  if (opts.genre) genres.set(opts.genre.toLowerCase(),opts.genre);
+  const genreOptions=[['','Todos los géneros'], ...[...genres.values()].sort((a,b)=>a.localeCompare(b,'es')).map(g=>[g,g])];
+  const yearOptions=[['','Todos los años']];
+  for (const d of [...decades.keys()].sort((a,b)=>b-a)) {
+    yearOptions.push([d+'s',`Década ${d}–${d+9} (${decades.get(d)})`]);
+    for (let y=d+9;y>=d;y--) if (years.has(y)) yearOptions.push([String(y),`${y} (${years.get(y)})`]);
   }
+  if (opts.year && !yearOptions.some(([y])=>y===opts.year)) yearOptions.push([opts.year,yearLabel(opts.year)]);
+  return {genreOptions,yearOptions};
+}
+
+let filtering=null;
+const panel=$('#k-filters');
+function showFilters(trigger) {
+  const scope=shelfKey();
+  if (!scope || filtering) return;
+  const opts=shelfOptions(scope);
+  const items=shelfItems(scope).filter(x=>opts.type==='all' || x.type===opts.type);
+  const {genreOptions,yearOptions}=filterOptions(items,opts);
+  function fill(el,rows,value) {
+    el.replaceChildren(...rows.map(([key,label])=>new Option(label,key)));
+    el.value=value || '';
+  }
+  fill($('#gs'),genreOptions,opts.genre);
+  fill($('#k-year'),yearOptions,opts.year);
+  const idx=platformIndexes.get(scope);
+  const ready=idx && idx.done===idx.total && !idx.failures && idx.until>Date.now();
+  const counts=new Map();
+  if (ready) {
+    for (const item of items) {
+      const row=idx.rows.get(platformItemKey(item));
+      for (const service of row?.list || []) counts.set(service.key,(counts.get(service.key)||0)+1);
+    }
+  }
+  const brands=watchBrands.map(b=>[b.key,b.name+(ready?` (${counts.get(b.key)||0})`:'')]);
+  fill($('#k-platform'),[['','Todas las plataformas'],...brands],opts.platform?.key);
+  filtering={scope,trigger};
+  if (panel.showModal) panel.showModal();
+  else {panel.setAttribute('open','');panel.classList.add('k-legacy');}
+  document.documentElement.classList.add('k-lock');
+  panel.querySelector('.k-close').focus({preventScroll:true});
+}
+function closeFilters() {
+  if (!filtering) return;
+  const {trigger}=filtering;
+  filtering=null;
+  document.documentElement.classList.remove('k-lock');
+  if (panel.close) panel.close();
+  else panel.removeAttribute('open');
+  if (trigger.isConnected) trigger.focus({preventScroll:true});
+}
+function setShelfFilters(scope,genre,year,platform) {
+  if (!scope || scope!==shelfKey()) return;
+  if (tab==='fp') Object.assign(scope,{genre,year,platform});
+  else {
+    gf=genre; yf=year;
+    if (platform) platformSelections.set(tab,platform);
+    else platformSelections.delete(tab);
+  }
+  ensurePlatformIndex();
+  refreshShelfResults();
+}
+function applyShelfFilters(e) {
+  e.preventDefault();
+  if (!filtering) return;
+  const {scope}=filtering;
+  const brand=watchBrands.find(b=>b.key===$('#k-platform').value);
+  closeFilters();
+  setShelfFilters(scope,$('#gs').value,$('#k-year').value,brand ? {key:brand.key,name:brand.name}:null);
+}
+function clearShelfFilters() {
+  if (!filtering) return;
+  const {scope}=filtering;
+  closeFilters();
+  setShelfFilters(scope,'','',null);
+}
+function removeShelfFilter(key) {
+  const scope=shelfKey();
+  if (!scope) return;
+  const {genre,year,platform}=shelfOptions(scope);
+  setShelfFilters(scope,key==='genre'?'':genre,key==='year'?'':year,key==='platform'?null:platform);
+  shelfTools().querySelector('.k-filter-trigger').focus({preventScroll:true});
+}
+$('#k-filter-form').addEventListener('submit',applyShelfFilters);
+$('#v').addEventListener('keydown',e=>{
+  if (!['Enter',' '].includes(e.key) || !e.target.classList.contains('cd') || e.target.getAttribute('role')!=='button') return;
+  e.preventDefault();
+  if (!e.repeat) e.target.click();
 });
-window.addEventListener('scroll', () => {
-  if (sortMenuKey) closeSortMenu();
-}, { passive: true });
-window.addEventListener('resize', () => {
-  if (sortMenuKey) closeSortMenu();
+panel.addEventListener('cancel',e=>{e.preventDefault();closeFilters();});
+panel.addEventListener('click',e=>{if(e.target===panel)closeFilters();});
+document.addEventListener('keydown',e=>{
+  if (e.key!=='Escape') return;
+  if (filtering) {e.preventDefault();closeFilters();}
+  else if ($('#frv-ov')) closeFriendReviewsModal();
+  else if ($('#fpi-ov')) closeFriendItemModal();
+  else if ($('#soc-ov')) closeSocConfirmModal();
+  else if ($('#bk-ov')) closeBackupModal();
+  else if ($('#del-ov')) closeDeleteModal();
 });
 
 function toast(t) {
@@ -3750,121 +3768,13 @@ function toast(t) {
   setTimeout(() => e.className = '', 2000);
 }
 
-const my = v => {
-  if (!yf) return true;
-  let y = parseInt(String(v || '').trim(), 10);
-  if (isNaN(y)) return false;
-  if (yf.endsWith('s')) {
-    let d = parseInt(yf, 10);
-    return y >= d && y <= d + 9;
-  }
-  return String(y) === String(yf);
-};
-
-function IYS() {
-  if (!$('#yst')) {
-    let st = document.createElement('style');
-    st.id = 'yst';
-    st.textContent = `
-      #h .row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin:0 0 12px}
-      #gs,#yw,.yb{box-sizing:border-box;width:100%;min-width:0;margin:0}
-      #yw{position:relative}
-      #gs{-webkit-appearance:none;appearance:none;border-radius:12px;-webkit-border-radius:12px;padding:0 30px 0 12px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}
-      .yb{border:1px solid var(--l);border-radius:12px;background:var(--c);color:var(--t);font:inherit;display:flex;align-items:center;justify-content:space-between;gap:6px;cursor:pointer;text-align:left;padding:0 12px}
-      #gs,.yb{height:44px}
-      .yb i{font-style:normal;font-size:11px;color:var(--m)}
-      .ym{position:absolute;right:0;top:calc(100% + 6px);width:260px;max-width:calc(100vw - 28px);background:var(--c);border:1px solid var(--l);border-radius:14px;box-shadow:0 10px 28px #0004;padding:8px;z-index:20}
-      .ym-lb{font-size:11px;color:var(--m);padding:4px 8px 6px;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
-      .ym-it,.ym-bk,.ym-all{width:100%;border:0;background:none;color:var(--t);font:inherit;font-size:14px;padding:9px 10px;border-radius:10px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;text-align:left}
-      .ym-it:hover,.ym-bk:hover,.ym-all:hover{background:var(--l)}
-      .ym-it span,.ym-all span{font-size:12px;color:var(--m)}
-      .ym-bk{color:var(--m);font-size:13px;padding:6px 8px;margin-bottom:4px}
-      .ym-all{background:var(--l);font-weight:600;margin-bottom:8px}
-      .ym-all.act,.ym-it.act{background:linear-gradient(90deg,var(--a),var(--b));color:var(--on)}
-      .ym-all.act span,.ym-it.act span{color:var(--on);opacity:.85}
-      .ym-gr{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
-      .ym-yr{border:1px solid var(--l);background:var(--c);color:var(--t);font:inherit;font-size:14px;padding:8px 6px;border-radius:10px;display:flex;align-items:center;justify-content:center;gap:5px;cursor:pointer}
-      .ym-yr.emp{opacity:.48;cursor:default}
-      .ym-yr.on{background:linear-gradient(90deg,var(--a),var(--b));color:var(--on);border-color:transparent;font-weight:600;opacity:1}
-      .ym-yr small{font-size:11px;opacity:.75}
-    `;
-    document.head.appendChild(st);
-  }
-  let ys = $('#ys');
-  if (ys) {
-    let w = document.createElement('div');
-    w.id = 'yw';
-    w.setAttribute('onclick', 'event.stopPropagation()');
-    ys.replaceWith(w);
-  }
-}
-
-function TGY() {
-  yo = !yo;
-  if (yo && yf) {
-    let base = parseInt(yf, 10);
-    if (!isNaN(base)) yd = Math.floor(base / 10) * 10;
-  } else if (yo) {
-    yd = null;
-  }
-  RYS();
-}
-
 const matchTab = x =>
   tab == 'p' ? x.st == 'p' :
   tab == 'w' ? x.st == 'w' :
   (x.st != 'p' && x.st != 'w');
 
-function RYS() {
-  IYS();
-  let w = $('#yw');
-  if (!w) return;
-
-  let effType = tab == 'w' ? 's' : f;
-  let cur = D.filter(x => matchTab(x) && (effType == 'all' || x.type == effType));
-
-  let allYears = cur.map(x => parseInt(String(x.year || '').trim(), 10)).filter(y => !isNaN(y));
-  let decs = [...new Set(allYears.map(y => Math.floor(y / 10) * 10))].sort((a, b) => b - a);
-  if (!decs.length) decs = [Math.floor(new Date().getFullYear() / 10) * 10];
-
-  const cntDec = d => cur.filter(x => {
-    let y = parseInt(String(x.year || '').trim(), 10);
-    return !isNaN(y) && y >= d && y <= d + 9;
-  }).length;
-
-  const cntYr = y => cur.filter(x => parseInt(String(x.year || '').trim(), 10) === y).length;
-
-  let menu = '';
-  if (yo) {
-    if (yd === null) {
-      menu = `<div class="ym">
-        ${yf ? `<button type="button" class="ym-it" onclick="yf='';yo=false;R()"><span>Todos los años</span></button>` : ''}
-        <div class="ym-lb">Décadas</div>
-        ${decs.map(d => `<button type="button" class="ym-it${yf == d + 's' ? ' act' : ''}" onclick="yd=${d};RYS()"><b>${d}s</b><span>${cntDec(d)} ›</span></button>`).join('')}
-      </div>`;
-    } else {
-      let yrs = Array.from({ length: 10 }, (_, i) => yd + i);
-      menu = `<div class="ym">
-        <button type="button" class="ym-bk" onclick="yd=null;RYS()">← Todas las décadas</button>
-        <button type="button" class="ym-all${yf == yd + 's' ? ' act' : ''}" onclick="yf='${yd}s';yo=false;R()">Toda la década (${yd}s) <span>${cntDec(yd)}</span></button>
-        <div class="ym-lb">Años (${yd}–${yd + 9})</div>
-        <div class="ym-gr">
-          ${yrs.map(y => {
-            let c = cntYr(y);
-            return `<button type="button" class="ym-yr${yf == String(y) ? ' on' : ''}${c ? '' : ' emp'}"${c ? '' : ' disabled'} onclick="yf='${y}';yo=false;R()">${y}${c ? `<small>(${c})</small>` : ''}</button>`;
-          }).join('')}
-        </div>
-      </div>`;
-    }
-  }
-
-  w.innerHTML = `<button type="button" id="yb" class="yb${yf ? ' on' : ''}" onclick="TGY()"><span>${yf || 'Años'}</span><i>${yo ? '▴' : '▾'}</i></button>${menu}`;
-}
-
 function renderAuthScreen() {
-  setExternalHeaderTopVisible(false);
   $('#h').style.display = 'none';
-  $('#fab').style.display = 'none';
   $('#nv').style.display = 'none';
 
   if (CLOUD_ENABLED) {
@@ -4097,69 +4007,87 @@ function renderAccountView() {
   `;
 }
 
+function ensureUserPill() {
+  if (!curUser || !ownTab()) return;
+  const pill=$('#u-pill');
+  pill.innerHTML=`<i class="u-av" style="background:${userGrad(curUser)}">${userInitial(curUser)}${avatarDotHtml()}</i><span>@${E(curUser.handle)}</span>`;
+}
+// La navegación permanece montada al filtrar o sincronizar.
+function navigateShelf(key) {
+  closeFilters();
+  if (tab===key) { scrollTo({top:0,behavior:'auto'});return; }
+  tab=key;
+  friendView=null;
+  R();
+  scrollTo({top:0,behavior:'auto'});
+}
+function renderNav() {
+  const nav=$('#nv');
+  if (!nav.children.length) {
+    const entries=[['l','Vistas'],['p','Pendientes'],['+','Añadir'],['w','Viendo'],['t','Estadísticas']];
+    nav.innerHTML='<div class="k-nav">'+entries.map(([key,title])=>key==='+' ?
+      `<button type="button" id="fab" aria-label="Añadir a mi biblioteca" onclick="op()">${shelfIcon('<path d="M5 12h14M12 5v14"/>',23)}</button>` :
+      `<button type="button" data-page="${key}" onclick="navigateShelf('${key}')"><span aria-hidden="true">${NAV_ICONS[key]}</span>${title}</button>`
+    ).join('')+'</div>';
+  }
+  nav.style.display='';
+  nav.querySelectorAll('[data-page]').forEach(button=>{
+    const active=(tab==='h'?'t':tab)===button.dataset.page;
+    button.classList.toggle('on',active);
+    if (active) button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  });
+}
+function refreshShelfResults() {
+  if (!shelfKey()) return;
+  if (tab==='fp') renderFriendGridOnly();
+  else {
+    $('#v').innerHTML=BN()+LS();
+    scheduleTrailerWarmup();
+  }
+}
+
 function R() {
-  hideLegacySort();
-  ensureUserPill();
   if (!curUser) {
+    closeFilters();
     mainTypeFilter.clear();
     resetPlatforms();
-    closeSortMenu();
     renderAuthScreen();
     return;
   }
-
-  $('#nv').style.display = '';
-  let isListTab = tab == 'l' || tab == 'p' || tab == 'w';
-  if (!isListTab) closeSortMenu();
-  $('#h').style.display = $('#fab').style.display = isListTab ? '' : 'none';
-  setExternalHeaderTopVisible(isListTab);
-
-  $('#nv').innerHTML = [
-    ['l', NAV_ICONS.l, 'Vistas'],
-    ['p', NAV_ICONS.p, 'Pendientes'],
-    ['w', NAV_ICONS.w, 'Viendo'],
-    ['t', NAV_ICONS.t, 'Stats']
-  ].map(([k, i, t]) => `<button class="${tab == k || (k == 't' && tab == 'h') ? 'on' : ''}" onclick="tab='${k}';friendView=null;yo=false;closeSortMenu();R()"><span>${i}</span>${t}</button>`).join('');
-
-  const filters = $('#ch');
-  if (tab !== 'l') mainTypeFilter.clear();
-  if (filters && tab === 'l') {
-    filters.style.display = '';
-    mainTypeFilter.render(filters, f);
-  } else if (filters) {
-    filters.style.display = '';
-    $('#ch').innerHTML = (tab === 'w' ? [['s','Series']] : [
-      ['all', 'Todo'],
-      ['m', 'Películas'],
-      ['s', 'Series']
-    ]).map(([k, t]) => {
-      let active = tab === 'w' || f == k;
-      let arr = active ? `<span class="c-arr" aria-hidden="true">${sortMenuKey === k ? '▴' : '▾'}</span>` : '';
-      return `<button type="button" data-f="${k}" class="chip${active ? ' on' : ''}" onclick="chipTap('${k}',this)">${t}${arr}</button>`;
-    }).join('');
+  const own=ownTab();
+  $('#h').style.display=own?'':'none';
+  renderNav();
+  if (own) {
+    ensureUserPill();
+    const tools=$('#own-tools');
+    if (!tools.children.length) tools.innerHTML=shelfControls();
+    // Mantener el foco y el cursor del buscador cuando llegan datos en segundo plano.
+    if ($('#s').value.toLowerCase()!==q) $('#s').value=q;
+    if (gf && !D.some(x=>mainGenre(x).toLowerCase()===gf.toLowerCase())) gf='';
+  } else {
+    clearTrailerWarmup();
+    $('#v').innerHTML=tab==='fp' ? renderFriendProfileView() :
+      tab==='u' ? renderAccountView() : tab==='h' ? HS() : ST();
   }
-
-  let gm = new Map();
-  D.map(mainGenre).filter(Boolean).forEach(g => {
-    let key = g.toLowerCase();
-    if (!gm.has(key)) gm.set(key, g);
-  });
-  let G = [...gm.values()].sort((a, b) => a.localeCompare(b, 'es'));
-  if (!G.some(k => k.toLowerCase() === gf.toLowerCase())) gf = '';
-  $('#gs').innerHTML = '<option value="">Géneros</option>' + G.map(k => `<option value="${E(k)}"${k.toLowerCase() == gf.toLowerCase() ? ' selected' : ''}>${E(k)}</option>`).join('');
-
-  RYS();
-
+  const scope=shelfKey();
+  if (filtering && filtering.scope!==scope) closeFilters();
+  for (const id of platformIndexes.keys()) {
+    if (typeof id==='object' && id!==scope) platformIndexes.delete(id);
+  }
+  if (!scope) {
+    mainTypeFilter.clear();
+    platformScan=null;
+    return;
+  }
+  const tools=shelfTools();
+  const types=tools.querySelector('.k-types');
+  tools.classList.toggle('is-watching',tab==='w');
+  types.hidden=tab==='w';
+  if (types.hidden) mainTypeFilter.clear();
+  else mainTypeFilter.render(types,shelfOptions(scope).type);
   ensurePlatformIndex();
-  $('#v').innerHTML =
-    (isListTab ? BN() : '') +
-    (tab == 'fp' ? renderFriendProfileView() :
-     tab == 'u' ? renderAccountView() :
-     tab == 't' ? ST() :
-     tab == 'h' ? HS() :
-     LS());
-  if (isListTab) scheduleTrailerWarmup();
-  else clearTrailerWarmup();
+  refreshShelfResults();
 }
 
 const seriesProgressBadge = x => {
@@ -4180,7 +4108,7 @@ function LS() {
     matchTab(x) && platformMatches(x) &&
     (effType == 'all' || x.type == effType) &&
     (!gf || mainGenre(x).toLowerCase() === gf.toLowerCase()) &&
-    my(x.year) &&
+    yearMatches(x.year,yf) &&
     (!q || [x.title, x.dir, x.cast, x.genre, x.year].join(' ').toLowerCase().includes(q))
   );
 
@@ -4195,13 +4123,14 @@ function LS() {
     ? 'No tienes ninguna serie en curso. Abre una serie y cambia su estado a «Viendo».'
     : 'Nada por aquí todavía. Pulsa + para añadir un título.';
 
-  let sortSuffix = curSort !== 'new' && SORT_LABELS[curSort] ? ` · ${SORT_LABELS[curSort]}` : '';
+  updateShelfMeta(L.length);
   let migCard = renderLocalMigrationCard();
 
-  if (currentPlatform()) emptyMsg = platformScan?.tab === tab ? 'Buscando títulos disponibles…' :
+  if (q || yf || gf || (tab!=='w' && f!=='all' && D.some(matchTab))) emptyMsg='No hay títulos que coincidan con los filtros seleccionados.';
+  if (currentPlatform()) emptyMsg = platformScan?.scope === tab ? 'Buscando títulos disponibles…' :
     'No hay títulos que coincidan con los filtros seleccionados.';
-  return migCard + platformBadge() + (L.length
-    ? `<p class="su" style="margin-bottom:10px">${L.length} ${tab == 'w' ? (L.length === 1 ? 'serie en curso' : 'series en curso') : 'títulos'}${sortSuffix}</p><div class="g">${L.map(x => `<div class="cd" data-tr-id="${x.id}" onpointerenter="hoverTrailer(${x.id})" onpointerleave="leaveTrailer()" onpointerdown="prewarmTrailer(${x.id})" onclick="op(${x.id})"><div class="cv">${cov(x)}${sc(x) != null ? `<b class="bd">${fm(sc(x))}</b>` : ''}${seriesProgressBadge(x)}</div><p class="ti">${E(x.title)}</p><p class="su">${E([x.dir, x.year].filter(Boolean).join(' · '))}</p></div>`).join('')}</div>`
+  return migCard + (L.length
+    ? `<div class="g">${L.map(x => `<div class="cd" role="button" tabindex="0" data-tr-id="${x.id}" onpointerenter="hoverTrailer(${x.id})" onpointerleave="leaveTrailer()" onpointerdown="prewarmTrailer(${x.id})" onclick="op(${x.id})"><div class="cv">${cov(x)}${sc(x) != null ? `<b class="bd">${fm(sc(x))}</b>` : ''}${seriesProgressBadge(x)}</div><p class="ti">${E(x.title)}</p><p class="su">${E([x.dir, x.year].filter(Boolean).join(' · '))}</p></div>`).join('')}</div>`
     : `<p class="em">${emptyMsg}</p>`);
 }
 
@@ -4264,7 +4193,7 @@ const TT = L => {
 function ST() {
   let V = D.filter(x => isFinished(x) && sc(x) != null);
   let top = [...V].sort((a, b) => sc(b) - sc(a) || (a.ro ?? 1e9) - (b.ro ?? 1e9)).slice(0, 10);
-  return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px"><h1 style="margin:0">Estadísticas</h1>${topUserBar()}</div><div class="kp" style="grid-template-columns:repeat(4,1fr)"><div><b>${V.length}</b>valoradas</div><div><b>${D.filter(x => x.st == 'w').length}</b>viendo</div><div><b>${D.filter(x => x.type == 's').length}</b>series</div><div><b>${D.filter(x => x.st == 'p').length}</b>pendientes</div></div><div class="kp">${TC('d')}${TC('a')}</div>` + TT(top);
+  return `<div class="k-stat-head"><h1 style="margin:0">Estadísticas</h1>${topUserBar()}</div><div class="kp k-totals" style="grid-template-columns:repeat(4,1fr)"><div><b>${V.length}</b>valoradas</div><div><b>${D.filter(x => x.st == 'w').length}</b>viendo</div><div><b>${D.filter(x => x.type == 's').length}</b>series</div><div><b>${D.filter(x => x.st == 'p').length}</b>pendientes</div></div><div class="kp">${TC('d')}${TC('a')}</div>` + TT(top);
 }
 
 function ex() {
@@ -4641,128 +4570,60 @@ async function showWatch(target, item) {
 }
 
 
-// Disponibilidad por pestaña. La lista completa se consulta solo al abrir
-// el filtro o si el filtro sigue activo. El orden, año y género se conservan.
-const platformSelections = new Map(), platformIndexes = new Map();
-let platformScan = null, repaintPlatforms = null;
+// La disponibilidad se calcula al activar una plataforma. Los resultados
+// parciales de otra pestaña o perfil nunca sustituyen la colección actual.
+const platformSelections=new Map(), platformIndexes=new Map();
+let platformScan=null, repaintPlatforms=null;
 const platformItemKey = item => JSON.stringify([item.type, item.tmdbId || null,
     item.tmdbId ? '' : item.title, item.tmdbId ? '' : item.year]);
 function resetPlatforms() {
-  platformScan = null;
+  platformScan=null;
   clearTimeout(repaintPlatforms);
+  repaintPlatforms=null;
   platformSelections.clear();
   platformIndexes.clear();
 }
 function currentPlatform() {
+  if (tab==='fp') return friendView && activeFriendList()?.platform;
   return platformSelections.get(tab);
 }
 function platformMatches(item) {
-  const selected = currentPlatform();
+  const selected=currentPlatform();
   if (!selected) return true;
-  const row = platformIndexes.get(tab)?.rows.get(platformItemKey(item));
-  return row?.list.some(service => service.key === selected.key) || false;
+  const scope=tab==='fp'?activeFriendList():tab;
+  const row=platformIndexes.get(scope)?.rows.get(platformItemKey(item));
+  return !!row?.list.some(service=>service.key===selected.key);
 }
-function platformBadge() {
-  const selected = currentPlatform();
-  if (!selected) return '';
-  const idx = platformIndexes.get(tab);
-  const extra = platformScan?.tab === tab ? 'Consultando…' : idx?.failures ? 'Disponibilidad parcial' : '';
-  return '<div class="wp-selection"><button type="button" aria-label="Quitar filtro de ' + E(selected.name) +
-    '" onclick="choosePlatform(null)">' + E(selected.name) + ' <span aria-hidden="true">×</span></button>' +
-    (extra ? '<small>' + extra + '</small>' : '') + '<small>España · JustWatch</small></div>';
-}
-function choosePlatform(service) {
-  if (service) platformSelections.set(tab,{key:service.key, name:service.name});
-  else platformSelections.delete(tab);
-  closeSortMenu();
-  R();
-}
-function placeSortMenu(d, anchor) {
-  const r = anchor.getBoundingClientRect();
-  const top = r.bottom + 6, available = innerHeight - top - 8;
-  const below = available >= Math.min(290,d.scrollHeight+2) || available >= r.top-14;
-  d.style.maxHeight = Math.max(100,below ? available : r.top-14) + 'px';
-  d.style.left = Math.max(8, Math.min(r.left,innerWidth-d.offsetWidth-8)) + 'px';
-  d.style.top = (below ? top : Math.max(8,r.top-d.offsetHeight-6)) + 'px';
-}
-function openPlatformMenu() {
-  const d = $('#sort-m');
-  if (!d || !sortMenuKey) return;
-  d.classList.add('wp-menu');
-  d.innerHTML = '<button type="button" class="wp-back"><span>‹&ensp;Plataformas</span></button>' +
-    '<div class="wp-options"></div><div class="wp-state" role="status"></div>';
-  const anchor = document.querySelector('#ch .chip.on');
-  d.querySelector('.wp-back').onclick = () => openSortMenu(sortMenuKey,anchor);
-  ensurePlatformIndex(true);
-  paintPlatformMenu();
-  d.querySelector('.wp-back').focus({preventScroll:true});
-}
-function paintPlatformMenu() {
-  const d = $('#sort-m.wp-menu');
-  const idx = platformIndexes.get(tab);
-  const anchor = document.querySelector('#ch .chip.on');
-  if (!d || !idx || !anchor) return;
-  const options = d.querySelector('.wp-options');
-  const selected = currentPlatform();
-  const choices = watchBrands.map(brand => idx.counts.get(brand.key)).filter(Boolean);
-  const focusKey = options.contains(document.activeElement) ? document.activeElement.dataset.key : null;
-  const pos = options.scrollTop;
-  const frag = document.createDocumentFragment();
-  for (const service of [null,...choices]) {
-    const button = document.createElement('button');
-    const on = (service?.key || '') === (selected?.key || '');
-    button.type = 'button';
-    button.dataset.key = service?.key || '';
-    button.classList.toggle('on',on);
-    button.setAttribute('aria-pressed',String(on));
-    const label = document.createElement('span');
-    label.textContent = service?.name || 'Todas las plataformas';
-    const count = document.createElement('small');
-    count.textContent = (on ? '✓  ' : '') + (service ? service.count : idx.total);
-    button.append(label,count);
-    button.onclick = () => choosePlatform(service);
-    frag.append(button);
-  }
-  options.replaceChildren(frag);
-  options.scrollTop = pos;
-  if (focusKey !== null) [...options.children].find(el => el.dataset.key === focusKey)?.focus({preventScroll:true});
-  const state = d.querySelector('.wp-state');
-  if (platformScan?.index === idx) state.textContent = 'Consultando ' + idx.done + ' de ' + idx.total + ' · España';
-  else if (idx.failures) {
-    state.textContent = idx.failures + ' sin confirmar ';
-    const retry = document.createElement('button');
-    retry.type = 'button';
-    retry.textContent = 'Reintentar';
-    retry.onclick = () => { ensurePlatformIndex(true,true); paintPlatformMenu(); };
-    state.append(retry);
-  } else state.textContent = choices.length ? 'España · JustWatch' : 'Sin disponibilidad confirmada en las plataformas seleccionadas';
-  placeSortMenu(d,anchor);
-}
-function refreshPlatformView(idx, immediate = false) {
+function refreshPlatformView(idx,immediate=false) {
   if (repaintPlatforms && !immediate) return;
   clearTimeout(repaintPlatforms);
-  const update = () => {
-    repaintPlatforms = null;
-    if (platformIndexes.get(tab) !== idx) return;
-    paintPlatformMenu();
-    if (currentPlatform()) {
-      $('#v').innerHTML = BN() + LS();
+  const update=()=>{
+    repaintPlatforms=null;
+    const scope=shelfKey();
+    if (!scope || platformIndexes.get(scope)!==idx || !currentPlatform()) return;
+    if (tab==='fp') renderFriendGridOnly();
+    else {
+      $('#v').innerHTML=BN()+LS();
       if (immediate) scheduleTrailerWarmup();
     }
   };
   if (immediate) update();
-  else repaintPlatforms = setTimeout(update,230);
+  else repaintPlatforms=setTimeout(update,230);
 }
-function ensurePlatformIndex(requested=false, retry=false) {
-  const visible = ['l','p','w'].includes(tab);
-  if (!visible || (!requested && !currentPlatform() && !$('#sort-m.wp-menu'))) {
-    platformScan = null;
+function retryAvailability() {
+  ensurePlatformIndex(true);
+  refreshShelfResults();
+}
+function ensurePlatformIndex(retry=false) {
+  const scope=shelfKey();
+  if (!scope || !currentPlatform()) {
+    platformScan=null;
     return;
   }
-  const items = D.filter(x => matchTab(x) && (tab !== 'w' || x.type === 's'));
+  const items=shelfItems(scope);
   const keys = items.map(platformItemKey);
   const signature = JSON.stringify(keys);
-  const prior = platformIndexes.get(tab);
+  const prior = platformIndexes.get(scope);
   if (prior && !retry && prior.signature === signature && prior.until > Date.now() &&
       (prior.done === items.length || platformScan?.index === prior)) {
     if (platformScan?.index !== prior) platformScan = null;
@@ -4770,9 +4631,9 @@ function ensurePlatformIndex(requested=false, retry=false) {
   }
   clearTimeout(repaintPlatforms);
   repaintPlatforms = null;
-  const idx = {signature, rows:new Map(), counts:new Map(), total:items.length, failures:0,
+  const idx = {signature, rows:new Map(), total:items.length, failures:0,
     done:0, until:Date.now()+12*3600000};
-  platformIndexes.set(tab,idx);
+  platformIndexes.set(scope,idx);
   const queue = [];
   function record(key, row) {
     idx.done++;
@@ -4783,11 +4644,6 @@ function ensurePlatformIndex(requested=false, retry=false) {
     }
     idx.rows.set(key,row);
     idx.until = Math.min(idx.until,row.until);
-    for (const service of row.list) {
-      const current = idx.counts.get(service.key);
-      if (current) current.count++;
-      else idx.counts.set(service.key,{key:service.key,name:service.name,count:1});
-    }
   }
   items.forEach((item,i) => {
     const key = keys[i];
@@ -4797,7 +4653,7 @@ function ensurePlatformIndex(requested=false, retry=false) {
     else if (old?.until > Date.now()) record(key,old);
     else queue.push({item,key});
   });
-  const scan = {tab,index:idx};
+  const scan = {scope,index:idx};
   platformScan = queue.length ? scan : null;
   if (!queue.length) return;
   // Leer la caché local de forma ágil, limitando la frecuencia de peticiones
@@ -6238,7 +6094,7 @@ function op(id) {
   clearTimeout(warmIntent);
   clearTimeout(warmIdle);
   parkTrailerHost();
-  closeSortMenu();
+  closeFilters();
   $('#m').scrollTop = 0;
   if (id) {
     ed = JSON.parse(JSON.stringify(D.find(x => x.id == id)));
@@ -6982,6 +6838,7 @@ function lf(i) {
 
 const home = () => {
   if (!curUser) return;
+  mainTypeFilter.clear();
   platformSelections.clear();
   tab = 'l';
   friendView = null;
@@ -6989,21 +6846,12 @@ const home = () => {
   sort = sortBy.all || 'new';
   gf = '';
   yf = '';
-  yd = null;
-  yo = false;
-  closeSortMenu();
+  closeFilters();
   q = '';
   $('#s').value = '';
   R();
   scrollTo({ top: 0, behavior: 'smooth' });
 };
-
-document.addEventListener('click', () => {
-  if (yo) {
-    yo = false;
-    RYS();
-  }
-});
 
 (() => {
   let v = $('#v'), st = null, T;
