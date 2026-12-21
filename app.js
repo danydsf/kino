@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v75 · Estado de las películas';
+const VER = 'v75 · Estado "Pendientes" de las películas de "Seguidos"';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
