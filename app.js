@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v79 · Biblioteca y filtros';
+const VER = 'v80 · Arranque de la biblioteca';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -3672,7 +3672,65 @@ function filterOptions(items,opts) {
 }
 
 let filtering=null;
-const panel=$('#k-filters');
+// Antes de enlazar eventos, adaptar las páginas que aún tengan la estructura
+// de la v77/v78. El navegador puede haber actualizado solo app.js.
+function prepareLibraryLayout() {
+  let header=$('#h');
+  if (!header) {
+    header=document.createElement('header');
+    header.id='h';
+    document.body.insertBefore(header,$('#v'));
+  }
+  if (!header.querySelector('#own-tools') || !header.querySelector('#u-pill') || !header.querySelector('#lg')) {
+    $('#lg')?.remove();
+    header.style.display='none';
+    header.innerHTML=`
+    <div id="h-top">
+      <button type="button" class="lgw" id="lg" aria-label="Kino, ir al inicio" onclick="home()">
+        <img class="lg k" alt="" src="assets/logo-dark.png">
+        <img class="lg w" alt="" src="assets/logo-light.png">
+      </button>
+      <button type="button" id="u-pill" class="u-pill" aria-label="Abrir perfil" onclick="openAccountTab()"></button>
+    </div>
+    <div id="own-tools" class="k-tools"></div>`;
+  }
+
+  // El + de las versiones anteriores estaba fuera de la barra inferior.
+  const nav=$('#nv');
+  if (!nav.querySelector('.k-nav')) {
+    $('#fab')?.remove();
+    nav.replaceChildren();
+    nav.style.display='none';
+  }
+  nav.setAttribute('aria-label','Navegación principal');
+
+  let dialog=$('#k-filters');
+  if (!dialog) {
+    dialog=document.createElement('dialog');
+    dialog.id='k-filters';
+    document.body.appendChild(dialog);
+  }
+  dialog.setAttribute('aria-labelledby','k-filter-title');
+  if (['#k-filter-form','#gs','#k-year','#k-platform','.k-close'].some(s=>!dialog.querySelector(s))) {
+    dialog.innerHTML=`
+    <form id="k-filter-form">
+      <div class="k-panel-title">
+        <h2 id="k-filter-title">Filtros</h2>
+        <button type="button" class="k-close" aria-label="Cerrar sin aplicar" onclick="closeFilters()">×</button>
+      </div>
+      <label>Género<select id="gs"></select></label>
+      <label>Año o década<select id="k-year"></select></label>
+      <label>Plataforma<select id="k-platform"></select></label>
+      <p class="su">Disponibilidad en España · JustWatch</p>
+      <div class="k-panel-actions">
+        <button type="button" onclick="clearShelfFilters()">Limpiar filtros</button>
+        <button type="submit">Aplicar</button>
+      </div>
+    </form>`;
+  }
+  return dialog;
+}
+const panel=prepareLibraryLayout();
 function showFilters(trigger) {
   const scope=shelfKey();
   if (!scope || filtering) return;
@@ -3743,7 +3801,7 @@ function removeShelfFilter(key) {
   setShelfFilters(scope,key==='genre'?'':genre,key==='year'?'':year,key==='platform'?null:platform);
   shelfTools().querySelector('.k-filter-trigger').focus({preventScroll:true});
 }
-$('#k-filter-form').addEventListener('submit',applyShelfFilters);
+panel.querySelector('#k-filter-form').addEventListener('submit',applyShelfFilters);
 $('#v').addEventListener('keydown',e=>{
   if (!['Enter',' '].includes(e.key) || !e.target.classList.contains('cd') || e.target.getAttribute('role')!=='button') return;
   e.preventDefault();
@@ -6783,17 +6841,11 @@ function cx(itemId) {
   if (itemId) return queueCloudChange(itemId, true);
 }
 
-async function upd() {
-  toast('Actualizando…');
-  try {
-    if ('serviceWorker' in navigator) {
-      for (let r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
-    }
-    if (window.caches) {
-      for (let k of await caches.keys()) await caches.delete(k);
-    }
-  } catch (e) {}
-  location.reload();
+function upd() {
+  // Forzar una petición nueva sin borrar cachés, sesiones ni datos de otras webs.
+  const url = new URL(location.href);
+  url.searchParams.set('kino_refresh',Date.now());
+  location.replace(url.href);
 }
 
 function dw() {
@@ -6995,6 +7047,13 @@ const home = () => {
   } catch (e) {}
 
   R();
+  try {
+    const url = new URL(location.href);
+    if (url.searchParams.has('kino_refresh')) {
+      url.searchParams.delete('kino_refresh');
+      history.replaceState(history.state,'',url.href);
+    }
+  } catch {}
   if (CLOUD_ENABLED && cloudSession && curUser) {
     await syncPullCloud(true);
     loadSocialData(true);
