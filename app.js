@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v80 · Arranque de la biblioteca';
+const VER = 'v81 · Años por década';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -2956,6 +2956,28 @@ function ISTY() {
       #k-filters .k-close{width:44px;font-size:26px;line-height:1;margin-right:-10px}
       #k-filters label{display:block;color:var(--b);font-size:14px;margin:12px 0 0}
       #k-filters select{display:block;margin-top:5px;padding:9px 12px;min-height:46px;font-size:16px}
+      #k-filters [hidden]{display:none!important}
+      #k-filters #k-year{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;margin-top:5px;padding:9px 12px;min-height:46px;font-size:16px;border:1px solid var(--l);border-radius:12px;background:var(--c);color:var(--t);text-align:left}
+      #k-year-picker{padding:0 20px 20px;font-variant-numeric:tabular-nums}
+      #k-year-picker .ky-top{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;padding-top:10px;background:var(--bg);z-index:1}
+      #k-filters .ky-back{display:flex;align-items:center;gap:4px;padding:0 6px 0 0;margin-left:-4px;font-size:15px;color:var(--b)}
+      #k-filters #ky-title{margin:4px 0 14px;outline:none}
+      #k-year-picker .ky-row{display:flex;align-items:center;gap:8px;width:100%;min-height:46px;padding:9px 13px;font-size:16px;font-weight:550;text-align:left;background:var(--c);border-radius:11px}
+      #k-year-picker .ky-count{margin-left:auto;font-size:14px;color:var(--m);font-weight:500}
+      #k-year-picker .ky-row svg{color:var(--m)}
+      #k-year-picker .ky-list{display:grid;gap:6px}
+      #k-year-picker .ky-reset,#k-year-picker .ky-all{background:var(--l);font-weight:600;margin-bottom:10px}
+      #k-year-picker .ky-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+      #k-year-picker .ky-cell{display:flex;align-items:center;justify-content:center;gap:6px;min-height:46px;padding:6px 4px;font-size:16px;background:var(--c);border:1px solid var(--l);border-radius:11px}
+      #k-year-picker .ky-cell small{font-size:13px;color:var(--m)}
+      #k-year-picker button:disabled{opacity:.42;cursor:default}
+      #k-year-picker button[aria-current="true"],#k-year-picker button[aria-pressed="true"]{background:var(--a);color:var(--on);border-color:transparent;font-weight:650}
+      #k-year-picker button:is([aria-current="true"],[aria-pressed="true"]) :is(small,span,svg){color:inherit}
+      #k-year-picker button:enabled:active{opacity:.7}
+      #k-year-picker button:focus-visible,#k-year:focus-visible{outline:2px solid var(--a);outline-offset:2px}
+      @media(max-width:600px){
+        #k-year-picker{padding:0 16px calc(18px + env(safe-area-inset-bottom,0px))}
+      }
       #k-filters .su{margin:8px 0 20px;color:var(--m)}
       .k-panel-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
       #k-filters .k-panel-actions button{background:var(--l);border-radius:11px;font-size:15px;font-weight:600}
@@ -3662,13 +3684,7 @@ function filterOptions(items,opts) {
   }
   if (opts.genre) genres.set(opts.genre.toLowerCase(),opts.genre);
   const genreOptions=[['','Todos los géneros'], ...[...genres.values()].sort((a,b)=>a.localeCompare(b,'es')).map(g=>[g,g])];
-  const yearOptions=[['','Todos los años']];
-  for (const d of [...decades.keys()].sort((a,b)=>b-a)) {
-    yearOptions.push([d+'s',`Década ${d}–${d+9} (${decades.get(d)})`]);
-    for (let y=d+9;y>=d;y--) if (years.has(y)) yearOptions.push([String(y),`${y} (${years.get(y)})`]);
-  }
-  if (opts.year && !yearOptions.some(([y])=>y===opts.year)) yearOptions.push([opts.year,yearLabel(opts.year)]);
-  return {genreOptions,yearOptions};
+  return {genreOptions,years,decades};
 }
 
 let filtering=null;
@@ -3731,18 +3747,109 @@ function prepareLibraryLayout() {
   return dialog;
 }
 const panel=prepareLibraryLayout();
+// Adaptar también el control nativo de páginas anteriores que sigan en caché.
+const filterForm=panel.querySelector('#k-filter-form');
+const yearField=filterForm.querySelector('#k-year').parentElement;
+yearField.innerHTML=`<span id="k-year-label">Año o década</span>
+  <button type="button" id="k-year" aria-labelledby="k-year-label k-year-value" aria-controls="k-year-picker">
+    <span id="k-year-value">Todos los años</span>
+    ${shelfIcon('<path d="m6 9 6 6 6-6"/>',18)}
+  </button>`;
+const yearButton=yearField.querySelector('#k-year');
+const yearPicker=document.createElement('section');
+yearPicker.id='k-year-picker';
+yearPicker.hidden=true;
+panel.appendChild(yearPicker);
+
+function setDraftYear(value) {
+  yearButton.value=value || '';
+  $('#k-year-value').textContent=yearLabel(yearButton.value) || 'Todos los años';
+}
+
+function returnToFilters(refocus=true) {
+  yearPicker.hidden=true;
+  yearPicker.replaceChildren();
+  filterForm.hidden=false;
+  panel.setAttribute('aria-labelledby','k-filter-title');
+  panel.scrollTop=0;
+  if (refocus) yearButton.focus({preventScroll:true});
+}
+
+function chooseYear(value) {
+  if (!filtering || yearPicker.hidden) return;
+  setDraftYear(value);
+  returnToFilters();
+}
+
+function backInFilters() {
+  if (yearPicker.hidden) return closeFilters();
+  if (filtering.decade!==null) return showYearPicker(null);
+  returnToFilters();
+}
+
+function showYearPicker(decade) {
+  if (!filtering) return;
+  const {years,decades}=filtering;
+  const selected=yearButton.value;
+  filtering.decade=decade;
+  const root=decade===null;
+  const heading=root ? 'Décadas' : yearLabel(decade+'s');
+  const back=root ? 'Filtros' : 'Todas las décadas';
+  const reset=selected ? '<button type="button" class="ky-row ky-reset" onclick="chooseYear(\'\')">Todos los años</button>' : '';
+  let content;
+  if (root) {
+    const keys=[...decades.keys()].sort((a,b)=>b-a);
+    if (!keys.length) keys.push(Math.floor(new Date().getFullYear()/10)*10);
+    const active=Math.floor(parseInt(selected,10)/10)*10;
+    content=reset+`<div class="ky-list">${keys.map(d=>`
+      <button type="button" class="ky-row ky-decade" data-decade="${d}" onclick="showYearPicker(${d})"
+        ${active===d?'aria-current="true"':''}>
+        <span>${yearLabel(d+'s')}</span><span class="ky-count">${decades.get(d)||0}</span>
+        ${shelfIcon('<path d="m9 6 6 6-6 6"/>',17)}
+      </button>`).join('')}</div>`;
+  } else {
+    const key=decade+'s', total=decades.get(decade)||0;
+    const cells=Array.from({length:10},(_,i)=>{
+      const year=decade+i, count=years.get(year)||0;
+      return `<button type="button" class="ky-cell" data-year="${year}" aria-pressed="${selected===String(year)}"
+        ${count ? `onclick="chooseYear('${year}')"` : 'disabled'}>
+        ${year}${count ? `<small>(${count})</small>` : ''}
+      </button>`;
+    });
+    content=`<button type="button" class="ky-row ky-all" aria-pressed="${selected===key}"
+        onclick="chooseYear('${key}')" ${total?'':'disabled'}>Toda la década<span class="ky-count">${total}</span></button>
+      <div class="ky-grid" role="group" aria-label="Años de ${heading}">${cells.join('')}</div>`;
+  }
+  yearPicker.innerHTML=`<div class="ky-top">
+      <button type="button" class="ky-back" onclick="backInFilters()">${shelfIcon('<path d="m15 6-6 6 6 6"/>',18)}${back}</button>
+      <button type="button" class="k-close" aria-label="Cerrar sin aplicar" onclick="closeFilters()">×</button>
+    </div>
+    <h2 tabindex="-1" id="ky-title">${heading}</h2>${content}`;
+  filterForm.hidden=true;
+  yearPicker.hidden=false;
+  panel.setAttribute('aria-labelledby','ky-title');
+  panel.scrollTop=0;
+  yearPicker.querySelector('#ky-title').focus({preventScroll:true});
+}
+
+yearButton.onclick=()=>{
+  if (!filtering) return;
+  const d=Math.floor(parseInt(yearButton.value,10)/10)*10;
+  showYearPicker(filtering.decades.has(d) ? d : null);
+};
+
 function showFilters(trigger) {
   const scope=shelfKey();
   if (!scope || filtering) return;
   const opts=shelfOptions(scope);
   const items=shelfItems(scope).filter(x=>opts.type==='all' || x.type===opts.type);
-  const {genreOptions,yearOptions}=filterOptions(items,opts);
+  const {genreOptions,years,decades}=filterOptions(items,opts);
   function fill(el,rows,value) {
     el.replaceChildren(...rows.map(([key,label])=>new Option(label,key)));
     el.value=value || '';
   }
   fill($('#gs'),genreOptions,opts.genre);
-  fill($('#k-year'),yearOptions,opts.year);
+  setDraftYear(opts.year);
   const idx=platformIndexes.get(scope);
   const ready=idx && idx.done===idx.total && !idx.failures && idx.until>Date.now();
   const counts=new Map();
@@ -3754,7 +3861,8 @@ function showFilters(trigger) {
   }
   const brands=watchBrands.map(b=>[b.key,b.name+(ready?` (${counts.get(b.key)||0})`:'')]);
   fill($('#k-platform'),[['','Todas las plataformas'],...brands],opts.platform?.key);
-  filtering={scope,trigger};
+  filtering={scope,trigger,years,decades,decade:null};
+  panel.scrollTop=0;
   if (panel.showModal) panel.showModal();
   else {panel.setAttribute('open','');panel.classList.add('k-legacy');}
   document.documentElement.classList.add('k-lock');
@@ -3763,6 +3871,7 @@ function showFilters(trigger) {
 function closeFilters() {
   if (!filtering) return;
   const {trigger}=filtering;
+  if (!yearPicker.hidden) returnToFilters(false);
   filtering=null;
   document.documentElement.classList.remove('k-lock');
   if (panel.close) panel.close();
@@ -3782,11 +3891,11 @@ function setShelfFilters(scope,genre,year,platform) {
 }
 function applyShelfFilters(e) {
   e.preventDefault();
-  if (!filtering) return;
+  if (!filtering || !yearPicker.hidden) return;
   const {scope}=filtering;
   const brand=watchBrands.find(b=>b.key===$('#k-platform').value);
   closeFilters();
-  setShelfFilters(scope,$('#gs').value,$('#k-year').value,brand ? {key:brand.key,name:brand.name}:null);
+  setShelfFilters(scope,$('#gs').value,yearButton.value,brand ? {key:brand.key,name:brand.name}:null);
 }
 function clearShelfFilters() {
   if (!filtering) return;
@@ -3801,17 +3910,17 @@ function removeShelfFilter(key) {
   setShelfFilters(scope,key==='genre'?'':genre,key==='year'?'':year,key==='platform'?null:platform);
   shelfTools().querySelector('.k-filter-trigger').focus({preventScroll:true});
 }
-panel.querySelector('#k-filter-form').addEventListener('submit',applyShelfFilters);
+filterForm.addEventListener('submit',applyShelfFilters);
 $('#v').addEventListener('keydown',e=>{
   if (!['Enter',' '].includes(e.key) || !e.target.classList.contains('cd') || e.target.getAttribute('role')!=='button') return;
   e.preventDefault();
   if (!e.repeat) e.target.click();
 });
-panel.addEventListener('cancel',e=>{e.preventDefault();closeFilters();});
+panel.addEventListener('cancel',e=>{e.preventDefault();backInFilters();});
 panel.addEventListener('click',e=>{if(e.target===panel)closeFilters();});
 document.addEventListener('keydown',e=>{
   if (e.key!=='Escape') return;
-  if (filtering) {e.preventDefault();closeFilters();}
+  if (filtering) {e.preventDefault();backInFilters();}
   else if ($('#frv-ov')) closeFriendReviewsModal();
   else if ($('#fpi-ov')) closeFriendItemModal();
   else if ($('#soc-ov')) closeSocConfirmModal();
