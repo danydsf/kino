@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v75 · Estado "Pendientes" de las películas de "Seguidos"';
+const VER = 'v76 · Pendientes de amigos';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -35,7 +35,8 @@ const NAV_ICONS = {
 };
 
 let D = [], USERS = [], curUser = null, legacyData = null, localCandidates = [];
-let cloudSession = null, syncState = CLOUD_ENABLED ? 'idle' : 'local', lastSyncMsg = '', syncBusy = false, cloudLoaded = false;
+let cloudSession = null, syncState = CLOUD_ENABLED ? 'idle' : 'local', lastSyncMsg = '', cloudLoaded = false;
+let syncBusy = null, syncWrites = Promise.resolve();
 let tab = 'l', prevTab = 'l', f = 'all', sort = 'new', sortBy = { all: 'new', m: 'new', s: 'new' }, sortMenuKey = '', q = '', ed = null, gf = '', yf = '', yd = null, yo = false, hk = 'd', dbc = null, sy = 'off', tge = null;
 
 // Estado social (Amigos, seguidores y perfil de amigo)
@@ -60,7 +61,7 @@ const emptySocialState = () => ({
 let social = emptySocialState();
 let socialUsersById = {};
 let socialSearchTimer = null;
-let friendView = null; // { user, tab: 'items'|'stats', items: [], loading: false, err: '', q: '', type: 'all', genre: '', sort: 'new' }
+let friendView = null; // Las estadísticas usan las valoradas. Pendientes tiene su propia lista y filtros.
 let pendingFriendReviews = []; // reseñas cargadas para el modal post-guardado
 let currentFriendItem = null;
 
@@ -145,11 +146,13 @@ const userDataKey = uid => `${K}_u_${uid}`;
 const syncQueueKey = uid => `kino_sync_q_${uid}`;
 
 const save = async () => {
-  if (!curUser) return;
+  if (!curUser) return false;
   try {
     await dbPut(userDataKey(curUser.id), D);
+    return true;
   } catch (e) {
     toast('No se pudo guardar');
+    return false;
   }
 };
 
@@ -320,20 +323,39 @@ async function saveSyncQueue(uid, q) {
   } catch (e) {}
 }
 
-async function enqueueDirty(uid, itemId) {
-  let q = await getSyncQueue(uid);
-  let idStr = String(itemId);
-  q.deleted = q.deleted.filter(x => x !== idStr);
-  if (!q.dirty.includes(idStr)) q.dirty.push(idStr);
-  await saveSyncQueue(uid, q);
+// Leer y escribir en una sola transacción evita perder cambios al guardar varias películas seguidas.
+async function updateSyncQueue(uid, change) {
+  const db = await dbp, key = syncQueueKey(uid);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('kv','readwrite');
+    const store = tx.objectStore('kv');
+    const read = store.get(key);
+    read.onsuccess = () => {
+      const current = read.result;
+      const q = Array.isArray(current?.dirty) && Array.isArray(current?.deleted)
+        ? current : {dirty:[], deleted:[]};
+      change(q);
+      store.put(q, key);
+    };
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+  });
 }
 
-async function enqueueDelete(uid, itemId) {
-  let q = await getSyncQueue(uid);
-  let idStr = String(itemId);
-  q.dirty = q.dirty.filter(x => x !== idStr);
-  if (!q.deleted.includes(idStr)) q.deleted.push(idStr);
-  await saveSyncQueue(uid, q);
+async function queueCloudChange(itemId, remove) {
+  if (!CLOUD_ENABLED || !cloudSession || !curUser) return;
+  const uid = curUser.id, id = String(itemId);
+  try {
+    await updateSyncQueue(uid, q => {
+      if (syncBusy?.uid === uid) syncBusy.sent.delete(id);
+      q.dirty = q.dirty.filter(x => x !== id);
+      q.deleted = q.deleted.filter(x => x !== id);
+      (remove ? q.deleted : q.dirty).push(id);
+    });
+    if (uid === curUser?.id) await flushCloudQueue();
+  } catch (e) {
+    if (uid === curUser?.id) setSyncStatus('error', e.message);
+  }
 }
 
 async function cloudUpsertBatch(uid, items) {
@@ -405,37 +427,49 @@ function formatNowTime() {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-async function flushCloudQueue() {
-  if (!CLOUD_ENABLED || !cloudSession || !curUser || syncBusy) return;
-  let uid = curUser.id;
-  let q = await getSyncQueue(uid);
+// Serializar los envíos sin retrasar el guardado local de las siguientes películas.
+function flushCloudQueue() {
+  const uid = curUser?.id;
+  if (!CLOUD_ENABLED || !cloudSession || !uid) return;
+  syncWrites = syncWrites.then(() => sendCloudChanges(uid)).catch(e => {
+    if (uid === curUser?.id) setSyncStatus('error', e.message);
+    return false;
+  });
+  return syncWrites;
+}
+
+async function sendCloudChanges(uid) {
+  if (!cloudSession || uid !== curUser?.id) return;
+  const q = await getSyncQueue(uid);
+  if (!cloudSession || uid !== curUser?.id) return;
   if (!q.dirty.length && !q.deleted.length) return;
   if (!navigator.onLine) {
     setSyncStatus('offline');
     return;
   }
-  syncBusy = true;
+  const sent = new Set([...q.dirty, ...q.deleted]);
+  syncBusy = {uid, sent};
   setSyncStatus('syncing');
   try {
-    let toDelete = [...q.deleted];
-    for (let idStr of toDelete) {
+    for (let idStr of q.deleted) {
+      if (!cloudSession || uid !== curUser?.id) return;
       await cloudDeleteSingle(uid, idStr);
-      q.deleted = q.deleted.filter(x => x !== idStr);
     }
+    if (!cloudSession || uid !== curUser?.id) return;
     let toUpsert = q.dirty
       .map(idStr => D.find(x => String(x.id) === idStr))
       .filter(Boolean);
     if (toUpsert.length) {
       await cloudUpsertBatch(uid, toUpsert);
     }
-    q.dirty = [];
-    await saveSyncQueue(uid, q);
-    setSyncStatus('ok', formatNowTime());
-  } catch (e) {
-    await saveSyncQueue(uid, q);
-    setSyncStatus(navigator.onLine ? 'error' : 'offline', e.message);
+    // Conservar lo que se haya añadido, editado o eliminado durante la petición.
+    await updateSyncQueue(uid, latest => {
+      latest.dirty = latest.dirty.filter(id => !sent.has(id));
+      latest.deleted = latest.deleted.filter(id => !sent.has(id));
+    });
+    if (uid === curUser?.id) setSyncStatus('ok', formatNowTime());
   } finally {
-    syncBusy = false;
+    syncBusy = null;
   }
 }
 
@@ -461,7 +495,11 @@ const isSameTitle = (a, b) => {
   return true;
 };
 
-const findMyMatch = item => D.find(x => isSameTitle(x, item)) || null;
+const findMyMatch = item => D.find(x =>
+  x.tmdbId && item.tmdbId
+    ? (x.type || 'm') === item.type && String(x.tmdbId) === String(item.tmdbId)
+    : isSameTitle(x, item)
+) || null;
 
 const migDismissKey = uid => `kino_mig_dismissed_${uid}`;
 
@@ -520,8 +558,9 @@ async function syncPullCloud(silent = true) {
   }
   setSyncStatus('syncing');
   try {
-    await flushCloudQueue();
+    if ((await flushCloudQueue()) === false || uid !== curUser?.id) return;
     let remote = await cloudFetchAllItems(uid);
+    if (uid !== curUser?.id) return;
     D = remote;
     await dbPut(userDataKey(uid), D);
     cloudLoaded = true;
@@ -798,8 +837,17 @@ async function loadSocialData(silent = true, force = false) {
         R();
       } else {
         friendView.user = socialUsersById[id] || friendView.user;
+        if (getFollowRelation(id) !== 'accepted') {
+          if (friendView.tab === 'pending') {
+            closeFriendItemModal();
+            friendView.tab = 'items';
+          }
+          friendView.pending = friendListState();
+        }
         if (canReadFriendRatings(id)) {
-          await loadFriendProfileItems(id);
+          const loads = [loadFriendProfileItems(id)];
+          if (friendView.tab === 'pending') loads.push(loadFriendProfileItems(id, true));
+          await Promise.all(loads);
         } else {
           ++friendView.request;
           closeFriendItemModal();
@@ -1073,7 +1121,7 @@ function openSocConfirmModal(action, targetId) {
   let cfg = action === 'cancel'
     ? { ti: '¿Cancelar solicitud?', tx: `Se retirará tu solicitud de seguimiento a <b>${handle}</b>.`, btn: 'Cancelar solicitud', cls: 'btn-danger' }
     : action === 'remove_follower'
-    ? { ti: '¿Quitar seguidor?', tx: `<b>${handle}</b> dejará de ver tus valoraciones y Stats.`, btn: 'Quitar seguidor', cls: 'btn-danger' }
+    ? { ti: '¿Quitar seguidor?', tx: `<b>${handle}</b> dejará de seguirte y perderá el acceso a tus películas pendientes.`, btn: 'Quitar seguidor', cls: 'btn-danger' }
     : { ti: '¿Dejar de seguir?', tx: `Dejarás de seguir a <b>${handle}</b> y de ver sus valoraciones.`, btn: 'Dejar de seguir', cls: 'btn-danger' };
 
   let ov = document.createElement('div');
@@ -1285,14 +1333,30 @@ function openFriendProfileById(uid) {
   openFriendProfile(u);
 }
 
+function friendListState() {
+  return {items:[], loading:false, err:'', q:'', type:'all', genre:'', sort:'new', request:0};
+}
+
+function activeFriendList() {
+  return friendView.tab === 'pending' ? friendView.pending : friendView;
+}
+
+function selectFriendTab(key) {
+  if (!friendView || key === friendView.tab) return;
+  if (key === 'pending' && getFollowRelation(friendView.user.id) !== 'accepted') return;
+  closeFriendItemModal();
+  friendView.tab = key;
+  if (key === 'pending') return loadFriendProfileItems(friendView.user.id, true);
+  R();
+}
+
 async function openFriendProfile(u) {
   if (!u || !canOpenSocialProfile(u.id)) return;
   parkTrailerHost();
   closeSortMenu();
   closeFriendItemModal();
   friendView = {
-    user:u, tab:'items', items:[], loading:canReadFriendRatings(u.id), err:'',
-    q:'', type:'all', genre:'', sort:'new', request:0
+    ...friendListState(), user:u, tab:'items', pending:friendListState(), loading:canReadFriendRatings(u.id)
   };
   tab = 'fp';
   R();
@@ -1302,7 +1366,7 @@ async function openFriendProfile(u) {
 
 // La consulta de la biblioteca personal se reserva a la sincronización.
 // Esta función solo obtiene las fichas que el servidor autoriza para la sesión.
-async function fetchFriendRatings(id, current, reviewFor = null) {
+async function fetchFriendLibrary(id, current, {pending = false, reviewFor = null} = {}) {
   const items = [];
   const cursors = new Set();
   let next = null;
@@ -1312,9 +1376,11 @@ async function fetchFriendRatings(id, current, reviewFor = null) {
     const timer = setTimeout(() => controller.abort(), 18000);
     let page;
     try {
-      page = await sbRest('/rest/v1/rpc/kino_friend_ratings', {
+      const params = {p_friend:id, p_after:next};
+      if (!pending) params.p_reviews_only = !!reviewFor;
+      page = await sbRest(pending ? '/rest/v1/rpc/kino_friend_pending' : '/rest/v1/rpc/kino_friend_ratings', {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({p_friend:id, p_after:next, p_reviews_only:!!reviewFor}),
+        body: JSON.stringify(params),
         signal:controller.signal
       });
     } finally {
@@ -1323,12 +1389,13 @@ async function fetchFriendRatings(id, current, reviewFor = null) {
     if (!current()) return null;
     if (!Array.isArray(page?.items) || (page.next !== null &&
         (typeof page.next !== 'string' || !page.next || !page.items.length || cursors.has(page.next)))) {
-      throw new Error('Respuesta de valoraciones incompleta.');
+      throw new Error('Respuesta incompleta.');
     }
     for (const item of page.items) {
-      if (!item?.id || !item.title || !['m','s'].includes(item.type) ||
-          !Number.isFinite(item.type === 's' ? item.m : item.score)) {
-        throw new Error('Ficha de valoración incompleta.');
+      if (!item?.id || typeof item.title !== 'string' || !item.title.trim() ||
+          (pending ? item.type !== 'm' || item.st !== 'p' || item.score != null || item.rev != null
+            : !['m','s'].includes(item.type) || !Number.isFinite(item.type === 's' ? item.m : item.score))) {
+        throw new Error('Ficha no válida.');
       }
       if (reviewFor && !isSameTitle(item, reviewFor)) continue;
       if (item.cover && !/^(?:https:\/\/|data:image\/(?:jpeg|png|webp|gif|avif);base64,)/i.test(item.cover)) delete item.cover;
@@ -1340,58 +1407,67 @@ async function fetchFriendRatings(id, current, reviewFor = null) {
   return items;
 }
 
-function friendRatingsError(e) {
-  if (missingSocialRpc(e)) return 'Falta instalar la actualización de valoraciones de Kino en Supabase.';
+function friendListError(e, pending) {
+  if (missingSocialRpc(e)) return pending ? 'Falta activar Pendientes en Supabase con Kino-pendientes-v76.sql.'
+    : 'Falta instalar la actualización de valoraciones de Kino en Supabase.';
   if (e.status === 401 || !cloudSession) return 'La sesión ha caducado. Vuelve a iniciar sesión.';
-  if (e.status === 403 || e.code === '42501') return 'No tienes acceso a estas valoraciones. Actualiza la lista de amigos.';
+  if (e.status === 403 || e.code === '42501') return 'No tienes acceso a esta lista. Actualiza tus amigos.';
   if (!navigator.onLine) return 'Sin conexión. Vuelve a intentarlo cuando tengas internet.';
-  return 'No se pudieron cargar las valoraciones de este perfil.';
+  return pending ? 'No se pudieron cargar las películas pendientes.' : 'No se pudieron cargar las valoraciones de este perfil.';
 }
 
-async function loadFriendProfileItems(friendId) {
+async function loadFriendProfileItems(friendId, pending = false) {
   const view = friendView;
-  if (!view || view.user.id !== friendId || !canReadFriendRatings(friendId)) return;
+  const allowed = () => pending ? getFollowRelation(friendId) === 'accepted' : canReadFriendRatings(friendId);
+  if (!view || view.user.id !== friendId || !allowed()) return;
+  const list = pending ? view.pending : view;
   const state = social, viewer = curUser?.id;
-  const request = ++view.request;
+  const request = ++list.request;
   const current = () => state === social && curUser?.id === viewer && tab === 'fp' &&
-    friendView === view && request === view.request && canReadFriendRatings(friendId);
-  view.loading = true;
-  view.err = '';
-  R();
+    friendView === view && request === list.request && allowed() &&
+    (!pending || (view.pending === list && view.tab === 'pending'));
+  list.loading = true;
+  list.err = '';
+  if (pending) {
+    closeFriendItemModal();
+    list.items = [];
+  }
+  if (activeFriendList() === list) R();
   try {
     if (!navigator.onLine || !cloudSession) throw new Error();
-    const items = await fetchFriendRatings(friendId,current);
+    const items = await fetchFriendLibrary(friendId,current,{pending});
     if (!current() || !items) return;
-    view.items = items;
-    if (currentFriendItem) {
+    list.items = items;
+    if (activeFriendList() === list && currentFriendItem) {
       const fresh = items.find(x => x.id === currentFriendItem.id);
       if (!fresh) closeFriendItemModal();
       else if (fresh.rev !== currentFriendItem.rev || !isSameTitle(fresh,currentFriendItem)) openFriendItem(fresh.id);
     }
   } catch (e) {
     if (!current()) return;
-    closeFriendItemModal();
-    view.items = [];
-    view.err = friendRatingsError(e);
+    if (activeFriendList() === list) closeFriendItemModal();
+    list.items = [];
+    list.err = friendListError(e, pending);
   } finally {
     if (current()) {
-      view.loading = false;
-      R();
+      list.loading = false;
+      if (activeFriendList() === list) R();
     }
   }
 }
 
 function friendProfileStatus() {
-  if (friendView.err) return `<div class="em" role="status">${E(friendView.err)}
+  const list = activeFriendList();
+  if (list.err) return `<div class="em" role="status">${E(list.err)}
     <div style="margin-top:12px"><button type="button" class="sm" onclick="loadSocialData(false,true)">Reintentar</button></div></div>`;
-  if (friendView.loading) return '<p class="em" role="status">Cargando valoraciones…</p>';
+  if (list.loading) return `<p class="em" role="status">Cargando ${friendView.tab === 'pending' ? 'pendientes' : 'valoraciones'}…</p>`;
   return '';
 }
 
 
 function fpFilterSet(key, val) {
   if (!friendView) return;
-  friendView[key] = val;
+  activeFriendList()[key] = val;
   if (key === 'q') {
     renderFriendGridOnly();
   } else {
@@ -1413,13 +1489,15 @@ function buildFriendCardsHtml() {
   if (!friendView) return '';
   const status = friendProfileStatus();
   if (status) return status;
-  let qLow = String(friendView.q || '').trim().toLowerCase();
-  let L = friendView.items.filter(x =>
-    (friendView.type === 'all' || x.type === friendView.type) &&
-    (!friendView.genre || mainGenre(x).toLowerCase() === friendView.genre.toLowerCase()) &&
+  const pending = friendView.tab === 'pending';
+  const list = activeFriendList();
+  let qLow = String(list.q || '').trim().toLowerCase();
+  let L = list.items.filter(x =>
+    (list.type === 'all' || x.type === list.type) &&
+    (!list.genre || mainGenre(x).toLowerCase() === list.genre.toLowerCase()) &&
     (!qLow || [x.title, x.dir, x.cast, x.genre, x.year].join(' ').toLowerCase().includes(qLow))
   );
-  let sKey = friendView.sort || 'new';
+  let sKey = list.sort || 'new';
   L.sort(
     sKey === 'top' ? (a, b) => (sc(b) ?? -1) - (sc(a) ?? -1) || (a.ro ?? 1e9) - (b.ro ?? 1e9) || b.t - a.t :
     sKey === 'bot' ? (a, b) => (sc(a) ?? 99) - (sc(b) ?? 99) || a.title.localeCompare(b.title, 'es') :
@@ -1428,11 +1506,29 @@ function buildFriendCardsHtml() {
   );
 
   if (!L.length) {
-    return `<p class="em">${friendView.items.length ? 'No hay títulos con esos filtros.' : `@${E(friendView.user.handle)} todavía no tiene títulos terminados y puntuados en su biblioteca sincronizada.`}</p>`;
+    const empty = pending ? 'no tiene películas pendientes.' : 'todavía no tiene títulos terminados y puntuados en su biblioteca sincronizada.';
+    return `<p class="em">${list.items.length ? 'No hay títulos con esos filtros.' : `@${E(friendView.user.handle)} ${empty}`}</p>`;
   }
 
-  return `<p class="su" style="margin:6px 0 10px">${L.length} ${L.length === 1 ? 'valorada' : 'valoradas'}</p><div class="g">${L.map(x => {
+  const count = pending
+    ? (L.length === list.items.length ? '' : `${L.length} de ${list.items.length} pendientes`)
+    : `${L.length} ${L.length === 1 ? 'valorada' : 'valoradas'}`;
+  return `${count ? `<p class="su" style="margin:6px 0 10px">${count}</p>` : ''}<div class="g">${L.map(x => {
     let cmp = getMyCompareMeta(x);
+    if (pending) {
+      const saved = cmp.status === 'p';
+      const action = !cmp.mine ? '+ Guardar' : saved ? '✓ Guardada' : 'Ya vista';
+      const description = !cmp.mine ? 'Guardar en mis Pendientes' : saved ? 'En mis Pendientes' : 'En mis Vistas';
+      return `<article class="cd fp-pending" data-id="${E(x.id)}">
+        <button type="button" class="fp-open" onclick="openFriendItem(this.parentElement.dataset.id)">
+          <span class="cv">${cov(x)}</span>
+          <span class="ti">${E(x.title)}</span>
+          <span class="su">${E([x.dir, x.year].filter(Boolean).join(' · '))}</span>
+        </button>
+        <button type="button" class="soc-btn fp-save ${cmp.mine ? 'muted' : 'follow'}" ${cmp.mine ? 'disabled' : ''}
+          aria-label="${E(description)} · ${E(x.title)}" onclick="addFriendItemToPending(this.parentElement.dataset.id)">${action}</button>
+      </article>`;
+    }
     let cmpHtml = cmp.shortLabel ? `<span class="fp-cmp ${cmp.cls}">${E(cmp.shortLabel)}</span>` : '';
     return `<div class="cd" data-id="${E(String(x.id))}" onclick="openFriendItem(this.dataset.id)"><div class="cv">${cov(x)}<b class="bd">${fm(sc(x))}</b>${x.type == 's' ? '<i class="tg">Serie</i>' : ''}</div><p class="ti">${E(x.title)}</p><p class="su">${E([x.dir, x.year].filter(Boolean).join(' · '))}</p>${cmpHtml}</div>`;
   }).join('')}</div>`;
@@ -1518,12 +1614,18 @@ function renderFriendProfileView() {
           ${renderSocActionBtn(u.id, true)}
         </div>
         <p class="su soc-msg">${pending
-          ? 'Podrás ver sus valoraciones y Stats cuando acepte tu solicitud.'
-          : u.isPrivate ? 'Solicita seguir a este cinéfilo para ver sus valoraciones y Stats.'
-          : 'Sigue a este cinéfilo para ver sus valoraciones y Stats.'}</p>
+          ? 'Cuando acepte tu solicitud, podrás ver sus valoraciones, películas pendientes y estadísticas.'
+          : u.isPrivate ? 'Solicita seguir a este cinéfilo para ver sus valoraciones, películas pendientes y estadísticas.'
+          : 'Sigue a este cinéfilo para ver sus valoraciones, películas pendientes y estadísticas.'}</p>
       </div>`;
   }
-  let items = friendView.items || [];
+  const pending = friendView.tab === 'pending';
+  const list = activeFriendList();
+  const items = list.items;
+  const tabs = [['items','Valoradas']];
+  if (getFollowRelation(u.id) === 'accepted') tabs.push(['pending','Pendientes']);
+  tabs.push(['stats','Estadísticas']);
+  const sorts = pending ? SORT_OPTS.filter(([k]) => k === 'new' || k === 'az') : SORT_OPTS;
   let movies = items.filter(x => x.type != 's').length;
   let series = items.filter(x => x.type == 's').length;
 
@@ -1533,32 +1635,32 @@ function renderFriendProfileView() {
     if (!gm.has(key)) gm.set(key, g);
   });
   let genres = [...gm.values()].sort((a, b) => a.localeCompare(b, 'es'));
-  if (!friendView.loading && !friendView.err && friendView.genre && !genres.some(g => g.toLowerCase() === friendView.genre.toLowerCase())) {
-    friendView.genre = '';
+  if (!list.loading && !list.err && list.genre && !genres.some(g => g.toLowerCase() === list.genre.toLowerCase())) {
+    list.genre = '';
   }
 
   let bodyHtml = '';
-  if (friendView.err || friendView.loading) {
+  if (list.err || list.loading) {
     bodyHtml = friendProfileStatus();
   } else if (friendView.tab === 'stats') {
     bodyHtml = renderFriendStatsHtml(items, u);
   } else {
     bodyHtml = `
-      <input id="fp-q" type="search" class="fp-search" value="${E(friendView.q)}" placeholder="Buscar en sus valoraciones…" oninput="fpFilterSet('q', this.value)">
+      <input id="fp-q" type="search" class="fp-search" value="${E(list.q)}" placeholder="Buscar en sus ${pending ? 'pendientes' : 'valoraciones'}…" oninput="fpFilterSet('q', this.value)">
       <div class="row2" style="margin-bottom:10px">
-        <select onchange="fpFilterSet('genre', this.value)">
+        <select aria-label="Género" onchange="fpFilterSet('genre', this.value)">
           <option value="">Géneros</option>
-          ${genres.map(g => `<option value="${E(g)}"${g.toLowerCase() === friendView.genre.toLowerCase() ? ' selected' : ''}>${E(g)}</option>`).join('')}
+          ${genres.map(g => `<option value="${E(g)}"${g.toLowerCase() === list.genre.toLowerCase() ? ' selected' : ''}>${E(g)}</option>`).join('')}
         </select>
-        <select onchange="fpFilterSet('sort', this.value)">
-          ${SORT_OPTS.map(([k, lbl]) => `<option value="${k}"${friendView.sort === k ? ' selected' : ''}>${lbl}</option>`).join('')}
+        <select aria-label="Orden" onchange="fpFilterSet('sort', this.value)">
+          ${sorts.map(([k, lbl]) => `<option value="${k}"${list.sort === k ? ' selected' : ''}>${lbl}</option>`).join('')}
         </select>
       </div>
-      <div class="fp-chips">
+      ${pending ? '' : `<div class="fp-chips">
         ${[['all', 'Todo'], ['m', 'Películas'], ['s', 'Series']].map(([k, t]) =>
-          `<button type="button" class="chip${friendView.type === k ? ' on' : ''}" onclick="fpFilterSet('type','${k}')">${t}</button>`
+          `<button type="button" class="chip${list.type === k ? ' on' : ''}" onclick="fpFilterSet('type','${k}')">${t}</button>`
         ).join('')}
-      </div>
+      </div>`}
       <div id="fp-list">${buildFriendCardsHtml()}</div>
     `;
   }
@@ -1566,7 +1668,7 @@ function renderFriendProfileView() {
   return `
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px">
       <button class="sm" onclick="friendView=null;tab='u';R()">← Perfil</button>
-      <button type="button" class="soc-ico-btn${friendView.loading ? ' spin' : ''}" onclick="loadSocialData(false,true)" ${friendView.loading ? 'disabled' : ''} title="Actualizar" aria-label="Actualizar perfil">${SVG_REFRESH}</button>
+      <button type="button" class="soc-ico-btn${list.loading ? ' spin' : ''}" onclick="loadSocialData(false,true)" ${list.loading ? 'disabled' : ''} title="Actualizar" aria-label="Actualizar perfil">${SVG_REFRESH}</button>
     </div>
 
     <div class="acc-card fp-hd">
@@ -1575,16 +1677,17 @@ function renderFriendProfileView() {
         <div class="acc-meta">
           <h2>${E(u.name)}</h2>
           <p>@${E(u.handle)}</p>
-          <p>${friendView.loading ? 'Cargando perfil…' : friendView.err ? 'Valoraciones sin confirmar'
+          <p>${list.loading ? 'Cargando perfil…' : list.err ? 'Lista sin confirmar'
+            : pending ? `${movies} ${movies === 1 ? 'película pendiente' : 'películas pendientes'}`
             : `${items.length} ${items.length === 1 ? 'valorada' : 'valoradas'} · ${movies} ${movies === 1 ? 'película' : 'películas'} · ${series} ${series === 1 ? 'serie' : 'series'}`}</p>
         </div>
         ${renderSocActionBtn(u.id, true)}
       </div>
     </div>
 
-    <div class="acc-tabs" style="margin-bottom:12px">
-      <button type="button" class="chip${friendView.tab === 'items' ? ' on' : ''}" onclick="friendView.tab='items';R()">Valoradas</button>
-      <button type="button" class="chip${friendView.tab === 'stats' ? ' on' : ''}" onclick="friendView.tab='stats';R()">Stats</button>
+    <div class="acc-tabs fp-tabs" role="group" aria-label="Secciones del perfil">
+      ${tabs.map(([key,label]) => `<button type="button" class="chip${friendView.tab === key ? ' on' : ''}"
+        aria-pressed="${friendView.tab === key}" onclick="selectFriendTab('${key}')">${label}</button>`).join('')}
     </div>
 
     ${bodyHtml}
@@ -1613,8 +1716,10 @@ function buildMyScoreHtml(item, friendScore) {
 }
 
 function openFriendItem(itemId) {
-  if (!friendView) return;
-  let item = friendView.items.find(x => String(x.id) === String(itemId));
+  if (!friendView || !canReadFriendRatings(friendView.user.id)) return;
+  const pending = friendView.tab === 'pending';
+  if (pending && getFollowRelation(friendView.user.id) !== 'accepted') return;
+  let item = activeFriendList().items.find(x => String(x.id) === String(itemId));
   if (!item) return;
   closeFriendItemModal();
   currentFriendItem = item;
@@ -1651,15 +1756,15 @@ function openFriendItem(itemId) {
         </div>
       </div>
       <section class="wp-box" aria-label="Dónde ver"></section>
-      <div id="fpi-my-box" class="fp-score-box">${buildMyScoreHtml(item, fScore)}</div>
-      <div id="fpi-reviews" class="frv-list"></div>
+      ${pending ? '' : `<div id="fpi-my-box" class="fp-score-box">${buildMyScoreHtml(item, fScore)}</div>
+      <div id="fpi-reviews" class="frv-list"></div>`}
       <div style="margin-top:14px">${addBtnHtml}</div>
       <button type="button" class="btn alt" style="width:100%;margin-top:8px" onclick="closeFriendItemModal()">Cerrar</button>
     </div>
   `;
   document.body.appendChild(ov);
   showWatch(ov.querySelector('.wp-box'), item);
-  showItemReviews(ov.querySelector('#fpi-reviews'), item, friendView, !hasFinishedMine);
+  if (!pending) showItemReviews(ov.querySelector('#fpi-reviews'), item, friendView, !hasFinishedMine);
 }
 
 // Mostrar las dos primeras reseñas. Si todavía no has visto el título,
@@ -1733,11 +1838,21 @@ function closeFriendItemModal() {
   currentFriendItem = null;
 }
 
-async function addFriendItemToPending() {
-  let item = currentFriendItem;
+async function addFriendItemToPending(pendingId = null) {
+  const view = friendView;
+  if (!curUser || tab !== 'fp' || !view || !canReadFriendRatings(view.user.id)) return;
+  const pending = view.tab === 'pending';
+  if (pending && getFollowRelation(view.user.id) !== 'accepted') return;
+  const list = activeFriendList();
+  if (list.loading || list.err || (!pending && pendingId !== null)) return;
+  const id = pendingId ?? currentFriendItem?.id;
+  const item = list.items.find(x => x.id === id);
   if (!item || findMyMatch(item)) return;
+  const viewer = curUser.id, library = D;
+  let localId = Date.now();
+  while (D.some(x => String(x.id) === String(localId))) localId++;
   let newItem = {
-    id: Date.now(),
+    id: localId,
     type: item.type === 's' ? 's' : 'm',
     title: String(item.title || '').trim(),
     dir: String(item.dir || ''),
@@ -1769,20 +1884,26 @@ async function addFriendItemToPending() {
   };
   if (!newItem.act) delete newItem.act;
   D.push(newItem);
-  await save();
+  const saved = await save();
+  if (viewer !== curUser?.id || library !== D) return;
+  if (!saved) {
+    const index = D.indexOf(newItem);
+    if (index >= 0) D.splice(index, 1);
+    return;
+  }
   cw(newItem);
+  if (tab !== 'fp' || view !== friendView) return;
   toast('Añadida a tus Pendientes');
 
-  let btn = document.getElementById('fpi-add-btn');
-  if (btn) {
+  const btn = document.getElementById('fpi-add-btn');
+  if (btn && currentFriendItem?.id === item.id && list === activeFriendList()) {
     btn.disabled = true;
     btn.className = 'soc-btn muted';
     btn.style.width = '100%';
     btn.style.height = '44px';
     btn.textContent = 'Ya en tus Pendientes';
-  }
-  let cmpSlot = document.getElementById('fpi-my-box');
-  if (cmpSlot) {cmpSlot.innerHTML = buildMyScoreHtml(item, sc(item));
+    const cmpSlot = document.getElementById('fpi-my-box');
+    if (cmpSlot) cmpSlot.innerHTML = buildMyScoreHtml(item, sc(item));
   }
   if (friendView?.tab === 'stats') R();
   else renderFriendGridOnly();
@@ -1803,7 +1924,7 @@ async function findFriendReviewsForItem(item, skipId = null, isActive = () => tr
     const batch = await Promise.all(ids.slice(i,i+4).map(async uid => {
       const allowed = () => current() && getFollowRelation(uid) === 'accepted';
       try {
-        const matches = await fetchFriendRatings(uid, allowed, item);
+        const matches = await fetchFriendLibrary(uid, allowed, {reviewFor:item});
         const user = socialUsersById[uid] || {id:uid,name:'Amigo',handle:'amigo',colorIdx:0};
         if (matches && allowed()) return reviewsByUser(user, matches);
       } catch {
@@ -2903,6 +3024,13 @@ function ISTY() {
       .soc-sub{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.03em;color:var(--m)}
       .soc-dot-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#ef4444;color:#fff;font-size:11px;font-weight:700;letter-spacing:0}
       .fp-hd .acc-hd{align-items:center}
+      .acc-tabs.fp-tabs{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:clamp(4px,1.5vw,8px)}
+      .fp-tabs .chip{min-width:0;padding:9px 2px;min-height:42px;font-size:clamp(12px,3.55vw,14px);cursor:pointer}
+      .fp-pending{display:flex;flex-direction:column;min-width:0;gap:10px;cursor:default}
+      .fp-open{display:block;width:100%;padding:0;border:none;background:none;text-align:left;color:inherit;font:inherit;cursor:pointer}
+      .fp-open span{display:block;overflow-wrap:anywhere}
+      .fp-open .su{color:var(--m);margin-top:2px}
+      .fp-pending .fp-save{width:100%;margin-top:auto;min-height:40px;padding:0 6px;border-radius:12px}
       .fp-search{box-sizing:border-box;width:100%;height:44px;margin:0 0 10px;display:block}
       .fp-chips{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px}
       #v .row2 select{-webkit-appearance:none;appearance:none;box-sizing:border-box;width:100%;min-width:0;height:44px;margin:0;border-radius:12px;-webkit-border-radius:12px;padding:0 30px 0 12px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}
@@ -3605,8 +3733,8 @@ function renderAccountView() {
       <div class="priv-tx">
         <b>${u.isPrivate ? `${SVG_LOCK} Cuenta privada` : 'Cuenta pública'}</b>
         <small>${u.isPrivate
-          ? 'Tendrás que aceptar las solicitudes antes de que vean tus puntuaciones y Stats.'
-          : 'Cualquier cinéfilo puede seguirte directamente y ver tus puntuaciones y Stats.'}</small>
+          ? 'Solo los seguidores que aceptes verán tus puntuaciones, películas pendientes y estadísticas.'
+          : 'Cualquier cinéfilo puede seguirte y ver tus puntuaciones, películas pendientes y estadísticas.'}</small>
       </div>
       <button type="button" class="priv-sw${u.isPrivate ? ' on' : ''}" role="switch" aria-checked="${!!u.isPrivate}" aria-label="Cambiar privacidad de la cuenta" onclick="toggleAccountPrivacy()"><i></i></button>
     </div>
@@ -6525,26 +6653,12 @@ function dl() {
 
 const BN = () => '';
 
-async function cw(item) {
-  if (!CLOUD_ENABLED || !cloudSession || !curUser || !item) return;
-  let uid = curUser.id;
-  await enqueueDirty(uid, item.id);
-  if (!navigator.onLine) {
-    setSyncStatus('offline');
-    return;
-  }
-  await flushCloudQueue();
+function cw(item) {
+  if (item) return queueCloudChange(item.id, false);
 }
 
-async function cx(itemId) {
-  if (!CLOUD_ENABLED || !cloudSession || !curUser || !itemId) return;
-  let uid = curUser.id;
-  await enqueueDelete(uid, itemId);
-  if (!navigator.onLine) {
-    setSyncStatus('offline');
-    return;
-  }
-  await flushCloudQueue();
+function cx(itemId) {
+  if (itemId) return queueCloudChange(itemId, true);
 }
 
 async function upd() {
