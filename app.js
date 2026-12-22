@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v81 · Años por década';
+const VER = 'v82 · Mejora en apartado Estadísticas';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -37,7 +37,7 @@ const NAV_ICONS = {
 let D = [], USERS = [], curUser = null, legacyData = null, localCandidates = [];
 let cloudSession = null, syncState = CLOUD_ENABLED ? 'idle' : 'local', lastSyncMsg = '', cloudLoaded = false;
 let syncBusy = null, syncWrites = Promise.resolve();
-let tab = 'l', prevTab = 'l', f = 'all', sort = 'new', sortBy = { all: 'new', m: 'new', s: 'new' }, q = '', ed = null, gf = '', yf = '', hk = 'd', dbc = null, sy = 'off', tge = null;
+let tab = 'l', prevTab = 'l', f = 'all', sort = 'new', sortBy = { all: 'new', m: 'new', s: 'new' }, q = '', ed = null, gf = '', yf = '', dbc = null, sy = 'off', tge = null;
 
 // Estado social (Amigos, seguidores y perfil de amigo)
 const emptySocialState = () => ({
@@ -1537,48 +1537,7 @@ function renderFriendStatsHtml(items, u) {
     return `<p class="em">@${E(u.handle)} todavía no tiene valoraciones sincronizadas para calcular sus estadísticas.</p>`;
   }
 
-  let avg = av(items.map(x => sc(x)));
-  let movies = items.filter(x => x.type != 's').length;
-  let series = items.filter(x => x.type == 's').length;
-
-  const cntIn = (arr, k) => {
-    let m = Object.create(null);
-    arr.forEach(x =>
-      (k == 'd' ? (x.dir || '').split('/').map(s => ({ n: s.trim(), r: '' })) : AC(x))
-        .filter(a => a.n)
-        .forEach(a => {
-          let e = m[a.n] = m[a.n] || { c: 0, p: 0, co: 0 };
-          e.c++;
-          if (a.r == 'p') e.p++;
-          if (a.r == 'c') e.co++;
-        })
-    );
-    return Object.entries(m)
-      .map(([name, e]) => [name, e.c, e.p, e.co])
-      .sort((a, b) => b[1] - a[1] || (3 * b[2] + b[3]) - (3 * a[2] + a[3]) || a[0].localeCompare(b[0], 'es'));
-  };
-
-  let topDir = cntIn(items, 'd')[0];
-  let topAct = cntIn(items, 'a')[0];
-  let top10 = [...items].sort((a, b) => sc(b) - sc(a) || (a.ro ?? 1e9) - (b.ro ?? 1e9)).slice(0, 10);
-
-  return `
-    <div class="kp k-totals" style="grid-template-columns:repeat(4,1fr)">
-      <div><b>${items.length}</b>valoradas</div>
-      <div><b>${fm(avg)}</b>media</div>
-      <div><b>${movies}</b>películas</div>
-      <div><b>${series}</b>series</div>
-    </div>
-    <div class="kp">
-      <div><b style="font-size:17px">${topDir ? E(topDir[0]) : '–'}</b>Director más visto${topDir ? ` (${topDir[1]})` : ''}</div>
-      <div><b style="font-size:17px">${topAct ? E(topAct[0]) : '–'}</b>Actor más visto${topAct ? ` (${topAct[1]})` : ''}</div>
-    </div>
-    <h3>Mejor valoradas de @${E(u.handle)}</h3>
-    ${top10.map((x, i) => {
-      let cmp = getMyCompareMeta(x);
-      return `<div class="ro" style="cursor:pointer" data-id="${E(String(x.id))}" onclick="openFriendItem(this.dataset.id)"><span>${i + 1}. ${E(x.title)}${cmp.shortLabel ? ` <span class="fp-cmp inline ${cmp.cls}">${E(cmp.shortLabel)}</span>` : ''}</span><b>${fm(sc(x))}</b></div>`;
-    }).join('')}
-  `;
+  return statsShell();
 }
 
 function renderFriendProfileView() {
@@ -2911,7 +2870,7 @@ function ISTY() {
       .k-filter-trigger:active,#nv button:active{opacity:.72}
       .k-tools,.k-filter-trigger,#nv button,#k-filters button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
       .k-tools [hidden]{display:none!important}
-      #own-tools .kino-flow,#friend-tools .kino-flow{
+      #own-tools .kino-flow,#friend-tools .kino-flow,#ks-tools .kino-flow{
         display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;
         position:relative;isolation:isolate;gap:0;min-width:0;width:100%;margin:0;
         min-height:50px;padding:3px;border-radius:14px;background:var(--l);
@@ -3037,6 +2996,118 @@ function ISTY() {
         #nv button{letter-spacing:-.035em}
         .k-query input,#h #s{padding-left:33px;padding-right:4px}
         .k-query svg{left:9px;width:17px}
+      }
+      /* Estadísticas */
+      #ks{max-width:980px;margin:0 auto;padding-top:12px;--ks-pad:14px;font-variant-numeric:tabular-nums}
+      #ks [hidden]{display:none!important}
+      #ks :where(button:not(.u-pill):not(.chip)){appearance:none;border:0;padding:0;background:transparent;color:inherit;font:inherit;text-align:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+      #ks button:not(.chip):enabled:active{opacity:.72}
+      #ks button:focus-visible,#ks summary:focus-visible{outline:2px solid var(--t);outline-offset:2px}
+      #ks #ks-tools{display:block;margin-bottom:12px}
+      #ks #ks-head{scroll-margin-top:12px}
+      #ks #ks-head .ks-back,#ks .ks-heading-row .ks-all{display:flex;align-items:center;min-height:44px;color:var(--b);font-size:14px;gap:3px}
+      #ks .ks-heading{font-size:clamp(23px,6.6vw,27px);font-weight:700;letter-spacing:-.035em;margin:0 0 14px}
+      #ks h3,#ks .ks-explore b{display:block;letter-spacing:-.025em;font-size:clamp(18px,5vw,21px);line-height:1.2;font-weight:650;margin:0}
+      #ks svg{flex:none}
+      #ks .ks-summary,#ks .ks-people{background:var(--c);border-radius:15px}
+      #ks .ks-summary{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);padding:12px 0}
+      #ks .ks-total>span{min-width:0;overflow-wrap:anywhere}
+      #ks .ks-summary .ks-total{display:flex;gap:3px;align-items:center;justify-content:space-between;text-align:left;padding:0 var(--ks-pad);font-size:14px;color:var(--b);letter-spacing:-.01em;line-height:1.24}
+      #ks .ks-total+.ks-total{border-left:1px solid var(--l)}
+      #ks .ks-total b{display:block;font-size:26px;font-weight:650;letter-spacing:-.04em;color:var(--t);margin:0 0 1px}
+      #ks .ks-total svg,#ks .ks-person svg,#ks .ks-history svg,#ks .ks-explore svg{color:var(--m)}
+      #ks .ks-heading-row{display:flex;gap:6px;align-items:center;justify-content:space-between;min-height:44px;margin:12px 0 5px}
+      #ks .ks-heading-row .ks-all{white-space:nowrap;margin-right:-3px}
+      #ks .ks-top,#ks .ks-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 8px;align-items:start}
+      #ks .ks-grid{margin:12px 0 6px}
+      #ks .ks-tile{min-width:0;width:100%;display:block}
+      #ks .ks-art{display:block;position:relative;width:100%;aspect-ratio:2/3;border-radius:11px;overflow:hidden;background:var(--l)}
+      #ks .ks-art>span{position:absolute;inset:0;display:grid;place-items:center;font-size:28px;color:var(--m);font-weight:600}
+      #ks .ks-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+      #ks .ks-art b{position:absolute;top:6px;right:6px;background:var(--a);color:var(--on);border-radius:20px;line-height:1.25;font-size:13px;font-weight:700;padding:3px 7px}
+      #ks .ks-title{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;text-align:left;margin:6px 1px 0;font-weight:600;font-size:14px;letter-spacing:-.015em;overflow-wrap:anywhere;line-height:1.26}
+      #ks .ks-layout>div+div h3{margin:22px 0 12px}
+      #ks .ks-people{padding:0 var(--ks-pad)}
+      #ks .ks-people .ks-person,#ks .ks-layout .ks-explore{display:flex;align-items:center;text-align:left;width:100%;gap:9px}
+      #ks .ks-people .ks-person{min-height:64px;padding:8px 0}
+      #ks .ks-person+.ks-person{border-top:1px solid var(--l)}
+      #ks .ks-face{background:var(--l);display:grid;place-items:center;position:relative;overflow:hidden;width:42px;height:42px;border-radius:50%;font-weight:650;font-size:14px;flex:none}
+      #ks .ks-face img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 30%}
+      #ks .ks-who,#ks .ks-explore>span,#ks .ks-best>span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}
+      #ks .ks-who b{font-size:16px;letter-spacing:-.018em;line-height:1.2;display:block;font-weight:620}
+      #ks small{display:block;font-size:13px;line-height:1.32;color:var(--m);font-weight:400;margin-top:2px}
+      #ks .ks-number{color:var(--b);font-size:14px;white-space:nowrap}
+      #ks .ks-layout .ks-explore{padding:18px 0 8px;margin-top:6px}
+      #ks .ks-explore small{font-size:14px;margin-top:5px}
+      #ks .ks-sub{color:var(--b);font-size:14px;margin:14px 0}
+      #ks .ks-hint,#ks .ks-empty{font-size:13px;color:var(--m);margin:14px 0 6px}
+      #ks .ks-empty{padding:16px 4px;text-align:center}
+      #ks #ks-content .ks-rank,#ks .ks-history .ks-film{display:flex;align-items:center;gap:10px;width:100%;min-height:49px;line-height:1.25;padding:10px 0;border-bottom:1px solid var(--l);text-align:left}
+      #ks .ks-rank>span:first-child{color:var(--m);min-width:2ch;font-size:14px}
+      #ks .ks-rank span:nth-child(2),#ks .ks-history span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+      #ks #ks-content .ks-rank.dg{margin:0;background:var(--c);padding-inline:6px}
+      #ks .ks-history{border-bottom:1px solid var(--l)}
+      #ks .ks-history summary{display:flex;gap:8px;align-items:center;cursor:pointer;padding:12px 0;min-height:55px;list-style:none}
+      #ks .ks-history summary::-webkit-details-marker{display:none}
+      #ks .ks-history summary span+span{font-size:14px;text-align:right}
+      #ks .ks-history .ks-film{font-size:14px;min-height:44px;padding-left:12px;border:0}
+      #ks .ks-records{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr));align-items:stretch;gap:10px;margin-bottom:16px}
+      #ks .ks-record{padding:12px var(--ks-pad);background:var(--c);border-radius:14px}
+      #ks .ks-record>span{display:block;color:var(--b);font-size:13px;line-height:1.25}
+      #ks .ks-record .ks-winner{display:block;text-align:left;min-height:48px;width:100%;padding-top:6px}
+      #ks .ks-winner+.ks-winner{border-top:1px solid var(--l);margin-top:8px}
+      #ks .ks-winner b{display:block;font-size:clamp(17px,4.7vw,21px);font-weight:650;letter-spacing:-.035em}
+      #ks .ks-bar,#ks .ks-year,#ks .ks-whole{scroll-margin-top:12px}
+      #ks .ks-decade .ks-bar{display:block;width:100%;padding:13px 0;text-align:left}
+      #ks .ks-row{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto 4.7em 17px;gap:6px;font-size:14px}
+      #ks .ks-row b{font-size:16px;font-weight:620;letter-spacing:-.01em}
+      #ks .ks-row>span{color:var(--b)}
+      #ks .ks-row strong{font-weight:600;text-align:right}
+      #ks .ks-row svg,#ks .ks-year svg,#ks .ks-whole svg,#ks .ks-best svg{color:var(--m)}
+      #ks .ks-track{display:block;width:100%;height:8px;margin-top:10px;border-radius:9px;background:var(--l);overflow:hidden}
+      #ks .ks-track>span{display:block;min-width:2px;background:var(--a);height:100%;border-radius:inherit}
+      #ks .ks-bar[aria-expanded=true] svg,#ks .ks-year[aria-expanded=true] svg,#ks .ks-whole[aria-expanded=true] svg,#ks .ks-history[open] summary svg{transform:rotate(90deg)}
+      #ks .ks-detail{background:var(--c);padding:12px var(--ks-pad);border-radius:15px;margin-bottom:10px}
+      #ks .ks-detail .ks-mean{margin:0 0 6px;color:var(--b);font-size:14px}
+      #ks .ks-detail .ks-best{display:flex;gap:10px;align-items:center;width:100%;min-height:60px;padding:6px 0;text-align:left}
+      #ks .ks-best .ks-art{width:37px;flex:none;border-radius:5px}
+      #ks .ks-best .ks-art b{display:none}
+      #ks .ks-best b{font-size:15px;line-height:1.22;font-weight:600;display:block}
+      #ks .ks-best small{font-size:12px;margin:0 0 2px}
+      #ks .ks-legend{color:var(--b);font-size:12px;margin:12px 0 3px}
+      #ks .ks-yearlist .ks-cols{display:grid;width:100%;align-items:center;gap:4px;text-align:center;grid-template-columns:1fr 1.22fr 1fr 1fr 17px}
+      #ks .ks-yearlist.ks-single .ks-cols{grid-template-columns:1fr 1.5fr 1fr 17px}
+      #ks .ks-cols>*:first-child{text-align:left}
+      #ks .ks-yearlist .ks-year{min-height:45px;padding:5px 0;font-size:14px;border-top:1px solid var(--l)}
+      #ks .ks-year b,#ks .ks-year strong{font-weight:600}
+      #ks .ks-yearlist button:disabled{opacity:.48;cursor:default}
+      #ks .ks-yearlist .ks-year[aria-expanded=true]{font-weight:650}
+      #ks .ks-year-covers{margin:0 0 14px}
+      #ks .ks-detail .ks-whole{width:100%;background:var(--l);text-align:center;display:flex;align-items:center;justify-content:center;min-height:44px;padding:8px;border-radius:10px;margin-top:8px;gap:6px;font-size:14px;font-weight:600}
+      @media(max-width:450px){
+        #ks .ks-total:first-child:nth-last-child(3),#ks .ks-total:first-child:nth-last-child(3)~.ks-total{padding-inline:10px;font-size:13px}
+        #ks .ks-total:first-child:nth-last-child(3) svg,#ks .ks-total:first-child:nth-last-child(3)~.ks-total svg{display:none}
+      }
+      @media(max-width:379px){
+        #ks{--ks-pad:10px}
+        #ks .ks-heading-row .ks-all,#ks .ks-number,#ks .ks-title{font-size:13px}
+        #ks .ks-people .ks-person{gap:6px}
+        #ks .ks-summary .ks-total,#ks .ks-summary .ks-total:first-child:nth-last-child(3),#ks .ks-summary .ks-total:first-child:nth-last-child(3)~.ks-total{font-size:12px;padding:0 8px}
+        #ks .ks-total svg{display:none}
+        #ks .ks-face{width:36px;height:36px}
+        #ks .ks-who b,#ks .ks-row b{font-size:15px}
+        #ks .ks-row{font-size:13px;gap:3px}
+      }
+      @media(min-width:540px){
+        #ks .ks-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:18px 12px}
+      }
+      @media(min-width:761px){
+        #ks .ks-layout{display:grid;grid-template-columns:1.12fr 1fr;gap:36px}
+        #ks .ks-heading-row,#ks .ks-layout>div+div h3{margin:18px 0 8px;min-height:44px;display:flex;align-items:center}
+        #ks #ks-tools{max-width:460px;margin-bottom:16px}
+        #ks .ks-bars,#ks .ks-records{max-width:720px}
+        #ks .ks-detail{padding:16px 20px}
+        #ks .ks-title{font-size:15px}
       }
       .u-pill{position:static!important;flex:none!important;height:40px;margin:0 0 0 auto!important;border:1px solid var(--l);border-radius:99px;background:var(--c);color:var(--t);font:inherit;font-size:13px;font-weight:600;padding:0 12px 0 6px;display:inline-flex;align-items:center;gap:7px;cursor:pointer;max-width:min(165px,54vw);z-index:2}
       .u-pill:active{transform:scale(.97)}
@@ -3612,6 +3683,7 @@ function searchShelf(value) {
 }
 
 function chipTap(key) {
+  if ($('#ks-types') && statsOwner()) return statSwitchType(key);
   const scope=shelfKey();
   if (!scope || tab==='w' || shelfOptions(scope).type===key) return;
   if (tab==='fp') scope.type=key;
@@ -4182,7 +4254,10 @@ function ensureUserPill() {
 // La navegación permanece montada al filtrar o sincronizar.
 function navigateShelf(key) {
   closeFilters();
-  if (tab===key) { scrollTo({top:0,behavior:'auto'});return; }
+  if (tab===key) {
+    if (key==='t' && statsView && statsView.page!=='home') statGo('home');
+    scrollTo({top:0,behavior:'auto'});return;
+  }
   tab=key;
   friendView=null;
   R();
@@ -4199,7 +4274,7 @@ function renderNav() {
   }
   nav.style.display='';
   nav.querySelectorAll('[data-page]').forEach(button=>{
-    const active=(tab==='h'?'t':tab)===button.dataset.page;
+    const active=tab===button.dataset.page;
     button.classList.toggle('on',active);
     if (active) button.setAttribute('aria-current','page');
     else button.removeAttribute('aria-current');
@@ -4215,6 +4290,7 @@ function refreshShelfResults() {
 }
 
 function R() {
+  if (!statsOwner()) statsView=null;
   if (!curUser) {
     closeFilters();
     mainTypeFilter.clear();
@@ -4235,7 +4311,7 @@ function R() {
   } else {
     clearTrailerWarmup();
     $('#v').innerHTML=tab==='fp' ? renderFriendProfileView() :
-      tab==='u' ? renderAccountView() : tab==='h' ? HS() : ST();
+      tab==='u' ? renderAccountView() : ST();
   }
   const scope=shelfKey();
   if (filtering && filtering.scope!==scope) closeFilters();
@@ -4243,7 +4319,8 @@ function R() {
     if (typeof id==='object' && id!==scope) platformIndexes.delete(id);
   }
   if (!scope) {
-    mainTypeFilter.clear();
+    if ($('#ks') && statsOwner()) statMount();
+    else mainTypeFilter.clear();
     platformScan=null;
     return;
   }
@@ -4303,64 +4380,418 @@ function LS() {
 
 const isFinished = x => x.st != 'p' && x.st != 'w';
 
-const grp = fn => {
-  let m = {};
-  D.filter(x => isFinished(x) && sc(x) != null).forEach(x =>
-    fn(x).map(s => s.trim()).filter(Boolean).forEach(k => (m[k] = m[k] || []).push(sc(x)))
-  );
-  return Object.entries(m)
-    .filter(([k, v]) => v.length > 1)
-    .map(([k, v]) => [k, av(v), v.length])
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 5);
-};
-
 const RL = { p: 'Protagonista', c: 'Co-protagonista' };
 const AC = x => x.act || (x.cast || '').split(',').map(s => s.trim()).filter(Boolean).map(n => ({ n, r: '' }));
-
-const cnt = k => {
-  let m = {};
-  D.filter(isFinished).forEach(x =>
-    (k == 'd' ? (x.dir || '').split('/').map(s => ({ n: s.trim(), r: '' })) : AC(x))
-      .filter(a => a.n)
-      .forEach(a => {
-        let e = m[a.n] = m[a.n] || { L: [], p: 0, c: 0, r: [] };
-        e.L.push(x);
-        e.r.push(a.r);
-        if (a.r == 'p') e.p++;
-        if (a.r == 'c') e.c++;
-      })
-  );
-  return Object.entries(m)
-    .map(([n, e]) => [n, e.L, e.p, e.c, e.r])
-    .sort((a, b) => b[1].length - a[1].length || (3 * b[2] + b[3]) - (3 * a[2] + a[3]) || a[0].localeCompare(b[0], 'es'));
-};
-
-const TC = k => {
-  let t = cnt(k)[0];
-  return `<div onclick="hk='${k}';tab='h';R()" style="cursor:pointer"><b style="font-size:18px">${t ? E(t[0]) : '–'}</b>${k == 'd' ? 'Director' : 'Actor'} que más has visto${t ? ` (${t[1].length})` : ''}<br><small>Ver historial</small></div>`;
-};
 
 const topUserBar = () => curUser
   ? `<button type="button" class="u-pill" aria-label="Abrir perfil" title="Perfil" onclick="openAccountTab()"><i class="u-av" style="background:${userGrad(curUser)}">${userInitial(curUser)}${avatarDotHtml()}</i><span>@${E(curUser.handle)}</span></button>`
   : '';
 
-const HS = () => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px"><button class="sm" onclick="tab='t';R()">← Estadísticas</button>${topUserBar()}</div><h1>Historial de ${hk == 'd' ? 'directores' : 'actores'}</h1>${cnt(hk).map(([a, L, p, c, r]) => `<details class="ro" style="display:block"><summary style="display:flex;justify-content:space-between;cursor:pointer"><span>${E(a)}${p || c ? ` <small>(${p} prot. · ${c} co-prot.)</small>` : ''}</span><b>${L.length} ${L.length > 1 ? 'veces' : 'vez'}</b></summary>${L.map((x, j) => `<p class="su" style="margin:6px 0 0 8px">${E(x.title)}${sc(x) != null ? ' · ' + fm(sc(x)) : ''}${r[j] ? ` <span class="tag ${r[j]}" style="font-size:11px;padding:1px 9px">${RL[r[j]]}</span>` : ''}</p>`).join('')}</details>`).join('') || '<p class="em">Todavía no hay datos.</p>'}`;
+// Las estadísticas no escriben en la biblioteca ni cambian los filtros de otras vistas.
+let statsView=null;
+function statScore(x) {
+  if (x.type==='s' && x.m==null && !Array.isArray(x.seasons)) return null;
+  const raw=sc(x);
+  if (raw==null || String(raw).trim()==='') return null;
+  const value=Number(String(raw).replace(',','.'));
+  return Number.isFinite(value) && value>=0 && value<=10 ? value : null;
+}
+function statMean(items) {
+  return av(items.map(statScore));
+}
+function statRank(items) {
+  // Una serie puede sumar cientos de capítulos. Calcular su nota una vez al ordenar.
+  return items.map(x=>({x,score:statScore(x)})).filter(row=>row.score!=null)
+    .sort((a,b)=>b.score-a.score || (a.x.ro ?? 1e9)-(b.x.ro ?? 1e9)).map(row=>row.x);
+}
+const statNumber=(count,one,many)=>`${count} ${count===1?one:many}`;
+const statTitles=n=>statNumber(n,'título','títulos');
+const statRange=d=>d===null?'Sin año':`${d}–${d+9}`;
+const statPercent=(n,total)=>total?(n*100/total).toLocaleString('es-ES',{maximumFractionDigits:1})+' %':'–';
+const statArrow=(direction='right')=>shelfIcon(direction==='left'?'<path d="m15 6-6 6 6 6"/>':'<path d="m9 6 6 6-6 6"/>',17);
 
-const TT = L => {
-  if (!L.length) return '';
-  let g = {};
-  L.forEach(x => {
-    let k = sc(x);
-    g[k] = (g[k] || 0) + 1;
+function releaseStats(items) {
+  const groups=new Map();
+  for (const x of items) {
+    if (!isFinished(x)) continue;
+    const raw=String(x.year??'').trim();
+    const year=/^[1-9]\d{3}(?:$|[-/–\s])/.test(raw)?parseInt(raw,10):null;
+    const key=year===null?null:Math.floor(year/10)*10;
+    if (!groups.has(key)) groups.set(key,{key,items:[],years:new Map()});
+    const group=groups.get(key);
+    group.items.push(x);
+    if (year!==null) {
+      if (!group.years.has(year)) group.years.set(year,[]);
+      group.years.get(year).push(x);
+    }
+  }
+  const dated=[...groups.values()].filter(g=>g.key!==null).sort((a,b)=>b.key-a.key);
+  const rows=groups.has(null)?dated.concat(groups.get(null)):dated;
+  const total=rows.reduce((sum,g)=>sum+g.items.length,0);
+  for (const g of rows) {
+    g.size=g.items.length;
+    g.rated=statRank(g.items);
+    g.mean=statMean(g.rated);
+    g.pct=total?g.size*100/total:0;
+  }
+  const winners=prop=>{
+    const candidates=dated.filter(g=>g[prop]!=null);
+    if (!candidates.length) return [];
+    const peak=Math.max(...candidates.map(g=>g[prop]));
+    return candidates.filter(g=>Math.abs(g[prop]-peak)<1e-10);
+  };
+  return {total,rows,most:winners('size'),favorite:winners('mean')};
+}
+
+function statPeople(items,kind) {
+  const names=new Map();
+  for (const item of items) {
+    const people=kind==='d'?String(item.dir||'').split('/').map(n=>({n})):
+      Array.isArray(item.act)?item.act:String(item.cast||'').split(',').map(n=>({n}));
+    const seen=new Set();
+    for (const credit of people) {
+      const name=String(credit?.n||'').trim();
+      const key=name.toLocaleLowerCase('es');
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      if (!names.has(key)) names.set(key,{name,items:[],roles:[],p:0,c:0});
+      const entry=names.get(key);
+      entry.items.push(item);
+      entry.roles.push(credit.r);
+      if (credit.r==='p') entry.p++;
+      if (credit.r==='c') entry.c++;
+    }
+  }
+  return [...names.values()].sort((a,b)=>b.items.length-a.items.length ||
+    (3*b.p+b.c)-(3*a.p+a.c) || a.name.localeCompare(b.name,'es'));
+}
+
+// Comprobar la identidad en los créditos de un título conocido. Conservar
+// solo las rutas de imágenes en memoria, compartiendo peticiones simultáneas.
+const statCreditCache=new Map();
+function statCredits(item) {
+  const type=item.type==='s'?'tv':'movie';
+  const id=String(item.tmdbId||'');
+  if (!/^\d+$/.test(id) || !navigator.onLine) return Promise.resolve(null);
+  const key=type+'/'+id;
+  if (statCreditCache.has(key)) return statCreditCache.get(key);
+  const job=catalogueRequest(key+'?language=es-ES&append_to_response=credits').then(data=>{
+    if (!data || String(data.id)!==id || !data.credits) return null;
+    const lookup=people=>{
+      const map=new Map();
+      for (const p of people||[]) {
+        const name=String(p.name||'').trim().toLocaleLowerCase('es');
+        if (!name || !/^\/[\w.-]+\.(?:png|jpe?g|webp)$/i.test(p.profile_path||'')) continue;
+        if (map.has(name) && map.get(name)!==p.profile_path) map.set(name,null);
+        else map.set(name,p.profile_path);
+      }
+      return map;
+    };
+    return {d:lookup(type==='tv'?data.created_by:(data.credits.crew||[]).filter(p=>p.job==='Director')),
+      a:lookup(data.credits.cast)};
+  }).catch(()=>null);
+  if (statCreditCache.size>=24) statCreditCache.delete(statCreditCache.keys().next().value);
+  statCreditCache.set(key,job);
+  job.then(value=>{if (!value && statCreditCache.get(key)===job) statCreditCache.delete(key);});
+  return job;
+}
+async function statPortrait(person,kind) {
+  const holder=$('#ks-face-'+kind);
+  if (!holder || !person || !navigator.onLine) return;
+  const title=person.items.find(x=>/^\d+$/.test(x.tmdbId||''));
+  if (!title) return;
+  const credits=await statCredits(title);
+  const path=credits?.[kind].get(person.name.toLocaleLowerCase('es'));
+  if (!path || !holder.isConnected) return;
+  const img=document.createElement('img');
+  img.alt='';
+  img.onerror=()=>img.remove();
+  img.src='https://image.tmdb.org/t/p/w185'+path;
+  holder.appendChild(img);
+}
+
+function statsOwner() {
+  if (!curUser) return null;
+  if (tab==='t') return curUser;
+  if (tab==='fp' && friendView?.tab==='stats' && !friendView.loading && !friendView.err &&
+      canReadFriendRatings(friendView.user.id)) return friendView;
+  return null;
+}
+function statItems() {
+  if (!statsView || statsOwner()!==statsView.owner) return [];
+  const all=tab==='fp'?friendView.items:D;
+  return all.filter(x=>statsView.type==='all' || x.type===statsView.type);
+}
+function openStatTitle(btn) {
+  if (!statsView || statsOwner()!==statsView.owner) return;
+  const id=btn.dataset.id;
+  if (tab==='fp') return openFriendItem(id);
+  const item=D.find(x=>String(x.id)===id);
+  if (item) op(item.id);
+}
+function statsShell() {
+  return `<section id="ks">
+    <div id="ks-head"></div>
+    <div class="k-tools" id="ks-tools"><div id="ks-types"></div></div>
+    <div id="ks-content"></div>
+  </section>`;
+}
+function ST() {return statsShell();}
+function statMount() {
+  const owner=statsOwner();
+  if (!owner || !$('#ks')) return;
+  if (owner!==statsView?.owner) statsView={owner,type:'all',page:'home',decade:'',year:null,scroll:0};
+  const source=tab==='fp'?friendView.items:D;
+  const mixed=source.some(x=>x.type==='s') && source.some(x=>x.type==='m');
+  $('#ks-tools').hidden=!mixed;
+  if (mixed) mainTypeFilter.render($('#ks-types'),statsView.type);
+  else {statsView.type='all';mainTypeFilter.clear();}
+  statPaint();
+}
+function statSwitchType(type) {
+  if (!statsView || statsView.owner!==statsOwner() || statsView.type===type) return;
+  statsView.type=type;
+  statsView.decade='';
+  statsView.year=null;
+  mainTypeFilter.render($('#ks-types'),type);
+  statPaint();
+}
+function statGo(page) {
+  if (!statsView || statsView.owner!==statsOwner()) return;
+  const s=statsView;
+  if (s.page==='home') s.scroll=window.scrollY||0;
+  s.page=page;
+  s.decade='';
+  s.year=null;
+  statPaint();
+  if (page==='home') scrollTo({top:s.scroll,behavior:'auto'});
+  else $('#ks').scrollIntoView?.({block:'start',behavior:'auto'});
+  $('#ks-head button')?.focus({preventScroll:true});
+}
+function statPaint() {
+  if (!statsView || statsView.owner!==statsOwner() || !$('#ks')) return;
+  const {page}=statsView;
+  const other=tab==='fp';
+  const items=statItems();
+  const finished=items.filter(isFinished);
+  const ranked=page==='home'||page==='rated'?statRank(finished):[];
+  statsView.chart=page==='decades'?releaseStats(finished):null;
+  const titles={rated:'Mejor valoradas',pending:'Pendientes',watching:'Viendo',directors:'Historial de directores',actors:'Historial de actores',decades:'Décadas de estreno'};
+  const home=page==='home';
+  const head=$('#ks-head');
+  const out=$('#ks-content');
+  if (head.dataset.page!==page) {
+    head.dataset.page=page;
+    head.innerHTML=home?(other?'':`<div class="k-stat-head"><h1 style="margin:0">Estadísticas</h1>${topUserBar()}</div>`):
+      `<div class="k-stat-head"><button type="button" class="ks-back" onclick="statGo('home')">${statArrow('left')}Estadísticas</button>${other?'':topUserBar()}</div><h2 class="ks-heading">${titles[page]}</h2>`;
+  }
+  if (home) {
+    const dir=statPeople(finished,'d')[0], actor=statPeople(finished,'a')[0];
+    out.innerHTML=statOverview(items,finished,ranked,dir,actor,other);
+    statPortrait(dir,'d');statPortrait(actor,'a');
+  } else if (page==='decades') out.innerHTML=statDecades(statsView.chart,other);
+  else if (page==='rated') out.innerHTML=statRanking(ranked,other);
+  else if (page==='actors' || page==='directors') out.innerHTML=statHistory(finished,page==='actors'?'a':'d');
+  else out.innerHTML=statGrid(items.filter(x=>x.st===(page==='pending'?'p':'w')).sort((a,b)=>b.t-a.t));
+}
+
+function statCover(x) {
+  const initial=E(String(x.title||'').trim().slice(0,1));
+  const score=statScore(x);
+  return `<span class="ks-art"><span aria-hidden="true">${initial}</span>
+    ${x.cover?`<img loading="lazy" decoding="async" alt="" src="${E(x.cover)}" onerror="this.remove()">`:''}
+    ${score==null?'':`<b>${fm(score)}</b>`}</span>`;
+}
+function statTile(x) {
+  const cmp=tab==='fp'?getMyCompareMeta(x):null;
+  return `<button type="button" class="ks-tile" data-id="${E(x.id)}" onclick="openStatTitle(this)">
+    ${statCover(x)}<span class="ks-title">${E(x.title)}</span>
+    ${cmp?.shortLabel?`<span class="fp-cmp ${cmp.cls}">${E(cmp.shortLabel)}</span>`:''}
+  </button>`;
+}
+function statGrid(items) {
+  return items.length?`<div class="ks-grid">${items.map(statTile).join('')}</div>`:
+    '<p class="ks-empty">No hay títulos de este tipo en la lista.</p>';
+}
+function statPersonRow(person,kind) {
+  if (!person) return '';
+  const initials=person.name.split(/\s+/).slice(0,2).map(p=>p[0]).join('').toUpperCase();
+  return `<button type="button" class="ks-person" onclick="statGo('${kind==='d'?'directors':'actors'}')">
+    <span class="ks-face" id="ks-face-${kind}" aria-hidden="true">${E(initials)}</span>
+    <span class="ks-who"><b>${E(person.name)}</b><small>${kind==='d'?'Director':'Actor'}</small></span>
+    <span class="ks-number">${statTitles(person.items.length)}</span>${statArrow()}
+  </button>`;
+}
+function statOverview(items,finished,ranked,dir,actor,other) {
+  const summary=[];
+  function total(label,count,page) {
+    if (!count) return;
+    summary.push(`<button type="button" class="ks-total" onclick="statGo('${page}')"><span><b>${count}</b>${label}</span>${statArrow()}</button>`);
+  }
+  total('Valoradas',ranked.length,'rated');
+  if (other) {
+    if (ranked.length) summary.push(`<div class="ks-total"><span><b>${fm(statMean(ranked))}</b>Nota media</span></div>`);
+  } else {
+    total('Pendientes',items.filter(x=>x.st==='p').length,'pending');
+    total('Viendo',items.filter(x=>x.st==='w').length,'watching');
+  }
+  const stats=releaseStats(finished);
+  const most=stats.most;
+  const lead=most.length===1 ? `${statRange(most[0].key)} · ${statTitles(most[0].size)}`:
+    most.length?`${statNumber(stats.rows.filter(g=>g.key!==null).length,'década','décadas')} · ${statTitles(stats.total)}`:'Sin fechas de estreno';
+  const empty=!finished.length?'Todavía no hay títulos vistos en esta selección.':'Todavía no hay valoraciones en esta selección.';
+  return `${summary.length?`<div class="ks-summary">${summary.join('')}</div>`:''}
+    <div class="ks-layout"><div>
+    ${ranked.length?`<div class="ks-heading-row"><h3>Mejor valoradas</h3>
+      <button type="button" class="ks-all" onclick="statGo('rated')">Ver todas ${statArrow()}</button></div>
+      <div class="ks-top">${ranked.slice(0,3).map(statTile).join('')}</div>`:`<p class="ks-empty">${empty}</p>`}
+    </div><div>
+    ${dir||actor?`<h3>Más vistos</h3><div class="ks-people">${statPersonRow(dir,'d')}${statPersonRow(actor,'a')}</div>`:''}
+    ${stats.total?`<button type="button" class="ks-explore" onclick="statGo('decades')">
+      <span><b>Décadas de estreno</b><small>${lead}</small></span>${statArrow()}</button>`:''}
+    </div></div>`;
+}
+function statRanking(list,other) {
+  if (!list.length) return '<p class="ks-empty">Todavía no hay valoraciones de este tipo.</p>';
+  const ties=new Map();
+  for (const item of list) ties.set(statScore(item),(ties.get(statScore(item))||0)+1);
+  const drag=!other && statsView.type==='all';
+  return `<div class="ks-sub">${statTitles(list.length)} · Nota media ${fm(statMean(list))}</div>`+
+    (drag && [...ties.values()].some(n=>n>1)?'<p class="ks-hint">Mantén pulsado un título para ordenar los empates.</p>':'')+
+    list.map((item,i)=>{
+      const cmp=other?getMyCompareMeta(item):null, score=statScore(item);
+      const tied=drag && ties.get(score)>1;
+      return `<button type="button" class="ro ks-rank${tied?' rt':''}" data-id="${E(item.id)}" ${tied?`data-t="1" data-s="${score}"`:''} onclick="openStatTitle(this)">
+        <span>${i+1}</span><span>${E(item.title)}${cmp?.shortLabel?` <span class="fp-cmp inline ${cmp.cls}">${E(cmp.shortLabel)}</span>`:''}</span><b>${fm(score)}</b></button>`;
+    }).join('');
+}
+function statHistory(items,kind) {
+  const people=statPeople(items,kind);
+  return people.map(({name,items,roles,p,c})=>{
+    const mean=statMean(items);
+    return `<details class="ks-history"><summary><span>${E(name)}${p||c?`<small>${p} prot. · ${c} co-prot.</small>`:''}</span>
+      <span>${statTitles(items.length)}${mean==null?'':`<small>Media ${fm(mean)}</small>`}</span>${statArrow()}</summary>
+      ${items.map((item,i)=>`<button type="button" class="ks-film" data-id="${E(item.id)}" onclick="openStatTitle(this)">
+        <span>${E(item.title)}${RL[roles[i]]?` · ${E(RL[roles[i]])}`:''}</span><b>${fm(statScore(item))}</b></button>`).join('')}</details>`;
+  }).join('') || '<p class="ks-empty">Todavía no hay datos para esta selección.</p>';
+}
+
+// Gráfico por año de estreno. Las fichas sin fecha sí cuentan en el total,
+// pero nunca compiten por la década más vista ni por la mejor media.
+const statGroupId=g=>g.key===null?'undated':String(g.key);
+function statHighlights(list,favorite,other) {
+  if (!list.length) return '';
+  const label=favorite?(other?'Mejor media':'Tu década favorita'):'Más vista';
+  const value=g=>favorite?`${fm(g.mean)} / 10 · ${statNumber(g.rated.length,'nota','notas')}`:statTitles(g.size);
+  return `<div class="ks-record"><span>${label}</span>
+    ${list.map(g=>`<button type="button" class="ks-winner" onclick="statExpand('${g.key}',true)">
+      <b>${statRange(g.key)}</b><small>${value(g)}</small></button>`).join('')}</div>`;
+}
+function statDecades(stats,other) {
+  if (!stats.total) return '<p class="ks-empty">Aún no hay títulos vistos en esta selección.</p>';
+  const entries=stats.rows.map(g=>{
+    const key=statGroupId(g), open=statsView.decade===key;
+    return `<section class="ks-decade">
+      <button type="button" id="ks-open-${key}" class="ks-bar" data-decade="${key}" aria-expanded="${open}" aria-controls="ks-detail-${key}" onclick="statExpand('${key}')">
+        <span class="ks-row">
+          <b>${statRange(g.key)}</b><span>${statTitles(g.size)}</span><strong>${statPercent(g.size,stats.total)}</strong>${statArrow()}
+        </span>
+        <span class="ks-track" aria-hidden="true"><span style="width:${g.pct}%"></span></span>
+      </button>
+      <div id="ks-detail-${key}" class="ks-detail"${open?'':' hidden'}>${open?statDetail(g):''}</div>
+    </section>`;
+  }).join('');
+  return `<div class="ks-sub">${statTitles(stats.total)} · ${other?'Valoraciones compartidas':'Títulos vistos'}</div>
+    ${stats.most.length?`<div class="ks-records">${statHighlights(stats.most,false,other)}${statHighlights(stats.favorite,true,other)}</div>`:''}
+    <div class="ks-bars">${entries}</div>
+    <p class="ks-hint">Cada serie cuenta una vez, por el año de su estreno. Las medias solo incluyen títulos con nota.</p>`;
+}
+function statHighlightFilm(x) {
+  if (!x) return '';
+  return `<button type="button" class="ks-best" data-id="${E(x.id)}" onclick="openStatTitle(this)">
+    ${statCover(x)}<span><small>${x.type==='s'?'Serie':'Película'} mejor valorada</small>
+    <b>${E(x.title)}</b></span><strong>${fm(statScore(x))}</strong>${statArrow()}</button>`;
+}
+function statDetail(g) {
+  if (g.key===null) return `<p class="ks-hint">Estos títulos no tienen un año de estreno válido y quedan fuera de las dos comparaciones.</p>${statGrid(g.items)}`;
+  const all=statsView.type==='all';
+  const selected=statsView.year;
+  const overview=g.mean==null?'Sin valoraciones':`Nota media ${fm(g.mean)} · ${statNumber(g.rated.length,'valoración','valoraciones')}`;
+  const years=Array.from({length:10},(_,i)=>{
+    const y=g.key+i, list=g.years.get(y)||[];
+    const films=list.filter(x=>x.type!=='s').length;
+    const series=list.length-films;
+    const mean=statMean(list);
+    const open=selected===y && list.length>0;
+    const desc=all?`${statNumber(films,'película','películas')}, ${statNumber(series,'serie','series')}`:statTitles(list.length);
+    return `<button type="button" class="ks-year ks-cols" data-year="${y}" id="ks-year-${y}"
+      aria-label="${y}, ${desc}, ${mean==null?'sin nota':'nota media '+fm(mean)}"
+      ${list.length?`aria-expanded="${open}" aria-controls="ks-covers-${y}" onclick="statYear(${y})"`:'disabled'}>
+      <b>${y}</b><span>${all?films:list.length}</span>${all?`<span>${series}</span>`:''}
+      <strong>${fm(mean)}</strong>${list.length?statArrow():''}</button>
+      ${list.length?`<div class="ks-year-covers" id="ks-covers-${y}"${open?'':' hidden'}>${open?statGrid(list):''}</div>`:''}`;
   });
-  return `<h3>Mejor valoradas</h3>${L.map((x, i) => `<div class="ro rt" data-id="${x.id}" data-s="${sc(x)}"${g[sc(x)] > 1 ? ' data-t="1"' : ''}><span>${i + 1}. ${E(x.title)}</span><b>${fm(sc(x))}</b></div>`).join('')}`;
-};
-
-function ST() {
-  let V = D.filter(x => isFinished(x) && sc(x) != null);
-  let top = [...V].sort((a, b) => sc(b) - sc(a) || (a.ro ?? 1e9) - (b.ro ?? 1e9)).slice(0, 10);
-  return `<div class="k-stat-head"><h1 style="margin:0">Estadísticas</h1>${topUserBar()}</div><div class="kp k-totals" style="grid-template-columns:repeat(4,1fr)"><div><b>${V.length}</b>valoradas</div><div><b>${D.filter(x => x.st == 'w').length}</b>viendo</div><div><b>${D.filter(x => x.type == 's').length}</b>series</div><div><b>${D.filter(x => x.st == 'p').length}</b>pendientes</div></div><div class="kp">${TC('d')}${TC('a')}</div>` + TT(top);
+  const whole=selected==='all';
+  return `<p class="ks-mean">${overview}</p>
+    ${statHighlightFilm(g.rated.find(x=>x.type!=='s'))}
+    ${statHighlightFilm(g.rated.find(x=>x.type==='s'))}
+    <div class="ks-yearlist ${all?'':'ks-single'}">
+      <div class="ks-cols ks-legend"><span>Año</span>${all?'<span>Películas</span><span>Series</span>':'<span>Títulos</span>'}<span>Media</span></div>
+      ${years.join('')}
+    </div>
+    <button type="button" id="ks-year-all" class="ks-whole" aria-expanded="${whole}" aria-controls="ks-covers-all" onclick="statYear('all')">
+      ${whole?'Ocultar portadas':`Ver toda la década (${g.size})`}${statArrow()}</button>
+    <div id="ks-covers-all"${whole?'':' hidden'}>${whole?statGrid(g.items):''}</div>`;
+}
+function statExpand(key,fromRecord=false) {
+  const view=statsView;
+  if (!view || statsOwner()!==view.owner || view.page!=='decades') return;
+  const group=view.chart?.rows.find(g=>statGroupId(g)===key);
+  if (!group) return;
+  const previous=view.decade;
+  if (previous) {
+    const old=$('#ks-detail-'+previous);
+    if (old) {old.hidden=true;old.replaceChildren();}
+    $('#ks-open-'+previous)?.setAttribute('aria-expanded','false');
+  }
+  view.decade=previous===key && !fromRecord?'':key;
+  view.year=null;
+  const button=$('#ks-open-'+key);
+  if (!button) return;
+  if (view.decade) {
+    const panel=$('#ks-detail-'+key);
+    panel.innerHTML=statDetail(group);
+    panel.hidden=false;
+    button.setAttribute('aria-expanded','true');
+  }
+  button.focus({preventScroll:true});
+  if (fromRecord || (previous && previous!==key) || (view.decade && button.getBoundingClientRect().bottom>innerHeight-245)) {
+    button.scrollIntoView?.({block:'start',behavior:'auto'});
+  }
+}
+function statYear(year) {
+  const view=statsView;
+  if (!view || statsOwner()!==view.owner || view.page!=='decades') return;
+  const group=view.chart?.rows.find(g=>statGroupId(g)===view.decade);
+  if (!group) return;
+  const items=year==='all'?group.items:group.years.get(year);
+  if (!items?.length) return;
+  const target=$('#ks-covers-'+year),button=$('#ks-year-'+year);
+  if (!target || !button) return;
+  if (view.year!==null) {
+    const old=$('#ks-covers-'+view.year);
+    if (old) {old.hidden=true;old.replaceChildren();}
+    $('#ks-year-'+view.year)?.setAttribute('aria-expanded','false');
+  }
+  view.year=view.year===year?null:year;
+  if (view.year!==null) {
+    target.innerHTML=statGrid(items);
+    target.hidden=false;
+    button.setAttribute('aria-expanded','true');
+  }
+  button.focus({preventScroll:true});
+  const rect=button.getBoundingClientRect();
+  if (rect.top<0 || rect.bottom>innerHeight-250) button.scrollIntoView?.({block:'start',behavior:'auto'});
 }
 
 function ex() {
@@ -7018,6 +7449,7 @@ const home = () => {
   let v = $('#v'), st = null, T;
 
   const go = () => {
+    if (!st.r.isConnected || tab!=='t' || statsView?.page!=='rated') {st=null;return;}
     let G = [...v.querySelectorAll('.rt[data-t][data-s="' + st.r.dataset.s + '"]')];
     st.on = 1;
     st.G = G;
@@ -7069,17 +7501,20 @@ const home = () => {
     let s = st;
     st = null;
     if (!s.on) return;
+    // Un arrastre largo para desempatar no debe abrir la ficha al soltar.
+    s.r.onclick=()=>{};
+    setTimeout(()=>{if(s.r.isConnected) s.r.onclick=()=>openStatTitle(s.r);},350);
     s.G.forEach(r => {
       r.style.transition = '';
       r.style.transform = '';
       r.classList.remove('dg');
     });
-    if (s.j == s.i) return;
-    let ids = s.G.map(r => +r.dataset.id);
+    if (s.j == s.i || !s.r.isConnected || tab!=='t' || statsView?.page!=='rated') return;
+    let ids = s.G.map(r => r.dataset.id);
     let m = ids.splice(s.i, 1)[0];
     ids.splice(s.j, 0, m);
     ids.forEach((id, k) => {
-      let x = D.find(a => a.id == id);
+      let x = D.find(a => String(a.id) === id);
       if (x) {
         x.ro = k;
         cw(x);
