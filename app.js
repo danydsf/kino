@@ -4423,7 +4423,8 @@ function renderSettingsView() {
       <button type="button" class="ap-row" id="ap-update" onclick="upd()">${icon.sync}<span class="ap-row-name">Buscar actualización</span><span title="Kino ${E(VER)}">${E(version)}</span>${arrow}</button>
       <details>
         <summary class="ap-row">${icon.phone}<span class="ap-row-name">Instalar en el móvil</span>${arrow}</summary>
-        <div class="ap-info">En Safari, pulsa Compartir y elige «Añadir a pantalla de inicio». En Android, abre el menú del navegador y pulsa «Instalar aplicación» o «Añadir a pantalla de inicio».</div>
+        <div class="ap-info">· En Safari, pulsa Compartir y elige «Añadir a pantalla de inicio».
+         · En Android, abre el menú del navegador y pulsa «Instalar aplicación» o «Añadir a pantalla de inicio».</div>
       </details>
       <details>
         <summary class="ap-row">${icon.info}<span class="ap-row-name">Créditos y fuentes</span>${arrow}</summary>
