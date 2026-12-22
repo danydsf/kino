@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v82 · Mejora en apartado Estadísticas';
+const VER = 'v83 · Perfil y Ajustes';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -201,6 +201,10 @@ function setSyncStatus(state, msg = '') {
   if (msg) lastSyncMsg = msg;
   let el = $('#sync-pill-tx');
   if (el) el.textContent = getSyncLabel();
+  const dot = $('.ap-sync .sync-dot');
+  if (dot) dot.className = 'sync-dot ' + state;
+  const btn = $('#ap-sync-btn');
+  if (btn) btn.disabled = state === 'syncing';
 }
 
 function getSyncLabel() {
@@ -572,7 +576,11 @@ async function syncPullCloud(silent = true) {
       }
     }
     setSyncStatus('ok', formatNowTime());
-    R();
+    // Al sincronizar no se interrumpe la edición ni se cierra una preferencia abierta.
+    if (tab === 'u' && accEditOpen && $('#ed-u-name')) {
+      const totals = accountShelfTotals();
+      document.querySelectorAll('.ap-totals b').forEach((el,i)=>{el.textContent = String(totals[i][2]);});
+    } else if (tab !== 'settings') R();
     if (!silent) {
       await loadSocialData(true, true);
       toast(social.err ? 'Biblioteca sincronizada. Revisa el apartado Amigos.' : 'Datos sincronizados');
@@ -955,10 +963,14 @@ async function toggleAccountPrivacy() {
     toast('La privacidad requiere sincronización en la nube');
     return;
   }
-  let nextVal = !curUser.isPrivate;
+  const owner = curUser;
+  const nextVal = !owner.isPrivate;
   if (!navigator.onLine) return toast('Sin conexión');
+  const control = $('#ap-privacy');
+  if (control?.disabled) return;
+  if (control) control.disabled = true;
   try {
-    await sbRest(`/rest/v1/kino_profiles?id=eq.${encodeURIComponent(curUser.id)}`, {
+    await sbRest(`/rest/v1/kino_profiles?id=eq.${encodeURIComponent(owner.id)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
       body: JSON.stringify({
@@ -966,17 +978,25 @@ async function toggleAccountPrivacy() {
         updated_at: new Date().toISOString()
       })
     });
+    if (owner !== curUser) return;
     curUser.isPrivate = nextVal;
     social.privacySupported = true;
     toast(nextVal ? 'Cuenta ahora privada' : 'Cuenta ahora pública');
-    R();
+    if (control?.isConnected) {
+      control.setAttribute('aria-checked', String(nextVal));
+      control.querySelector('.priv-sw').classList.toggle('on', nextVal);
+      $('#ap-privacy-note').textContent = accountPrivacyNote(nextVal);
+    } else if (tab === 'settings' || tab === 'u') R();
   } catch (e) {
+    if (owner !== curUser) return;
     if (isMissingPrivacyColErr(e)) {
       social.privacySupported = false;
       toast('Falta añadir la privacidad de cuenta en Supabase');
     } else {
       toast(e.message || 'No se pudo cambiar la privacidad');
     }
+  } finally {
+    if (control) control.disabled = false;
   }
 }
 
@@ -1217,7 +1237,7 @@ function renderSocialRow(id, kind) {
     }
   }
 
-  const details = kind === 'search' ? (u?.isPrivate ? ' · Privada' : ' · Pública') : canOpen ? ' · Ver perfil ›' : '';
+  const details = kind === 'search' ? (u?.isPrivate ? ' · Privada' : ' · Pública') : '';
   const label = u ? `
     <i class="u-av" style="background:${userGrad(u)}">${userInitial(u)}</i>
     <span class="acc-item-tx">
@@ -1225,11 +1245,13 @@ function renderSocialRow(id, kind) {
       <small>@${E(u.handle)}${details}</small>
     </span>` : `<span class="acc-item-tx"><b>Perfil no disponible</b><small>Reintentar</small></span>`;
   const identity = canOpen || !u
-    ? `<button type="button" class="acc-item-l soc-person" data-uid="${uid}" onclick="${canOpen ? 'openFriendProfileById(this.dataset.uid)' : 'loadSocialData(false,true)'}">${label}</button>`
+    ? `<button type="button" class="acc-item-l soc-person" aria-label="${canOpen ? 'Ver perfil de @' + E(u.handle) : 'Reintentar carga del perfil'}" data-uid="${uid}" onclick="${canOpen ? 'openFriendProfileById(this.dataset.uid)' : 'loadSocialData(false,true)'}">${label}</button>`
     : `<div class="acc-item-l">${label}</div>`;
   return `<div class="acc-item soc-row no-open" data-uid="${uid}">
     ${identity}
-    <div class="soc-acts">${actions}</div>
+    <div class="soc-acts">${actions}
+      ${canOpen && kind==='following'?`<button type="button" class="soc-open" tabindex="-1" aria-label="Ver perfil de @${E(u.handle)}" data-uid="${uid}" onclick="openFriendProfileById(this.dataset.uid)">${statArrow()}</button>`:''}
+    </div>
   </div>`;
 }
 
@@ -1238,92 +1260,109 @@ function renderSocSearchResultsIntoDom() {
   if (el) el.innerHTML = renderSocSearchResultsHtml();
 }
 
-function renderSocialSummary() {
-  if (!CLOUD_ENABLED || !cloudSession || !social.loaded) return '';
-  const incoming = social.followers.length;
-  const outgoing = getAcceptedFollowingIds().length;
-  return `<p><button type="button" class="acc-soc-ln" onclick="scrollToFriends('followers')">${incoming} ${incoming === 1 ? 'seguidor' : 'seguidores'}</button> · <button type="button" class="acc-soc-ln" onclick="scrollToFriends('following')">${outgoing} ${outgoing === 1 ? 'seguido' : 'seguidos'}</button></p>`;
-}
-
-function renderSocialLists() {
-  const accepted = getAcceptedFollowingIds();
-  const outgoing = social.following.filter(x => x.status === 'pending');
-  const requests = social.requests.length ? `
-    <div class="soc-req-box">
-      <div class="soc-sub">Solicitudes pendientes <span class="soc-dot-badge">${social.requests.length}</span></div>
-      ${social.requests.map(x => renderSocialRow(x.userId, 'request')).join('')}
-    </div>` : '';
-
-  // Las relaciones llegan ordenadas por fecha de creación descendente.
-  const followers = social.followers.map(x => x.userId);
-  const ids = social.tab === 'following' ? accepted : followers;
-  const expanded = social.expanded && ids.length > 2;
-  const tabButton = (key, label, count) => {
-    const active = social.tab === key;
-    const disclosure = count > 2 ? `aria-expanded="${active && expanded}"` : '';
-    return `<button type="button" class="chip${active ? ' on' : ''}" aria-controls="soc-list"
-      aria-pressed="${active}" ${disclosure} data-tab="${key}" onclick="selectSocialTab('${key}')">${label} (${count})</button>`;
-  };
-
-  let list = '';
-  if (social.loading && !social.loaded) {
-    list = '<p class="su soc-msg">Cargando amigos…</p>';
-  } else if (social.loaded || !social.err) {
-    if (ids.length) {
-      list = (expanded ? ids : ids.slice(0,2)).map(id => renderSocialRow(id, social.tab)).join('');
-    } else {
-      list = social.tab === 'following'
-        ? '<p class="su soc-msg">Todavía no sigues a nadie. Busca un @cinéfilo arriba.</p>'
-        : '<p class="su soc-msg">Aún no tienes seguidores.</p>';
-    }
-    if (social.tab === 'following' && outgoing.length) list += `
-      <div class="soc-sub" style="margin-top:12px">Solicitudes enviadas (${outgoing.length})</div>
-      ${outgoing.map(x => renderSocialRow(x.userId, 'outgoing')).join('')}`;
-  }
-  return `
-    ${social.err ? `<p class="su soc-msg" role="status">${E(social.err)}</p>` : ''}
-    ${requests}
-    <div class="acc-tabs" style="margin-top:14px;margin-bottom:4px">
-      ${tabButton('following','Seguidos',accepted.length)}
-      ${tabButton('followers','Seguidores',followers.length)}
-    </div>
-    <div id="soc-list"${expanded ? ' class="expanded"' : ''}>${list}</div>
-  `;
+// Las peticiones se muestran aparte y nunca suman en los dos contadores.
+function renderIncomingRequests() {
+  const err = social.err ? `<p class="su soc-msg" role="status">${E(social.err)}</p>` : '';
+  if (!social.requests.length) return err;
+  return err + `<section class="soc-req-box" aria-label="Solicitudes pendientes">
+    <div class="soc-sub">Solicitudes pendientes <span class="soc-dot-badge">${social.requests.length}</span></div>
+    ${social.requests.map(x => renderSocialRow(x.userId,'request')).join('')}
+  </section>`;
 }
 
 function renderFriendsCard() {
   if (!CLOUD_ENABLED || !cloudSession) {
-    return `<div id="soc-card" class="acc-card">
-      <div class="soc-hd"><b>Amigos</b></div>
+    return `<section id="soc-card"><h2>Amigos</h2>
       <p class="su soc-msg">Activa la sincronización en la nube para buscar cinéfilos por @, seguir perfiles y ver sus valoraciones.</p>
-    </div>`;
+    </section>`;
   }
-  return `<div id="soc-card" class="acc-card">
+  return `<section id="soc-card">
     <div class="soc-hd">
-      <b>Amigos</b>
-      <button type="button" class="soc-ico-btn${social.loading ? ' spin' : ''}" onclick="loadSocialData(false)" title="Actualizar" aria-label="Actualizar amigos">${SVG_REFRESH}</button>
+      <h2>Amigos</h2>
+      <button type="button" class="soc-ico-btn" onclick="loadSocialData(false)" title="Actualizar amigos" aria-label="Actualizar amigos">${SVG_REFRESH}</button>
     </div>
-    <form class="soc-srow" onsubmit="event.preventDefault();runSocialSearch(true)">
-      <input id="soc-q" type="search" value="${E(social.searchQ)}" placeholder="Buscar @cinéfilo…" aria-label="Buscar @cinéfilo" autocapitalize="none" autocorrect="off" autocomplete="off" oninput="socSearchInput(this.value)">
-      <button type="submit" class="soc-btn follow">Buscar</button>
+    <form class="soc-srow" role="search" onsubmit="event.preventDefault();runSocialSearch(true)">
+      <div class="k-query">
+        ${shelfIcon('<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>')}
+        <input id="soc-q" type="search" enterkeyhint="search" value="${E(social.searchQ)}" placeholder="Buscar @cinéfilo…" aria-label="Buscar @cinéfilo" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false" oninput="socSearchInput(this.value)">
+      </div>
     </form>
-    <div id="soc-res">${renderSocSearchResultsHtml()}</div>
-    <div id="soc-lists">${renderSocialLists()}</div>
-  </div>`;
+    <div id="soc-res" aria-live="polite"></div>
+    <div id="soc-incoming"></div>
+    <div id="soc-tools" class="k-tools"><div id="soc-tabs"></div></div>
+    <div id="soc-list" role="region"></div>
+    <button id="soc-more" type="button" hidden aria-controls="soc-list" aria-expanded="false" onclick="toggleSocialList()"></button>
+    <div id="soc-outgoing"></div>
+  </section>`;
 }
 
-// Actualiza también las solicitudes y los contadores sin sustituir el buscador activo.
+function socialTabLabel(key) {
+  const followed = key === 'following';
+  const label = followed ? 'Seguidos' : 'Seguidores';
+  if (!social.loaded) return label;
+  return `${label} (${followed ? getAcceptedFollowingIds().length : social.followers.length})`;
+}
+
+// Se conserva el selector montado durante la animación y al actualizar los recuentos.
+function paintSocialList() {
+  const list = $('#soc-list');
+  if (!list) return;
+  const following = social.tab === 'following';
+  const ids = following ? getAcceptedFollowingIds() : social.followers.map(x => x.userId);
+  if (ids.length <= 2) social.expanded = false;
+  const expanded = social.expanded;
+  socialFilter.render($('#soc-tabs'), social.tab);
+  list.setAttribute('aria-label',socialTabLabel(social.tab));
+  list.classList.toggle('expanded',expanded);
+  if (!expanded) list.scrollTop = 0;
+  if (ids.length) {
+    list.innerHTML = (expanded ? ids : ids.slice(0,2)).map(id => renderSocialRow(id,social.tab)).join('');
+  } else {
+    let msg = following ? 'Todavía no sigues a nadie. Busca un @cinéfilo arriba.' : 'Aún no tienes seguidores.';
+    if (!social.loaded) msg = social.err ? '' : navigator.onLine ? 'Cargando amigos…' : 'Sin conexión. Vuelve a intentarlo cuando tengas internet.';
+    list.innerHTML = msg ? `<p class="su soc-msg" role="status">${msg}</p>` : '';
+  }
+  const more = $('#soc-more');
+  more.hidden = ids.length <= 2;
+  more.setAttribute('aria-expanded',String(expanded));
+  more.textContent = expanded ? 'Ver menos' : 'Ver todos';
+  const sent = following ? social.following.filter(x=>x.status==='pending') : [];
+  $('#soc-outgoing').innerHTML = sent.length ? `<div class="soc-sub">Solicitudes enviadas (${sent.length})</div>
+    ${sent.map(x=>renderSocialRow(x.userId,'outgoing')).join('')}` : '';
+}
+
 function renderFriendsCardIntoDom() {
   if (tab !== 'u') {
     ensureUserPill();
     return;
   }
-  const summary = $('#soc-summary');
-  if (summary) summary.innerHTML = renderSocialSummary();
-  const lists = $('#soc-lists');
-  if (lists) lists.innerHTML = renderSocialLists();
-  $('#soc-card .soc-hd button')?.classList.toggle('spin', social.loading);
+  const incoming = $('#soc-incoming');
+  if (!incoming) return;
+  incoming.innerHTML = renderIncomingRequests();
+  $('#soc-card .soc-hd button')?.classList.toggle('spin',social.loading);
   renderSocSearchResultsIntoDom();
+  paintSocialList();
+}
+
+function selectSocialTab(which) {
+  if (which !== social.tab) {
+    social.tab = which === 'followers' ? 'followers' : 'following';
+    social.expanded = false;
+    paintSocialList();
+  }
+  if (!social.loaded || social.err) loadSocialData(true);
+}
+
+function toggleSocialList() {
+  social.expanded = !social.expanded;
+  paintSocialList();
+  const top = $('#soc-tabs');
+  const bottom = $('#soc-more').getBoundingClientRect().bottom;
+  if (social.expanded && bottom > $('#nv').getBoundingClientRect().top) {
+    top.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+  } else if (!social.expanded && top.getBoundingClientRect().top < 0) {
+    top.scrollIntoView({block:'start',behavior:'auto'});
+  }
 }
 
 function openFriendProfileById(uid) {
@@ -1909,25 +1948,8 @@ function closeFriendReviewsModal() {
   pendingFriendReviews = [];
 }
 
-function selectSocialTab(which, showAll = false) {
-  const key = which === 'followers' ? 'followers' : 'following';
-  const count = key === 'followers' ? social.followers.length : getAcceptedFollowingIds().length;
-  const focusTab = document.activeElement?.closest('#soc-lists .chip');
-  social.expanded = count > 2 && (showAll || key !== social.tab || !social.expanded);
-  social.tab = key;
-  const lists = $('#soc-lists');
-  if (lists) lists.innerHTML = renderSocialLists();
-  if (focusTab) $('#soc-lists .chip.on')?.focus({preventScroll:true});
-  if (!social.loaded || social.err) loadSocialData(true);
-}
-
-function scrollToFriends(which) {
-  selectSocialTab(which, true);
-  $('#soc-lists .acc-tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-
 function openAccountTab() {
-  if (tab !== 'u' && tab !== 'fp') prevTab = tab;
+  if (tab !== 'u' && tab !== 'fp' && tab !== 'settings') prevTab = tab;
   social.expanded = false;
   tab = 'u';
   friendView = null;
@@ -2870,7 +2892,7 @@ function ISTY() {
       .k-filter-trigger:active,#nv button:active{opacity:.72}
       .k-tools,.k-filter-trigger,#nv button,#k-filters button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
       .k-tools [hidden]{display:none!important}
-      #own-tools .kino-flow,#friend-tools .kino-flow,#ks-tools .kino-flow{
+      #own-tools .kino-flow,#friend-tools .kino-flow,#ks-tools .kino-flow,#soc-tools .kino-flow{
         display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;
         position:relative;isolation:isolate;gap:0;min-width:0;width:100%;margin:0;
         min-height:50px;padding:3px;border-radius:14px;background:var(--l);
@@ -2886,7 +2908,7 @@ function ISTY() {
       .k-tools .kino-flow .chip:focus-visible{outline:2px solid var(--t);outline-offset:1px;z-index:2}
       .k-tools .flow-ink{
         display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
-        position:absolute;inset:3px;pointer-events:none;z-index:1;background:var(--a)
+        position:absolute;top:3px;right:3px;bottom:3px;left:3px;pointer-events:none;z-index:1;background:var(--a)
       }
       .k-tools .flow-ink>span{color:var(--on)}
       @supports not (clip-path:inset(0 round 11px)){
@@ -3116,15 +3138,10 @@ function ISTY() {
       .u-av.lg{width:54px;height:54px;font-size:22px}
       .u-dot{position:absolute;top:-2px;right:-2px;width:9px;height:9px;border-radius:99px;background:#ef4444;border:2px solid var(--c)}
       .acc-card{background:var(--c);border:1px solid var(--l);border-radius:16px;padding:16px;margin-bottom:14px}
-      .acc-actions{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;margin-top:14px}
-      .acc-actions .btn{min-width:0;min-height:44px;padding:5px 3px;margin:0;font-size:clamp(12px,3.55vw,14px);line-height:1.2;font-weight:600;white-space:normal;overflow-wrap:anywhere;cursor:pointer}
-      @media (max-width:499px){.acc-actions .btn span{display:block}}
       .acc-hd{display:flex;align-items:center;gap:14px}
       .acc-meta{min-width:0;flex:1}
       .acc-meta h2{margin:0;font-size:19px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .acc-meta p{overflow-wrap:anywhere;margin:3px 0 0;font-size:13px;color:var(--m)}
-      .acc-soc-ln{background:none;border:0;color:var(--t);font:inherit;font-size:13px;font-weight:600;padding:0;margin:0;cursor:pointer}
-      .acc-soc-ln:hover{text-decoration:underline}
       .acc-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
       .acc-swatches{display:flex;gap:8px;margin:8px 0 4px}
       .acc-sw{width:30px;height:30px;border-radius:99px;border:2px solid transparent;padding:0;cursor:pointer}
@@ -3136,15 +3153,10 @@ function ISTY() {
       .acc-item-tx b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .acc-item-tx small{display:block;font-size:12px;color:var(--m);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .acc-mig{background:var(--l);border-radius:12px;padding:11px 12px;font-size:13px;margin:10px 0;line-height:1.4}
-      .sync-badge{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:4px 10px;border-radius:99px;font-size:12px;background:var(--l);color:var(--m)}
       .sync-dot{width:7px;height:7px;border-radius:99px;background:#94a3b8;flex:none}
       .sync-dot.ok{background:#22c55e}
       .sync-dot.syncing{background:#f59e0b}
       .sync-dot.error{background:#ef4444}
-      .priv-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding:11px 12px;border:1px solid var(--l);border-radius:12px;background:var(--c)}
-      .priv-tx{min-width:0;flex:1}
-      .priv-tx b{display:flex;align-items:center;gap:6px;font-size:14px}
-      .priv-tx small{display:block;margin-top:2px;font-size:12px;color:var(--m);line-height:1.35}
       .priv-sw{position:relative;flex:none;width:46px;height:28px;border-radius:99px;border:1px solid var(--l);background:var(--l);padding:0;cursor:pointer;transition:background .18s,border-color .18s}
       .priv-sw i{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:99px;background:var(--t);transition:transform .18s,background .18s}
       .priv-sw.on{background:linear-gradient(90deg,var(--a),var(--b));border-color:transparent}
@@ -3155,21 +3167,14 @@ function ISTY() {
       .soc-srow input{flex:1;min-width:0;height:42px;margin:0;box-sizing:border-box}
       .soc-res-list{margin-top:6px}
       .soc-row.no-open{cursor:default}
-      #soc-lists .chip{display:flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:8px 4px;cursor:pointer}
-      #soc-lists .chip[aria-expanded]::after,.reviews-more summary::after{
+      .reviews-more summary::after{
         content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;
         transform:translateY(-2px) rotate(45deg);opacity:.8;flex:none
       }
-      #soc-lists .chip[aria-expanded=true]::after,.reviews-more[open] summary::after{transform:translateY(2px) rotate(225deg)}
-      #soc-list.expanded{max-height:min(56vh,440px);overflow-y:auto}
+      .reviews-more[open] summary::after{transform:translateY(2px) rotate(225deg)}
       .soc-msg{margin:10px 0 2px;font-size:13px;line-height:1.45}
       .soc-person{border:0;background:none;color:inherit;font:inherit;text-align:left;padding:0;cursor:pointer}
       .soc-row .acc-item-tx small{white-space:normal;overflow-wrap:anywhere}
-      @media (max-width:480px){
-        .soc-req-box .soc-row{flex-direction:column;align-items:stretch}
-        #soc-card .soc-req-box .soc-btn{flex:1;height:36px}
-        #soc-card .acc-tabs .chip{padding:8px 3px;font-size:13px}
-      }
       .soc-acts{display:flex;align-items:center;gap:6px;flex:none}
       .soc-lk{display:inline-flex;align-items:center;vertical-align:middle;opacity:.7;margin-left:3px}
       .soc-btn{height:38px;padding:0 14px;border-radius:11px;border:1px solid var(--l);font:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;flex:none;display:inline-flex;align-items:center;justify-content:center;transition:opacity .15s,transform .15s,background .15s}
@@ -3185,6 +3190,129 @@ function ISTY() {
       .soc-req-box{margin-top:12px;padding-top:10px;border-top:1px solid var(--l)}
       .soc-sub{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.03em;color:var(--m)}
       .soc-dot-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#ef4444;color:#fff;font-size:11px;font-weight:700;letter-spacing:0}
+      /* Perfil y Ajustes. Se mantienen los colores del tema seleccionado. */
+      .ap{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;width:100%;max-width:620px;margin-inline:auto;padding-top:8px;min-width:0}
+      .ap button,.ap summary{cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+      .ap button:disabled{opacity:.6;cursor:default}
+      .ap [hidden]{display:none!important}
+      .ap button:focus-visible,.ap summary:focus-visible{outline:2px solid var(--t);outline-offset:-2px}
+      .ap .ap-head,.ap .ap-identity,.ap .ap-sync,.ap-sync>span,.ap .ap-head button,.ap #ap-edit,.ap #ap-sync-btn,.ap #soc-more{display:flex;align-items:center}
+      .ap-head{gap:4px;margin-bottom:16px}
+      .ap-head h1{margin:0;line-height:1.2;font-size:26px;letter-spacing:-.03em;outline:none}
+      .ap .ap-head button,.ap #ap-edit,.ap #ap-sync-btn,.ap .ap-totals button,.ap #soc-more,.ap .ap-row{font:inherit;border:0;margin:0;padding:0;background:none;color:var(--t);min-height:44px;justify-content:center}
+      .ap .ap-head button{width:44px}
+      .ap .ap-head .ap-back{margin-left:-13px}
+      .ap #account-settings{margin-left:auto;margin-right:-9px}
+      .ap h2{margin:0;line-height:1.25;letter-spacing:-.025em;font-size:20px}
+      .ap-identity{gap:13px;margin:0 2px 18px}
+      .ap .ap-identity .u-av{width:60px;height:60px;font-size:25px;box-shadow:none}
+      .ap-name{flex:1;min-width:0}
+      .ap-name h2{display:flex;gap:4px;align-items:center;font-size:22px}
+      .ap-name h2>span:first-child,.ap-name p{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .ap-name h2 .soc-lk{flex:none;color:var(--b);opacity:1}
+      .ap-name h2 svg{width:15px;height:15px}
+      .ap-name p{margin:2px 0 0;font-size:15px;color:var(--m)}
+      .ap #ap-edit{gap:7px;flex:none;border-radius:11px;background:var(--c);border:1px solid var(--l);font-weight:600;font-size:14px;padding:0 13px}
+      .ap .acc-card input{margin:4px 0 10px}
+      .ap .acc-card .row2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+      .ap .acc-card .btn{min-height:44px;margin:0;font-size:14px}
+      .ap .acc-swatches{flex-wrap:wrap}
+      .ap-totals,.ap-group{background:var(--c);border-radius:15px;border:1px solid var(--l)}
+      .ap-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));font-variant-numeric:tabular-nums;padding:11px 0}
+      .ap .ap-totals button{min-width:0;color:var(--b);font-size:clamp(12px,3.55vw,14px);border-radius:0;letter-spacing:-.01em}
+      .ap .ap-totals button+button{border-left:1px solid var(--l)}
+      .ap .ap-totals b{display:block;color:var(--t);font-size:22px;line-height:1.18;margin-bottom:3px}
+      .ap-sync{flex-wrap:wrap;justify-content:space-between;gap:0 6px;padding:3px 1px;border-bottom:1px solid var(--l);margin:2px 0 12px}
+      .ap-sync>span,.ap #ap-sync-btn{gap:6px;min-height:44px;font-size:clamp(12px,3.38vw,14px);letter-spacing:-.015em}
+      .ap-sync>span{min-width:0;color:var(--m);overflow-wrap:anywhere;line-height:1.3}
+      .ap #ap-sync-btn{margin-left:auto;font-weight:500;white-space:nowrap}
+      .ap #ap-sync-btn:disabled svg{animation:socSpin .9s linear infinite}
+      .ap #soc-card{margin-top:8px}
+      .ap .soc-hd{margin-bottom:5px}
+      .ap .soc-hd .soc-ico-btn{margin-right:-9px;background:transparent;border:0}
+      .ap .soc-hd svg{width:17px;height:17px}
+      .ap .soc-ico-btn{width:44px;height:44px}
+      .ap .soc-srow input{padding-left:39px;height:44px}
+      #soc-tools.k-tools{display:block;margin:14px 0 5px}
+      #soc-tools .kino-flow,#soc-tools .flow-ink{grid-template-columns:repeat(2,minmax(0,1fr))}
+      #soc-tools .kino-flow .chip,#soc-tools .flow-ink>span{font-size:clamp(13px,3.7vw,15px)}
+      #soc-tools .flow-name{overflow:hidden;text-overflow:ellipsis;min-width:0}
+      #soc-list.expanded{max-height:min(52vh,390px);max-height:min(52dvh,390px);overflow-y:auto}
+      #soc-tabs{scroll-margin-top:12px}
+      .ap .soc-row{padding:9px 1px;margin:0;gap:8px;background:transparent;border:0;border-bottom:1px solid var(--l);border-radius:0}
+      .ap .soc-person{min-height:46px}
+      .ap .soc-row .u-av{width:39px;height:39px;font-size:16px;box-shadow:none}
+      .ap .soc-row .acc-item-tx b{font-size:15px;line-height:1.3}
+      .ap .soc-row .acc-item-tx small{font-size:13px;line-height:1.35;color:var(--m);margin-top:2px}
+      .ap .soc-row .soc-btn{font-size:13px;font-weight:600;border-radius:10px;height:42px;padding:0 13px}
+      .ap .soc-row .soc-person{position:relative}
+      .ap .soc-row .soc-ico-btn{font-size:16px;background:transparent;border:0}
+      .ap .soc-acts{gap:4px}
+      .ap .soc-req-box .soc-acts{gap:8px}
+      .ap .soc-req-box .soc-row{padding-block:12px}
+      .ap .soc-sub{margin:4px 0;letter-spacing:0;text-transform:none;font-size:14px;color:var(--t)}
+      .ap #soc-outgoing:not(:empty){margin-top:15px}
+      .ap .soc-open{color:var(--m);display:flex;align-items:center;justify-content:flex-end;flex:none;width:24px;padding:0;min-height:44px;background:transparent;border:0}
+      .ap #soc-more{gap:10px;margin:6px auto 0;padding-inline:16px;font-size:14px;font-weight:600}
+      .ap #soc-more::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+      .ap #soc-more[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
+      .ap-settings .ap-head{margin-bottom:14px}
+      .ap-settings h2{margin:17px 1px 9px;font-size:18px}
+      .ap-group>*+*{border-top:1px solid var(--l)!important}
+      .ap .ap-row{display:flex;align-items:center;justify-content:flex-start;gap:10px;width:100%;min-height:50px;padding:10px 13px;text-align:left;font-size:15px;line-height:1.3;letter-spacing:-.01em;list-style:none;border-radius:0}
+      .ap .ap-row::-webkit-details-marker{display:none}
+      .ap .ap-row-name{flex:1;min-width:0;overflow-wrap:anywhere}
+      .ap .ap-row>svg{flex:none}
+      .ap .ap-row>svg:first-child{width:20px;height:20px}
+      .ap .ap-row>svg:last-child,.ap .ap-row>span:not(.ap-row-name){color:var(--m);font-size:14px}
+      .ap #ap-privacy .ap-row-name{font-weight:600}
+      .ap .ap-row small{display:block;font-size:13px;margin-top:3px}
+      .ap details[open] summary svg:last-child{transform:rotate(90deg)}
+      .ap-info{padding:0 14px 14px;color:var(--b);font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+      .ap-info p{margin:6px 0 0}
+      .ap-info .wp-mode{margin-top:6px;font-size:16px;text-overflow:ellipsis}
+      .ap-session{margin-top:20px}
+      .ap #ap-delete{color:#d82c32;font-weight:550}
+      @media(prefers-color-scheme:dark){.ap #ap-delete{color:#ff6464}}
+      :root[data-theme=dark] .ap #ap-delete{color:#ff6464}
+      .ap #ap-privacy{padding-block:13px}
+      .ap #ap-privacy .priv-sw.on{background:var(--a)}
+      .ap button:active:not(.chip),.ap summary:active{opacity:.72}
+      @media(max-width:380px){
+        .ap-identity{gap:9px;margin-inline:0}
+        .ap .ap-identity .u-av{width:48px;height:48px;font-size:21px}
+        .ap #ap-edit{padding:0 10px;font-size:13px}
+        .ap .soc-row{gap:5px}
+        .ap .soc-row .soc-btn{padding:0 9px}
+        .ap .soc-row .acc-item-l{gap:8px}
+        .ap .soc-row .u-av{width:34px;height:34px}
+        .ap .ap-row{gap:8px;padding-inline:10px;font-size:14px}
+        .ap .ap-row>span:not(.ap-row-name){font-size:13px}
+        .ap .soc-req-box .soc-row{flex-direction:column;align-items:stretch}
+        .ap .soc-req-box .soc-btn{flex:1}
+      }
+      @media(prefers-reduced-motion:reduce){
+        .ap .priv-sw,.ap .priv-sw i{transition:none}
+        .ap #ap-sync-btn:disabled svg,.ap .soc-ico-btn.spin svg{animation:none}
+      }
+      @media(max-height:660px) and (max-width:500px){
+        .ap{padding-top:2px}
+        .ap .ap-head{margin-bottom:6px}
+        .ap-identity{margin-bottom:10px}
+        .ap-totals{padding-block:7px}
+        .ap-sync{margin:0 0 6px;padding-block:0}
+        #soc-tools.k-tools{margin:9px 0 3px}
+        .ap .soc-row{padding-block:6px}
+        .ap-settings h2{margin-block:10px 6px}
+        .ap .ap-row{min-height:46px;padding-block:8px}
+        .ap-session{margin-top:12px}
+      }
+      @supports not (inset:0){
+        .ap-identity .u-av,.ap .ap-row>svg:first-child,.ap .soc-row .u-av{margin-right:10px}
+        .ap #ap-edit svg,.ap #ap-sync-btn svg,.ap .sync-dot,.ap .acc-sw{margin-right:6px}
+        .ap .ap-row>svg:last-child,.ap .priv-sw,.ap .soc-dot-badge,.ap #soc-more::after,.ap .soc-acts>*+*{margin-left:7px}
+        .ap .soc-req-box .soc-acts{margin-top:8px}
+      }
       .fp-hd .acc-hd{align-items:center}
       .acc-tabs.fp-tabs[data-sections="3"]{grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(4px,1.5vw,8px)}
       .fp-tabs .chip{min-width:0;padding:9px 2px;min-height:42px;font-size:clamp(12px,3.55vw,14px);white-space:nowrap;cursor:pointer}
@@ -3413,9 +3541,9 @@ function avatarDotHtml() {
   return social.requests.length > 0 ? '<i class="u-dot" aria-hidden="true"></i>' : '';
 }
 
-// Selector líquido compartido entre las bibliotecas propia y ajenas.
-const mainTypeFilter = (() => {
-  const keys = ['all', 'm', 's'];
+// El mismo trasvase se adapta a los selectores de dos o tres opciones.
+function createFlowSelector(keys, labelFor, onSelect, description, controls='') {
+  const count = keys.length;
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
   const canFlow = window.CSS?.supports('clip-path', 'path("M0 0 H10 V10 Z")');
   let group, ink, buttons, selected, frame = 0, pose = null;
@@ -3528,7 +3656,7 @@ const mainTypeFilter = (() => {
     cancelAnimationFrame(frame);
     frame=0;
     pose=null;
-    if (ink) ink.style.clipPath='inset(0 '+((2-selected)*100/3)+'% 0 '+(selected*100/3)+'% round 11px)';
+    if (ink) ink.style.clipPath='inset(0 '+((count-1-selected)*100/count)+'% 0 '+(selected*100/count)+'% round 11px)';
   }
 
   function flow(previous) {
@@ -3536,9 +3664,9 @@ const mainTypeFilter = (() => {
     if (!canFlow || reduce.matches || previous==null) return settle();
     const {width,height}=ink.getBoundingClientRect();
     if (!width || !height) return settle();
-    const cell=width/3, to=selected, startPose=pose;
+    const cell=width/count, to=selected, startPose=pose;
     const from=startPose
-      ? Math.max(0, Math.min(2, Math.floor((startPose[0]+startPose[startPose.length-2])/(2*cell))))
+      ? Math.max(0, Math.min(count-1, Math.floor((startPose[0]+startPose[startPose.length-2])/(2*cell))))
       : previous;
     const distance=Math.abs(to-from);
     const duration=distance===0 ? 190 : distance===1 ? 680 : 760;
@@ -3558,21 +3686,21 @@ const mainTypeFilter = (() => {
   function onKey(e) {
     let i=buttons.indexOf(e.target);
     if (i<0 || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (e.key==='ArrowRight') i=(i+1)%3;
-    else if (e.key==='ArrowLeft') i=(i+2)%3;
+    if (e.key==='ArrowRight') i=(i+1)%count;
+    else if (e.key==='ArrowLeft') i=(i+count-1)%count;
     else if (e.key==='Home') i=0;
-    else if (e.key==='End') i=2;
+    else if (e.key==='End') i=count-1;
     else return;
     e.preventDefault();
     buttons[i].focus({preventScroll:true});
-    if (selected!==i) chipTap(keys[i]);
+    if (selected!==i) onSelect(keys[i]);
   }
 
   function mount(el) {
     group=el;
     group.classList.add('kino-flow');
     group.setAttribute('role','group');
-    group.setAttribute('aria-label','Filtrar por tipo de título');
+    group.setAttribute('aria-label',description);
     group.replaceChildren();
     ink=document.createElement('div');
     ink.className='flow-ink';
@@ -3582,14 +3710,17 @@ const mainTypeFilter = (() => {
       b.type='button';
       b.className='chip';
       b.dataset.f=key;
-      b.onclick=()=>chipTap(key);
+      if (controls) b.setAttribute('aria-controls',controls);
+      b.onclick=()=>onSelect(key);
       const label=document.createElement('span');
       label.className='flow-name';
-      label.textContent=SECTION_LABELS[key];
+      label.textContent=labelFor(key);
       b.appendChild(label);
       group.appendChild(b);
       const copy=document.createElement('span');
-      copy.appendChild(label.cloneNode(true));
+      const mirror=label.cloneNode(true);
+      mirror.textContent=label.textContent;
+      copy.appendChild(mirror);
       ink.appendChild(copy);
       return b;
     });
@@ -3604,6 +3735,11 @@ const mainTypeFilter = (() => {
     if (selected<0) selected=0;
     buttons.forEach((b,i)=>{
       const active=i===selected;
+      if (controls) {
+        const name=labelFor(keys[i]);
+        b.children[0].textContent=name;
+        ink.children[i].children[0].textContent=name;
+      }
       b.classList.toggle('on',active);
       ink.children[i].classList.toggle('on',active);
       b.setAttribute('aria-pressed',String(active));
@@ -3624,7 +3760,9 @@ const mainTypeFilter = (() => {
 
   window.addEventListener('resize',()=>{if(frame) settle();});
   return {render,clear};
-})();
+}
+const mainTypeFilter = createFlowSelector(['all','m','s'], key=>SECTION_LABELS[key], chipTap, 'Filtrar por tipo de título');
+const socialFilter = createFlowSelector(['following','followers'], socialTabLabel, selectSocialTab, 'Amigos', 'soc-list');
 
 // Herramientas de colección. Las listas ajenas solo usan los títulos que autorizó Supabase.
 function ownTab() { return ['l','p','w'].includes(tab); }
@@ -3998,6 +4136,7 @@ document.addEventListener('keydown',e=>{
   else if ($('#soc-ov')) closeSocConfirmModal();
   else if ($('#bk-ov')) closeBackupModal();
   else if ($('#del-ov')) closeDeleteModal();
+  else if (curUser && tab==='settings' && !$('#m').children.length) showSettings(false);
 });
 
 function toast(t) {
@@ -4128,28 +4267,61 @@ function renderLocalMigrationCard() {
   `;
 }
 
+const accountIcons = {
+  back: shelfIcon('<path d="m15 5-7 7 7 7"/>',23),
+  gear: shelfIcon('<path d="M19.76 10.06 22.17 10.39 22.17 13.61 19.76 13.94 18.86 16.12 20.33 18.05 18.05 20.33 16.12 18.86 13.94 19.76 13.61 22.17 10.39 22.17 10.06 19.76 7.88 18.86 5.95 20.33 3.67 18.05 5.14 16.12 4.24 13.94 1.83 13.61 1.83 10.39 4.24 10.06 5.14 7.88 3.67 5.95 5.95 3.67 7.88 5.14 10.06 4.24 10.39 1.83 13.61 1.83 13.94 4.24 16.12 5.14 18.05 3.67 20.33 5.95 18.86 7.88Z"/><circle cx="12" cy="12" r="3.3"/>',23),
+  edit: shelfIcon('<path d="m15 5 4 4M4 16 17 3a1.5 1.5 0 0 1 2 0l2 2a1.5 1.5 0 0 1 0 2L8 20l-5 1Z"/>',16),
+  sync: shelfIcon('<path d="M3 11a9 9 0 0 1 15.4-5.3L21 8m0-5v5h-5m5 5a9 9 0 0 1-15.4 5.3L3 16m0 5v-5h5"/>',18),
+  cloud: shelfIcon('<path d="M7 19a5 5 0 0 1-1.5-9.8A7 7 0 0 1 19 10a4.5 4.5 0 0 1-.5 9Z"/>'),
+  play: shelfIcon('<circle cx="12" cy="12" r="9.5"/><path d="m10 8 6 4-6 4Z"/>'),
+  phone: shelfIcon('<rect x="5" y="2" width="14" height="20" rx="3"/><path d="M11 18.5h2"/>'),
+  info: shelfIcon('<circle cx="12" cy="12" r="9.5"/><path d="M12 16v-5m0-3.5v.1"/>'),
+  logout: shelfIcon('<path d="M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5m5-14 5 5-5 5m5-5H9"/>'),
+  trash: shelfIcon('<path d="M3 6h18m-12 0V3h6v3m-10 0 1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14m-9 4v7m4-7v7"/>')
+};
+
+function showSettings(open) {
+  tab = open ? 'settings' : 'u';
+  accEditOpen = false;
+  R();
+  scrollTo({top:0,behavior:'auto'});
+  $(open ? '#account-title' : '#account-settings')?.focus({preventScroll:true});
+}
+
+function accountHeader(settings) {
+  return `<div class="ap-head">
+    <button type="button" class="ap-back" aria-label="${settings?'Volver al perfil':'Volver'}" onclick="${settings?'showSettings(false)':'closeAccountTab()'}">${accountIcons.back}</button>
+    <h1 id="account-title" tabindex="-1">${settings?'Ajustes':'Perfil'}</h1>
+    ${settings?'':`<button type="button" id="account-settings" aria-label="Ajustes" title="Ajustes" onclick="showSettings(true)">${accountIcons.gear}</button>`}
+  </div>`;
+}
+
+function openAccountShelf(key) {
+  // Cada cifra corresponde a la lista completa, incluso si se llega desde una búsqueda.
+  q = gf = yf = '';
+  f = 'all';
+  platformSelections.delete(key);
+  navigateShelf(key);
+}
+
+function toggleProfileEdit() {
+  accEditOpen = !accEditOpen;
+  accColorIdx = curUser.colorIdx ?? 0;
+  R();
+  $(accEditOpen ? '#ed-u-name' : '#ap-edit')?.focus({preventScroll:true});
+}
+
+function accountShelfTotals() {
+  const watching = D.filter(x=>x.st==='w').length;
+  const pending = D.filter(x=>x.st==='p').length;
+  return [['l','Vistas',D.length-watching-pending],['w','Viendo',watching],['p','Pendientes',pending]];
+}
+
 function renderAccountView() {
-  let u = curUser;
-  let vistasCount = D.filter(x => x.st != 'p' && x.st != 'w').length;
-  let viendoCount = D.filter(x => x.st == 'w').length;
-  let pendCount = D.filter(x => x.st == 'p').length;
-  let otherUsers = CLOUD_ENABLED ? [] : USERS.filter(x => x.id !== u.id);
-
-  let dotCls = !CLOUD_ENABLED ? '' : (syncState === 'ok' ? 'ok' : syncState === 'syncing' ? 'syncing' : syncState === 'error' ? 'error' : '');
-
-  let privacyRow = CLOUD_ENABLED && cloudSession ? `
-    <div class="priv-row">
-      <div class="priv-tx">
-        <b>${u.isPrivate ? `${SVG_LOCK} Cuenta privada` : 'Cuenta pública'}</b>
-        <small>${u.isPrivate
-          ? 'Solo los seguidores que aceptes verán tus puntuaciones, tu lista de pendientes y tus estadísticas.'
-          : 'Cualquier cinéfilo puede seguirte y ver tus puntuaciones, tu lista de pendientes y tus estadísticas.'}</small>
-      </div>
-      <button type="button" class="priv-sw${u.isPrivate ? ' on' : ''}" role="switch" aria-checked="${!!u.isPrivate}" aria-label="Cambiar privacidad de la cuenta" onclick="toggleAccountPrivacy()"><i></i></button>
-    </div>
-  ` : '';
-
-  let editBlock = accEditOpen ? `
+  const u = curUser;
+  const totals = accountShelfTotals();
+  const cloud = CLOUD_ENABLED && cloudSession;
+  const editBlock = accEditOpen ? `
     <form class="acc-card" onsubmit="saveProfileChanges(event)">
       <h3 style="margin-top:0">Editar perfil</h3>
       <label>Nombre<input id="ed-u-name" value="${E(u.name)}" required></label>
@@ -4160,38 +4332,55 @@ function renderAccountView() {
       ${!CLOUD_ENABLED && u.pinHash ? `<label style="display:flex;align-items:center;gap:8px;margin-top:8px;cursor:pointer"><input id="ed-u-clearpin" type="checkbox" style="width:auto;margin:0"> Quitar contraseña/PIN</label>` : ''}
       <div class="row2" style="margin-top:12px">
         <button type="submit" class="btn">Guardar cambios</button>
-        <button type="button" class="btn alt" onclick="accEditOpen=false;R()">Cancelar</button>
+        <button type="button" class="btn alt" onclick="toggleProfileEdit()">Cancelar</button>
       </div>
     </form>
   ` : '';
-
-  return `
-    <button class="sm" onclick="closeAccountTab()">← Volver</button>
-    <h1 style="margin-top:10px">Perfil</h1>
-
-    <div class="acc-card">
-      <div class="acc-hd">
-        <i class="u-av lg" style="background:${userGrad(u)}">${userInitial(u)}</i>
-        <div class="acc-meta">
-          <h2>${E(u.name)}${u.isPrivate ? ` <span class="soc-lk" title="Cuenta privada">${SVG_LOCK}</span>` : ''}</h2>
-          <p>@${E(u.handle)}</p>
-          <p>${vistasCount} vistas · ${viendoCount} viendo · ${pendCount} pendientes</p>
-          <div id="soc-summary">${renderSocialSummary()}</div>
-        </div>
+  return `<section class="ap" aria-labelledby="account-title">
+    ${accountHeader(false)}
+    <div class="ap-identity">
+      <i class="u-av lg" style="background:${userGrad(u)}">${userInitial(u)}</i>
+      <div class="ap-name">
+        <h2><span>${E(u.name)}</span>${cloud && u.isPrivate ? `<span class="soc-lk" role="img" aria-label="Cuenta privada">${SVG_LOCK}</span>` : ''}</h2>
+        <p>@${E(u.handle)}</p>
       </div>
-      <div class="sync-badge"><span class="sync-dot ${dotCls}"></span><span id="sync-pill-tx">${E(getSyncLabel())}</span></div>
-      ${privacyRow}
-      <div class="acc-actions">
-        <button type="button" class="btn alt" onclick="accColorIdx=${u.colorIdx ?? 0};accEditOpen=!accEditOpen;R()">${accEditOpen ? 'Cerrar <span>edición</span>' : 'Editar <span>perfil</span>'}</button>
-        ${CLOUD_ENABLED ? `<button type="button" class="btn alt" onclick="syncPullCloud(false)">Sincronizar <span>datos</span></button>` : ''}
-        <button type="button" class="btn alt" onclick="logoutUser()">${CLOUD_ENABLED ? 'Cerrar <span>sesión</span>' : 'Cambiar / Salir'}</button>
-      </div>
+      <button type="button" id="ap-edit" aria-expanded="${accEditOpen}" onclick="toggleProfileEdit()">${accountIcons.edit}${accEditOpen?'Cerrar':'Editar perfil'}</button>
     </div>
-
-    ${renderLocalMigrationCard()}
     ${editBlock}
+    <div class="ap-totals" role="group" aria-label="Tu biblioteca">
+      ${totals.map(([key,label,count])=>`<button type="button" data-shelf="${key}" onclick="openAccountShelf(this.dataset.shelf)"><b>${count}</b>${label}</button>`).join('')}
+    </div>
+    <div class="ap-sync">
+      <span role="status"><i class="sync-dot ${cloud?syncState:''}" aria-hidden="true"></i><span id="sync-pill-tx">${E(getSyncLabel())}</span></span>
+      ${cloud?`<button type="button" id="ap-sync-btn" onclick="syncPullCloud(false)" ${syncState==='syncing'?'disabled':''}>${accountIcons.sync}Sincronizar datos</button>`:''}
+    </div>
+    ${renderLocalMigrationCard()}
     ${renderFriendsCard()}
+  </section>`;
+}
 
+const trailerLabels = {tap:'Al tocar',auto:'Automático',direct:'Solo directos'};
+function accountPrivacyNote(isPrivate) {
+  return isPrivate?'Solo los seguidores que aceptes verán tus notas, pendientes y estadísticas.':'Cualquier cinéfilo puede seguirte y ver tus notas, pendientes y estadísticas.';
+}
+function renderSettingsView() {
+  const u = curUser;
+  const otherUsers = CLOUD_ENABLED ? [] : USERS.filter(x=>x.id!==u.id);
+  const icon = accountIcons;
+  const arrow = statArrow();
+  const mode = trailerMode();
+  const version = VER.split(' ')[0];
+  return `<section class="ap ap-settings" aria-labelledby="account-title">
+    ${accountHeader(true)}
+    <h2>Cuenta</h2>
+    <div class="ap-group">
+      ${CLOUD_ENABLED && cloudSession ? `<button type="button" role="switch" aria-checked="${!!u.isPrivate}" aria-label="Cuenta privada" aria-describedby="ap-privacy-note" id="ap-privacy" class="ap-row" onclick="toggleAccountPrivacy()">
+        ${SVG_LOCK}<span class="ap-row-name">Cuenta privada
+          <small id="ap-privacy-note">${accountPrivacyNote(u.isPrivate)}</small>
+        </span><span class="priv-sw${u.isPrivate?' on':''}" aria-hidden="true"><i></i></span>
+      </button>`:''}
+      <button type="button" id="ap-backup" class="ap-row" onclick="openBackupModal()">${icon.cloud}<span class="ap-row-name">Copia de seguridad</span>${arrow}</button>
+    </div>
     ${otherUsers.length ? `
       <div class="acc-card">
         <b>Otros perfiles en este dispositivo</b>
@@ -4215,35 +4404,41 @@ function renderAccountView() {
         `).join('')}
       </div>
     ` : ''}
-
-    <button type="button" class="btn alt" style="width:100%;height:44px;margin-bottom:14px;display:flex;align-items:center;justify-content:center" onclick="openBackupModal()">Copia de seguridad</button>
-
-    <div class="acc-card">
-      <h3 style="margin-top:0">Tráileres</h3>
-      <label class="su" for="wp-mode">Si no hay vídeo directo</label>
-      <select class="wp-mode" id="wp-mode" onchange="saveTrailerMode(this)">
-        ${[['tap','Reproducir al tocar la imagen'],['auto','Reproducir automáticamente'],['direct','Solo vídeos directos']].map(([value,label]) =>
-          `<option value="${value}" ${trailerMode() === value ? 'selected' : ''}>${label}</option>`).join('')}
-      </select>
-      <p class="su" style="font-size:12px;margin:6px 0 0">Kino busca primero un vídeo directo. Si no lo encuentra, Vimeo y YouTube pueden mostrar anuncios y controles. «Solo vídeos directos» excluye ambos.</p>
+    <h2>Preferencias</h2>
+    <div class="ap-group">
+      <details>
+        <summary class="ap-row">${icon.play}<span class="ap-row-name">Tráileres</span><span id="ap-trailer-label">${trailerLabels[mode]}</span>${arrow}</summary>
+        <div class="ap-info">
+          <label>Si no hay vídeo directo
+            <select class="wp-mode" id="wp-mode" onchange="saveTrailerMode(this)">
+              ${[['tap','Reproducir al tocar la imagen'],['auto','Reproducir automáticamente'],['direct','Solo vídeos directos']].map(([value,label])=>`<option value="${value}" ${mode===value?'selected':''}>${label}</option>`).join('')}
+            </select>
+          </label>
+          <p>Kino busca primero un vídeo directo. Si no lo encuentra, Vimeo y YouTube pueden mostrar anuncios y controles. «Solo vídeos directos» excluye ambos.</p>
+        </div>
+      </details>
     </div>
-    <div class="acc-card">
-      <h3 style="margin-top:0">Versión</h3>
-      <p class="su">Kino ${VER}</p>
-      <details style="margin:10px 0 14px;font-size:13px;color:var(--m)">
-        <summary style="cursor:pointer">Créditos y fuentes</summary>
+    <h2>Aplicación</h2>
+    <div class="ap-group">
+      <button type="button" class="ap-row" id="ap-update" onclick="upd()">${icon.sync}<span class="ap-row-name">Buscar actualización</span><span title="Kino ${E(VER)}">${E(version)}</span>${arrow}</button>
+      <details>
+        <summary class="ap-row">${icon.phone}<span class="ap-row-name">Instalar en el móvil</span>${arrow}</summary>
+        <div class="ap-info">En Safari, pulsa Compartir y elige «Añadir a pantalla de inicio». En Android, abre el menú del navegador y pulsa «Instalar aplicación» o «Añadir a pantalla de inicio».</div>
+      </details>
+      <details>
+        <summary class="ap-row">${icon.info}<span class="ap-row-name">Créditos y fuentes</span>${arrow}</summary>
+        <div class="ap-info"><p>Kino ${E(VER)}</p>
         <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNzMuNDIgMzUuNTIiPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0iYSIgeTE9IjE3Ljc2IiB4Mj0iMjczLjQyIiB5Mj0iMTcuNzYiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiM5MGNlYTEiLz48c3RvcCBvZmZzZXQ9Ii41NiIgc3RvcC1jb2xvcj0iIzNjYmVjOSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzAwYjNlNSIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxnIGRhdGEtbmFtZT0iTGF5ZXIgMiI+PHBhdGggZD0iTTE5MS44NSAzNS4zN2g2My45YTE3LjY3IDE3LjY3IDAgMDAxNy42Ny0xNy42N0ExNy42NyAxNy42NyAwIDAwMjU1Ljc1IDBoLTYzLjlhMTcuNjcgMTcuNjcgMCAwMC0xNy42NyAxNy43IDE3LjY3IDE3LjY3IDAgMDAxNy42NyAxNy42N3ptLTE4MS43NS4wNWg3LjhWNi45MkgyOFYwSDB2Ni45aDEwLjF6bTI4LjEgMEg0NlY4LjI1aC4xbDguOTUgMjcuMTVoNkw3MC4zIDguMjVoLjFWMzUuNGg3LjhWMEg2Ni40NWwtOC4yIDIzLjFoLS4xTDUwIDBIMzguMnpNODkuMTQuMTJoMTEuN2EzMy41NiAzMy41NiAwIDAxOC4wOCAxIDE4LjUyIDE4LjUyIDAgMDE2LjY3IDMuMDggMTUuMDkgMTUuMDkgMCAwMTQuNTMgNS41MiAxOC41IDE4LjUgMCAwMTEuNjcgOC4yNSAxNi45MSAxNi45MSAwIDAxLTEuNjIgNy41OCAxNi4zIDE2LjMgMCAwMS00LjM4IDUuNSAxOS4yNCAxOS4yNCAwIDAxLTYuMzUgMy4zNyAyNC41MyAyNC41MyAwIDAxLTcuNTUgMS4xNUg4OS4xNHptNy44IDI4LjJoNGEyMS42NiAyMS42NiAwIDAwNS0uNTVBMTAuNTggMTAuNTggMCAwMDExMCAyNmE4LjczIDguNzMgMCAwMDIuNjgtMy4zNSAxMS45IDExLjkgMCAwMDEtNS4wOCA5Ljg3IDkuODcgMCAwMC0xLTQuNTIgOS4xNyA5LjE3IDAgMDAtMi42My0zLjE4QTExLjYxIDExLjYxIDAgMDAxMDYuMjIgOGExNy4wNiAxNy4wNiAwIDAwLTQuNjgtLjYzaC00LjZ6TTEzMy4wOS4xMmgxMy4yYTMyLjg3IDMyLjg3IDAgMDE0LjYzLjMzIDEyLjY2IDEyLjY2IDAgMDE0LjE3IDEuMyA3Ljk0IDcuOTQgMCAwMTMgMi43MiA4LjM0IDguMzQgMCAwMTEuMTUgNC42NSA3LjQ4IDcuNDggMCAwMS0xLjY3IDUgOS4xMyA5LjEzIDAgMDEtNC40MyAyLjgyVjE3YTEwLjI4IDEwLjI4IDAgMDEzLjE4IDEgOC41MSA4LjUxIDAgMDEyLjQ1IDEuODUgNy43OSA3Ljc5IDAgMDExLjU3IDIuNjIgOS4xNiA5LjE2IDAgMDEuNTUgMy4yIDguNTIgOC41MiAwIDAxLTEuMiA0LjY4IDkuMzIgOS4zMiAwIDAxLTMuMSAzIDEzLjM4IDEzLjM4IDAgMDEtNC4yNyAxLjY1IDIyLjUgMjIuNSAwIDAxLTQuNzMuNWgtMTQuNXptNy44IDE0LjE1aDUuNjVhNy42NSA3LjY1IDAgMDAxLjc4LS4yIDQuNzggNC43OCAwIDAwMS41Ny0uNjUgMy40MyAzLjQzIDAgMDAxLjEzLTEuMiAzLjYzIDMuNjMgMCAwMC40Mi0xLjhBMy4zIDMuMyAwIDAwMTUxIDguNmEzLjQyIDMuNDIgMCAwMC0xLjIzLTEuMTNBNi4wNyA2LjA3IDAgMDAxNDggNi45YTkuOSA5LjkgMCAwMC0xLjg1LS4xOGgtNS4zem0wIDE0LjY1aDdhOC4yNyA4LjI3IDAgMDAxLjgzLS4yIDQuNjcgNC42NyAwIDAwMS42Ny0uNyAzLjkzIDMuOTMgMCAwMDEuMjMtMS4zIDMuOCAzLjggMCAwMC40Ny0xLjk1IDMuMTYgMy4xNiAwIDAwLS42Mi0yIDQgNCAwIDAwLTEuNTgtMS4xOCA4LjIzIDguMjMgMCAwMC0yLS41NSAxNS4xMiAxNS4xMiAwIDAwLTIuMDUtLjE1aC01Ljl6IiBmaWxsPSJ1cmwoI2EpIiBkYXRhLW5hbWU9IkxheWVyIDEiLz48L2c+PC9zdmc+" alt="TMDB" width="93" style="display:block;margin:14px 0 8px"></a>
         <p lang="en" style="margin:0 0 8px">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
         <p style="margin:0">Información e imágenes de TMDB. Identificadores de Wikidata. Disponibilidad en España de JustWatch a través de TMDB. Avances de Apple, distribuidoras, Wikimedia Commons e Internet Archive, según disponibilidad.</p>
+        </div>
       </details>
-      <button class="btn alt" onclick="upd()">Buscar actualización</button>
-      <p class="su" style="font-size:12px;margin-top:6px">Borra la copia guardada de la app y la vuelve a descargar. No toca tus datos.</p>
-      <h3 style="margin-top:14px">Instalar en el móvil</h3>
-      <p class="su" style="margin-bottom:0">En el buscador: Compartir → Añadir a pantalla de inicio.</p>
     </div>
-
-    <button type="button" class="btn-danger" style="margin-bottom:26px" onclick="openDeleteModal()">Eliminar cuenta</button>
-  `;
+    <div class="ap-group ap-session">
+      <button type="button" class="ap-row" id="ap-logout" onclick="if(confirm('¿${CLOUD_ENABLED?'Cerrar sesión':'Salir de este perfil'}?')) logoutUser()">${icon.logout}<span class="ap-row-name">${CLOUD_ENABLED?'Cerrar sesión':'Cambiar / Salir'}</span>${arrow}</button>
+      <button type="button" class="ap-row" id="ap-delete" onclick="openDeleteModal()">${icon.trash}<span class="ap-row-name">Eliminar cuenta</span>${arrow}</button>
+    </div>
+  </section>`;
 }
 
 function ensureUserPill() {
@@ -4290,6 +4485,7 @@ function refreshShelfResults() {
 }
 
 function R() {
+  socialFilter.clear();
   if (!statsOwner()) statsView=null;
   if (!curUser) {
     closeFilters();
@@ -4311,7 +4507,8 @@ function R() {
   } else {
     clearTrailerWarmup();
     $('#v').innerHTML=tab==='fp' ? renderFriendProfileView() :
-      tab==='u' ? renderAccountView() : ST();
+      tab==='u' ? renderAccountView() : tab==='settings' ? renderSettingsView() : ST();
+    if (tab==='u') renderFriendsCardIntoDom();
   }
   const scope=shelfKey();
   if (filtering && filtering.scope!==scope) closeFilters();
@@ -5864,6 +6061,8 @@ function trailerMode() {
 function saveTrailerMode(select) {
   try {
     localStorage.setItem(modeKey(), select.value);
+    const label = $('#ap-trailer-label');
+    if (label) label.textContent = trailerLabels[select.value];
     toast('Preferencia guardada en este dispositivo');
   } catch {
     select.value = trailerMode();
