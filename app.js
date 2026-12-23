@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v83 · Perfil y Ajustes';
+const VER = 'v84 · "Novedades", corrección de errores y mejoras';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -78,6 +78,7 @@ let authTab = 'login', accColorIdx = 0, accLoginUid = '', accEditOpen = false, d
 let activeTrailer = null;
 
 function resetSocialState() {
+  news = null;
   clearTimeout(socialSearchTimer);
   social = emptySocialState();
   socialUsersById = {};
@@ -145,10 +146,10 @@ const dbDel = async key => {
 const userDataKey = uid => `${K}_u_${uid}`;
 const syncQueueKey = uid => `kino_sync_q_${uid}`;
 
-const save = async () => {
+const save = async (library = D) => {
   if (!curUser) return false;
   try {
-    await dbPut(userDataKey(curUser.id), D);
+    await dbPut(userDataKey(curUser.id), library);
     return true;
   } catch (e) {
     toast('No se pudo guardar');
@@ -179,6 +180,7 @@ function cleanItemForCloud(item) {
 
 function setCloudSession(sess) {
   cloudSession = sess || null;
+  if (!cloudSession && tab==='news') finishNewsError('La sesión ha caducado. Vuelve a iniciar sesión.');
   try {
     if (cloudSession) localStorage.setItem(CLOUD_SESS_KEY, JSON.stringify(cloudSession));
     else localStorage.removeItem(CLOUD_SESS_KEY);
@@ -874,6 +876,7 @@ async function loadSocialData(silent = true, force = false) {
     if (current()) {
       state.loading = false;
       renderFriendsCardIntoDom();
+      if (tab==='news') await fetchNews(state, loadId);
     }
   }
 }
@@ -1372,6 +1375,264 @@ function openFriendProfileById(uid) {
   openFriendProfile(u);
 }
 
+// Novedades de cuentas seguidas. La actividad solo vive mientras la pestaña está abierta.
+let news = null;
+const newsPage = 15;
+const newsIcon = shelfIcon('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 9h4v6H7zm8 1h2m-2 4h2"/>',18);
+
+function mountNewsLink(pill) {
+  if ($('#news-open')) return;
+  pill.insertAdjacentHTML('beforebegin',
+    `<button id="news-open" type="button" onclick="openNews()">${newsIcon}Novedades</button>`);
+}
+
+function openNews(restore = null) {
+  if (!curUser) return;
+  const origin = restore?.origin || (ownTab() ? tab : 'l');
+  closeFilters();
+  closeFriendItemModal();
+  parkTrailerHost();
+  friendView = null;
+  news = {
+    origin, viewer:curUser.id, items:[], loading:true, failed:0, error:'',
+    limit:restore?.limit || newsPage, scroll:restore?.scroll || 0
+  };
+  tab = 'news';
+  R();
+  scrollTo({top:0,behavior:'auto'});
+  $('#news-title')?.focus({preventScroll:true});
+  if (!cloudSession || !navigator.onLine) {
+    finishNewsError(!cloudSession ? 'Inicia sesión para ver las novedades.' : 'Sin conexión. Vuelve a intentarlo cuando tengas internet.');
+    return;
+  }
+  loadSocialData(true,true);
+}
+
+function leaveNews() {
+  navigateShelf(news?.origin || 'l');
+  $('#news-open')?.focus({preventScroll:true});
+}
+
+function finishNewsError(message) {
+  if (tab!=='news' || !news) return;
+  closeFriendItemModal();
+  Object.assign(news,{loading:false,items:[],error:message,failed:0});
+  paintNews();
+}
+
+function movieTime(item) {
+  // `t` cambia al pasar a Vistas, no al editar la reseña. Hay fichas antiguas sin fecha.
+  const value = Number(item.t);
+  const t = Number.isFinite(value) ? (value<1e11 ? value*1000 : value) : Date.parse(item.t);
+  if (t>0 && Number.isFinite(new Date(t).getTime())) return t;
+  return /^\d{13}$/.test(String(item.id)) ? Number(item.id) : 0;
+}
+
+async function fetchNews(state, loadId) {
+  const view=news;
+  const current=()=>view && view===news && tab==='news' && view.viewer===curUser?.id &&
+    state===social && loadId===state.loadId;
+  if (!current()) return;
+  if (state.err || !cloudSession) return finishNewsError(state.err || 'Vuelve a iniciar sesión.');
+  const ids=[...new Set(getAcceptedFollowingIds())].filter(id=>id!==view.viewer);
+  const accepted=new Set(ids);
+  if (newsDialog && !accepted.has(newsDialog.user.id)) closeFriendItemModal();
+  // Al volver de otra pestaña, retirar inmediatamente a quien ya no seguimos.
+  if (!view.loading) {
+    view.items=view.items.filter(row=>accepted.has(row.user.id));
+    view.loading=true;
+    paintNews();
+  }
+  const collected=[];
+  let failed=0, cursor=0;
+  async function readNext() {
+    while (current() && cursor<ids.length) {
+      const id=ids[cursor++];
+      const user=socialUsersById[id];
+      if (!user) {failed++; continue;}
+      const allowed=()=>current() && !!cloudSession && getFollowRelation(id)==='accepted';
+      try {
+        // La misma consulta autorizada y paginada que usa Valoradas en el perfil.
+        const items=await fetchFriendLibrary(id,allowed);
+        if (!items || !allowed()) continue;
+        const seen=new Set();
+        for (const item of items) {
+          if (item.type!=='m' || (item.st!=null && item.st!=='v') ||
+              !Number.isFinite(item.score) || item.score<0 || item.score>10 || seen.has(String(item.id))) continue;
+          seen.add(String(item.id));
+          collected.push({user,item,time:movieTime(item)});
+        }
+      } catch {
+        if (allowed()) failed++;
+      }
+    }
+  }
+  await Promise.all(Array.from({length:Math.min(4,ids.length)},readNext));
+  if (!current()) return;
+  if (!cloudSession) return finishNewsError('La sesión ha caducado. Vuelve a iniciar sesión.');
+  view.items=collected.filter(row=>getFollowRelation(row.user.id)==='accepted')
+    .sort((a,b)=>b.time-a.time || a.user.id.localeCompare(b.user.id) || String(b.item.id).localeCompare(String(a.item.id)));
+  view.failed=failed;
+  view.loading=false;
+  view.error=failed && !view.items.length ? 'No se han podido consultar todas las valoraciones. Vuelve a intentarlo.' : '';
+  if (newsDialog) {
+    const row=view.items.find(r=>r.user.id===newsDialog.user.id && r.item.id===newsDialog.item.id);
+    if (!row || row.item.score!==newsDialog.item.score || row.item.rev!==newsDialog.item.rev || !isSameTitle(row.item,newsDialog.item)) closeFriendItemModal();
+    else newsDialog=row;
+  }
+  paintNews();
+  if (view.scroll) {
+    scrollTo({top:view.scroll,behavior:'auto'});
+    view.scroll=0;
+  }
+}
+
+function newsRow(i) {
+  const row=news?.items[i];
+  return tab==='news' && news?.viewer===curUser?.id && cloudSession && row &&
+    getFollowRelation(row.user.id)==='accepted' ? row : null;
+}
+
+function newsDay(t,today,yesterday) {
+  if (!t) return 'Sin fecha';
+  const date=new Date(t);
+  if (date.toDateString()===today.toDateString()) return 'Hoy';
+  if (date.toDateString()===yesterday.toDateString()) return 'Ayer';
+  return date.toLocaleDateString('es-ES',{day:'numeric',month:'long',year:date.getFullYear()===today.getFullYear()?undefined:'numeric'});
+}
+
+function newsSaveButton(row,i) {
+  const {item}=row;
+  const cmp=getMyCompareMeta(item);
+  const label=cmp.status==='none' ? 'Añadir a Pendientes' : cmp.status==='p' ? 'En Pendientes' :
+    cmp.status==='w' ? 'Viendo' : 'Ya vista';
+  const icon=cmp.mine ? '<path d="m5 12 4 4L19 6"/>' : '<path d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4Z"/><path d="M9.5 10h5M12 7.5v5"/>';
+  return `<button class="news-save" type="button" onclick="saveNewsMovie(newsRow(${i}))"
+    aria-label="${label} · ${E(item.title)}" ${cmp.mine?'disabled':''}>${shelfIcon(icon,16)}${label}</button>`;
+}
+
+function newsCard(row,i) {
+  const {item,user,time}=row;
+  const clock=time?new Date(time):null;
+  const meta=[item.year,item.dir].filter(Boolean).join(' · ');
+  return `<article class="news-post" data-story="${i}">
+    <div class="news-by">
+      <button type="button" class="news-author" onclick="openNewsProfile(${i})" aria-label="Ver perfil de @${E(user.handle)}">
+        <i class="u-av" style="background:${userGrad(user)}">${userInitial(user)}</i>
+        <span>${E(user.name)}</span><small>@${E(user.handle)}</small>
+      </button>
+      ${clock?`<time datetime="${clock.toISOString()}">${clock.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})}</time>`:''}
+    </div>
+    <div class="news-body">
+      <button type="button" class="news-movie" onclick="openNewsMovie(${i})" aria-label="Ver ${E(item.title)}. Nota de @${E(user.handle)}: ${fm(item.score)}">
+        <span class="news-art" aria-hidden="true"><span class="ph">${E(item.title.slice(0,1))}</span>${item.cover?`<img src="${E(item.cover)}" loading="lazy" decoding="async" alt="" onerror="this.remove()">`:''}</span>
+        <span class="news-film"><b>${E(item.title)}</b>${meta?`<small>${E(meta)}</small>`:''}</span>
+        <strong>${fm(item.score)}</strong>
+      </button>
+      <div class="news-actions">${newsSaveButton(row,i)}
+        ${String(item.rev||'').trim()?`<button type="button" class="news-review" onclick="openNewsMovie(${i})" aria-label="Reseña de @${E(user.handle)} sobre ${E(item.title)}">${shelfIcon('<path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3V6a2 2 0 0 1 1-2Z"/><path d="M8 9h9m-9 4h6"/>',18)}<span>Reseña</span></button>`:''}
+      </div>
+    </div>
+  </article>`;
+}
+
+function newsContent() {
+  const {loading,error,items,limit,failed}=news;
+  if (error) return `<div class="k-news-empty"><p role="status">${E(error)}</p><button class="sm" onclick="openNews(news)">Reintentar</button></div>`;
+  if (loading && !items.length) return '<p class="k-news-empty" role="status">Cargando novedades…</p>';
+  if (!items.length) return getAcceptedFollowingIds().length
+    ? '<p class="k-news-empty">Aún no hay películas valoradas por tus seguidos.</p>'
+    : '<div class="k-news-empty"><p>Sigue a otros cinéfilos para ver sus últimas películas.</p><button class="sm" onclick="openAccountTab()">Buscar cinéfilos</button></div>';
+  const today=new Date(),yesterday=new Date();
+  yesterday.setDate(today.getDate()-1);
+  let last='';
+  const cards=items.slice(0,limit).map((row,i)=>{
+    const day=newsDay(row.time,today,yesterday);
+    const heading=day===last?'':`<h2 class="news-day">${day}</h2>`;
+    last=day;
+    return heading+newsCard(row,i);
+  }).join('');
+  return (failed?'<p role="status" class="news-partial">Faltan valoraciones de algunos perfiles. <button onclick="openNews(news)">Reintentar</button></p>':'')+cards+
+    (items.length>limit?'<button class="news-more" type="button" onclick="moreNews()">Ver más películas</button>':'');
+}
+
+function moreNews() {
+  const first=news.limit;
+  news.limit+=newsPage;
+  paintNews();
+  $(`[data-story="${first}"] .news-author`)?.focus({preventScroll:true});
+}
+function paintNews() {
+  const feed=$('#news-items');
+  if (tab!=='news' || !news || !feed) return;
+  const refresh=$('#news-refresh');
+  refresh.disabled=news.loading;
+  refresh.classList.toggle('spin',news.loading);
+  feed.setAttribute('aria-busy',String(news.loading));
+  feed.innerHTML=newsContent();
+}
+
+function renderNews() {
+  return `<section class="ap" id="news" aria-labelledby="news-title">
+    <div class="ap-head">
+      <button class="ap-back" type="button" aria-label="Volver a mi biblioteca" onclick="leaveNews()">${accountIcons.back}</button>
+      <h1 id="news-title" tabindex="-1">Novedades</h1>
+      <button type="button" class="soc-ico-btn" id="news-refresh" aria-label="Actualizar novedades" onclick="openNews({origin:news.origin,limit:news.limit})">${accountIcons.sync}</button>
+    </div>
+    <div class="news-caption">Películas que han visto tus seguidos</div>
+    <div id="news-items"></div>
+  </section>`;
+}
+
+
+let newsDialog=null;
+function openNewsMovie(i) {
+  const row=newsRow(i);
+  if (!row) return;
+  showSharedMovie(row.item,{user:row.user,items:[row.item]},false,row);
+}
+
+function openNewsProfile(i) {
+  const row=newsRow(i);
+  if (row) openFriendProfile(row.user);
+}
+
+function backFromFriend() {
+  const restore=friendView?.fromNews;
+  if (restore) return openNews(restore);
+  friendView=null;
+  tab='u';
+  R();
+}
+
+async function saveNewsMovie(row) {
+  const view=news;
+  if (!row || !view || tab!=='news' || !cloudSession || view.viewer!==curUser?.id ||
+      !view.items.includes(row) || getFollowRelation(row.user.id)!=='accepted') return;
+  if (await copyToPending(row.item)) {
+    if (view!==news || tab!=='news') return;
+    toast('Añadida a tus Pendientes');
+  }
+  if (view!==news || tab!=='news') return;
+  // Actualizar todas las fichas del mismo título, incluso si lo vieron varios amigos.
+  for (const post of document.querySelectorAll('#news-items [data-story]')) {
+    const i=+post.dataset.story;
+    const entry=newsRow(i);
+    if (entry) post.querySelector('.news-save').outerHTML=newsSaveButton(entry,i);
+  }
+  if (newsDialog && findMyMatch(newsDialog.item)) {
+    const btn=$('#fpi-add-btn');
+    if (btn) {
+      btn.textContent='Ya en tus Pendientes';
+      btn.disabled=true;
+      btn.className='soc-btn muted';
+    }
+    const box=$('#fpi-my-box');
+    if (box) box.innerHTML=buildMyScoreHtml(newsDialog.item,newsDialog.item.score,newsDialog.user);
+  }
+}
+
+
 function friendListState() {
   return {items:[], loading:false, err:'', q:'', type:'all', genre:'', year:'', platform:null, sort:'new', request:0};
 }
@@ -1395,6 +1656,7 @@ async function openFriendProfile(u) {
   closeFilters();
   closeFriendItemModal();
   friendView = {
+    fromNews:tab==='news' && news ? {origin:news.origin,limit:news.limit,scroll:window.scrollY} : null,
     ...friendListState(), user:u, tab:'items', pending:friendListState(), loading:canReadFriendRatings(u.id)
   };
   tab = 'fp';
@@ -1589,7 +1851,7 @@ function renderFriendProfileView() {
     const pending = getFollowRelation(u.id) === 'pending';
     return `
       <div style="display:flex;align-items:center;justify-content:space-between">
-        <button class="sm" onclick="friendView=null;tab='u';R()">← Perfil</button>
+        <button class="sm" onclick="backFromFriend()">← ${friendView.fromNews?'Novedades':'Perfil'}</button>
         <button type="button" class="soc-ico-btn" onclick="loadSocialData(false,true)" aria-label="Actualizar perfil">${SVG_REFRESH}</button>
       </div>
       <div class="acc-card fp-hd" style="margin-top:10px">
@@ -1629,7 +1891,7 @@ function renderFriendProfileView() {
 
   return `
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px">
-      <button class="sm" onclick="friendView=null;tab='u';R()">← Perfil</button>
+      <button class="sm" onclick="backFromFriend()">← ${friendView.fromNews?'Novedades':'Perfil'}</button>
       <button type="button" class="soc-ico-btn${list.loading ? ' spin' : ''}" onclick="loadSocialData(false,true)" ${list.loading ? 'disabled' : ''} title="Actualizar" aria-label="Actualizar perfil">${SVG_REFRESH}</button>
     </div>
 
@@ -1648,14 +1910,14 @@ function renderFriendProfileView() {
 
     <div class="acc-tabs fp-tabs" data-sections="${tabs.length}" role="group" aria-label="Secciones del perfil">
       ${tabs.map(([key,label]) => `<button type="button" class="chip${friendView.tab === key ? ' on' : ''}"
-        aria-pressed="${friendView.tab === key}" onclick="selectFriendTab('${key}')">${label}</button>`).join('')}
+        data-view="${key}">${label}</button>`).join('')}
     </div>
 
     ${bodyHtml}
   `;
 }
 
-function buildMyScoreHtml(item, friendScore) {
+function buildMyScoreHtml(item, friendScore, user = friendView?.user) {
   let cmp = getMyCompareMeta(item);
   let diffHtml = '';
   if (cmp.status === 'rated' && friendScore != null) {
@@ -1666,7 +1928,7 @@ function buildMyScoreHtml(item, friendScore) {
   }
   return `
     <div class="fp-sc-col">
-      <small>@${E(friendView?.user?.handle || 'amigo')}</small>
+      <small>@${E(user?.handle || 'amigo')}</small>
       <b>${fm(friendScore)}</b>
     </div>
     <div class="fp-sc-col">
@@ -1682,8 +1944,13 @@ function openFriendItem(itemId) {
   if (pending && getFollowRelation(friendView.user.id) !== 'accepted') return;
   let item = activeFriendList().items.find(x => String(x.id) === String(itemId));
   if (!item) return;
+  showSharedMovie(item,friendView,pending);
+}
+
+function showSharedMovie(item,view,pending,row=null) {
   closeFriendItemModal();
   currentFriendItem = item;
+  newsDialog = row;
 
   const fScore = pending ? null : sc(item);
   let cmp = getMyCompareMeta(item);
@@ -1717,7 +1984,7 @@ function openFriendItem(itemId) {
         </div>
       </div>
       <section class="wp-box" aria-label="Dónde ver"></section>
-      ${pending ? '' : `<div id="fpi-my-box" class="fp-score-box">${buildMyScoreHtml(item, fScore)}</div>
+      ${pending ? '' : `<div id="fpi-my-box" class="fp-score-box">${buildMyScoreHtml(item, fScore, view.user)}</div>
       <div id="fpi-reviews" class="frv-list"></div>`}
       <div style="margin-top:14px">${addBtnHtml}</div>
       <button type="button" class="btn alt" style="width:100%;margin-top:8px" onclick="closeFriendItemModal()">Cerrar</button>
@@ -1725,7 +1992,7 @@ function openFriendItem(itemId) {
   `;
   document.body.appendChild(ov);
   showWatch(ov.querySelector('.wp-box'), item);
-  if (!pending) showItemReviews(ov.querySelector('#fpi-reviews'), item, friendView, !hasFinishedMine);
+  if (!pending) showItemReviews(ov.querySelector('#fpi-reviews'), item, view, !hasFinishedMine);
 }
 
 // Mostrar las dos primeras reseñas. Si todavía no has visto el título,
@@ -1784,8 +2051,9 @@ function reviewsByUser(user, matches) {
 
 function showItemReviews(list, item, view, hideText) {
   const owner = view.user;
-  const current = () => list.isConnected && tab === 'fp' && friendView === view &&
-    currentFriendItem === item && canReadFriendRatings(owner.id);
+  const current = () => list.isConnected && currentFriendItem === item &&
+    (tab==='news' ? newsDialog?.user.id===owner.id && getFollowRelation(owner.id)==='accepted'
+                  : tab==='fp' && friendView===view && canReadFriendRatings(owner.id));
   if (!current()) return;
   const matches = view.items.filter(x => x !== item && x.rev && isSameTitle(x, item) &&
     (!item.tmdbId || !x.tmdbId || String(x.tmdbId) === String(item.tmdbId)));
@@ -1794,12 +2062,14 @@ function showItemReviews(list, item, view, hideText) {
 }
 
 function closeFriendItemModal() {
+  newsDialog = null;
   let ov = document.getElementById('fpi-ov');
   if (ov) ov.remove();
   currentFriendItem = null;
 }
 
 async function addFriendItemToPending(pendingId = null) {
+  if (tab==='news') return saveNewsMovie(newsDialog);
   const view = friendView;
   if (!curUser || tab !== 'fp' || !view || !canReadFriendRatings(view.user.id)) return;
   const pending = view.tab === 'pending';
@@ -1808,7 +2078,27 @@ async function addFriendItemToPending(pendingId = null) {
   if (list.loading || list.err || (!pending && pendingId !== null)) return;
   const id = pendingId ?? currentFriendItem?.id;
   const item = list.items.find(x => x.id === id);
-  if (!item || findMyMatch(item)) return;
+  if (!await copyToPending(item)) return;
+  if (tab !== 'fp' || view !== friendView) return;
+  toast('Añadida a tus Pendientes');
+
+  const btn = document.getElementById('fpi-add-btn');
+  if (btn && currentFriendItem?.id === item.id && list === activeFriendList()) {
+    btn.disabled = true;
+    btn.className = 'soc-btn muted';
+    btn.style.width = '100%';
+    btn.style.height = '44px';
+    btn.textContent = 'Ya en tus Pendientes';
+    const cmpSlot = document.getElementById('fpi-my-box');
+    if (cmpSlot) cmpSlot.innerHTML = buildMyScoreHtml(item, sc(item));
+  }
+  if (friendView?.tab === 'stats') R();
+  else renderFriendGridOnly();
+}
+
+// Misma conversión y cola de sincronización desde el perfil, las estadísticas y Novedades.
+async function copyToPending(item) {
+  if (!item || findMyMatch(item)) return false;
   const viewer = curUser.id, library = D;
   let localId = Date.now();
   while (D.some(x => String(x.id) === String(localId))) localId++;
@@ -1846,28 +2136,14 @@ async function addFriendItemToPending(pendingId = null) {
   if (!newItem.act) delete newItem.act;
   D.push(newItem);
   const saved = await save();
-  if (viewer !== curUser?.id || library !== D) return;
+  if (viewer !== curUser?.id || library !== D) return false;
   if (!saved) {
     const index = D.indexOf(newItem);
     if (index >= 0) D.splice(index, 1);
-    return;
+    return false;
   }
   cw(newItem);
-  if (tab !== 'fp' || view !== friendView) return;
-  toast('Añadida a tus Pendientes');
-
-  const btn = document.getElementById('fpi-add-btn');
-  if (btn && currentFriendItem?.id === item.id && list === activeFriendList()) {
-    btn.disabled = true;
-    btn.className = 'soc-btn muted';
-    btn.style.width = '100%';
-    btn.style.height = '44px';
-    btn.textContent = 'Ya en tus Pendientes';
-    const cmpSlot = document.getElementById('fpi-my-box');
-    if (cmpSlot) cmpSlot.innerHTML = buildMyScoreHtml(item, sc(item));
-  }
-  if (friendView?.tab === 'stats') R();
-  else renderFriendGridOnly();
+  return true;
 }
 
 async function findFriendReviewsForItem(item, skipId = null, isActive = () => true, onBatch = null) {
@@ -1949,7 +2225,7 @@ function closeFriendReviewsModal() {
 }
 
 function openAccountTab() {
-  if (tab !== 'u' && tab !== 'fp' && tab !== 'settings') prevTab = tab;
+  if (tab !== 'u' && tab !== 'fp' && tab !== 'settings') prevTab = tab==='news' ? (news?.origin||'l') : tab;
   social.expanded = false;
   tab = 'u';
   friendView = null;
@@ -2892,28 +3168,50 @@ function ISTY() {
       .k-filter-trigger:active,#nv button:active{opacity:.72}
       .k-tools,.k-filter-trigger,#nv button,#k-filters button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
       .k-tools [hidden]{display:none!important}
-      #own-tools .kino-flow,#friend-tools .kino-flow,#ks-tools .kino-flow,#soc-tools .kino-flow{
-        display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;
-        position:relative;isolation:isolate;gap:0;min-width:0;width:100%;margin:0;
-        min-height:50px;padding:3px;border-radius:14px;background:var(--l);
-        user-select:none;-webkit-user-select:none
+      /* Selector deslizante. El halo blanco se mantiene fuera del indicador. */
+      .h800t-bar {
+        --h800t-pad:3px;
+        --h800t-ease:cubic-bezier(.22,1,.36,1);
+        position:relative;isolation:isolate;box-sizing:border-box;
+        display:flex;align-items:stretch;width:100%;min-width:0;gap:0;
+        padding:var(--h800t-pad);border-radius:999px;
+        background:#121214;border:0;box-shadow:inset 0 0 0 1px #ffffff18;overflow:hidden;
+        user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;
+        touch-action:pan-y pinch-zoom;
       }
-      .k-tools .kino-flow .chip,.k-tools .flow-ink>span{
-        display:flex;align-items:center;justify-content:center;min-width:0;
-        padding:0;border:0;border-radius:11px;background:transparent;color:var(--b);
+      #ch.h800t-bar,.acc-tabs.h800t-bar,.sh .media-type.h800t-bar{display:flex;align-items:stretch;gap:0}
+      .h800t-indicator {
+        position:absolute;top:var(--h800t-pad);bottom:var(--h800t-pad);left:0;z-index:1;
+        border-radius:999px;background:#fff;
+        box-shadow:0 0 6px rgba(255,255,255,.52),0 0 15px rgba(255,255,255,.29),0 0 28px rgba(255,255,255,.14);
+        transform:translate3d(0,0,0);
+        transition:transform 360ms var(--h800t-ease),width 360ms var(--h800t-ease);
+        will-change:transform,width;pointer-events:none;
+      }
+      .h800t-indicator.is-dragging,.h800t-indicator.is-instant{transition:none}
+      .h800t-bar .h800t-btn{
+        position:relative;z-index:2;box-sizing:border-box;flex:1 1 0;min-width:0;
+        display:inline-flex;align-items:center;justify-content:center;min-height:44px;
+        padding:0;border:0;border-radius:999px;background:transparent;color:rgba(255,255,255,.66);
         font:inherit;font-weight:600;font-size:clamp(14px,3.95vw,16px);
-        line-height:1.2;letter-spacing:-.02em;white-space:nowrap
+        line-height:1.2;letter-spacing:-.02em;white-space:nowrap;cursor:pointer;transition:color 220ms ease;
+        touch-action:pan-y pinch-zoom;
       }
-      .k-tools .kino-flow .chip{min-height:44px;cursor:pointer;touch-action:manipulation}
-      .k-tools .kino-flow .chip:focus-visible{outline:2px solid var(--t);outline-offset:1px;z-index:2}
-      .k-tools .flow-ink{
-        display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
-        position:absolute;top:3px;right:3px;bottom:3px;left:3px;pointer-events:none;z-index:1;background:var(--a)
+      .h800t-bar .h800t-btn.is-active{color:#111113}
+      .h800t-bar .h800t-btn span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .h800t-bar .h800t-btn:disabled:not(.is-active){opacity:.45;cursor:default}
+      .h800t-bar .h800t-btn:focus-visible,#ks .h800t-bar .h800t-btn:focus-visible{outline:2px solid currentColor;outline-offset:-4px}
+      .h800t-bar:has(.is-dragging) .h800t-btn{transition:none;cursor:grabbing}
+      .fp-tabs.h800t-bar .h800t-btn{font-size:clamp(12px,3.55vw,14px)}
+      #soc-tabs.h800t-bar .h800t-btn{font-size:clamp(13px,3.7vw,15px)}
+      .auth-tabs.h800t-bar,.sh .media-type.h800t-bar{padding:0;gap:8px}
+      .auth-tabs.h800t-bar .h800t-btn,.media-type.h800t-bar .h800t-btn{font-size:14px;letter-spacing:normal}
+      .auth-tabs.h800t-bar .h800t-btn{min-height:0;line-height:1.4;padding:9px 0}
+      @media(hover:hover){
+        .h800t-bar .h800t-btn:not(.is-active):enabled:hover{color:rgba(255,255,255,.92)}
       }
-      .k-tools .flow-ink>span{color:var(--on)}
-      @supports not (clip-path:inset(0 round 11px)){
-        .k-tools .flow-ink{display:none}
-        .k-tools .kino-flow .chip.on{background:var(--a);color:var(--on)}
+      @media(prefers-reduced-motion:reduce){
+        .h800t-indicator,.h800t-bar .h800t-btn{transition:none}
       }
       .k-meta{display:flex;align-items:center;justify-content:space-between;min-height:44px;gap:8px;color:var(--m);font-size:14px}
       .k-count{min-width:0;overflow-wrap:anywhere}
@@ -2986,10 +3284,6 @@ function ISTY() {
       #v .g .tg{font-variant-numeric:tabular-nums}
       #v .g .cv:not(:has(.bd)) .tg{max-width:calc(100% - 14px)}
       #v .g .cd:focus-visible{outline:2px solid var(--a);outline-offset:3px;border-radius:14px}
-      #v .acc-tabs.fp-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;padding:3px;border-radius:14px;background:var(--l)}
-      #v .acc-tabs.fp-tabs[data-sections="3"]{grid-template-columns:repeat(3,minmax(0,1fr))}
-      #v .fp-tabs .chip{min-height:44px;background:transparent;color:var(--b);font-weight:600;letter-spacing:-.02em;border:0;border-radius:11px}
-      #v .fp-tabs .chip.on{background:var(--a);color:var(--on)}
       #v .kp>*{min-width:0;overflow-wrap:anywhere}
       #v .k-stat-head{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px}
       #v .k-stat-head h1{font-size:clamp(23px,6.6vw,27px);letter-spacing:-.025em}
@@ -3190,6 +3484,72 @@ function ISTY() {
       .soc-req-box{margin-top:12px;padding-top:10px;border-top:1px solid var(--l)}
       .soc-sub{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.03em;color:var(--m)}
       .soc-dot-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#ef4444;color:#fff;font-size:11px;font-weight:700;letter-spacing:0}
+      /* Novedades */
+      #h-top #news-open{display:flex;align-items:center;justify-content:center;flex:none;gap:6px;min-height:38px;border:1px solid var(--l);border-radius:24px;padding:0 12px;color:var(--t);background:var(--c);font:inherit;font-weight:600;font-size:13px;margin-left:auto;cursor:pointer}
+      #h-top #news-open:active{background:var(--l)}
+      #h-top #news-open+#u-pill{margin-left:0!important;flex:0 1 auto!important;min-width:40px;max-width:175px}
+      #news{padding-bottom:10px;font-family:inherit}
+      #news .ap-head{margin-bottom:0}
+      #news-refresh{margin-left:auto;margin-right:-8px}
+      #news-refresh svg{height:20px;width:20px}
+      .news-caption{color:var(--m);font-size:14px;letter-spacing:-.01em;margin:4px 0 24px}
+      #news .news-day{font-size:15px;display:flex;align-items:center;gap:12px;letter-spacing:-.02em;color:var(--t);margin:24px 0 13px}
+      #news .news-day::after{content:'';height:1px;background:var(--l);flex:1}
+      .news-post{background:var(--c);border:1px solid var(--l);border-radius:18px;padding:14px;margin-bottom:12px}
+      .news-by,.news-author,.news-actions,.news-save,.news-review{display:flex;align-items:center}
+      .news-by{gap:10px;justify-content:space-between;margin-bottom:12px}
+      .news-by time,.news-author small{color:var(--m);font-size:13px;font-weight:400}
+      .news-by time{font-variant-numeric:tabular-nums}
+      .news-author,.news-movie,.news-actions button{min-width:0;background:none;color:var(--t);padding:0;border:0;text-align:left;font:inherit}
+      .news-author{gap:8px;font-size:14px;font-weight:650;letter-spacing:-.015em;min-height:40px;margin:-4px 0}
+      .news-author .u-av{width:32px;height:32px;font-size:14px;box-shadow:none}
+      .news-author :is(span,small){text-overflow:ellipsis;overflow:hidden;white-space:nowrap;min-width:0}
+      .news-author small{flex-shrink:2}
+      .news-body{--pic:clamp(78px,23vw,95px);--gap:14px;position:relative;min-height:calc(var(--pic)*1.5)}
+      .news-movie{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:9px;align-items:start;width:100%;padding:2px 0 0 calc(var(--pic) + var(--gap));min-height:calc(var(--pic)*1.5 - 50px)}
+      .news-art{position:absolute;inset:0 auto auto 0;width:var(--pic);aspect-ratio:2/3;background:var(--l);border-radius:11px;overflow:hidden}
+      .news-art img,.news-art .ph{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover}
+      .news-art .ph{background:linear-gradient(145deg,#505057,#222226);display:grid;place-items:center;font-size:26px;font-weight:700;color:white}
+      .news-film{display:flex;flex-direction:column;gap:6px;min-width:0;overflow-wrap:anywhere}
+      .news-film b{font-size:clamp(18px,4.6vw,22px);font-weight:730;letter-spacing:-.035em;line-height:1.16}
+      .news-film small{color:var(--m);font-size:13px;line-height:1.35}
+      .news-movie strong{font-size:clamp(23px,6.6vw,30px);font-weight:650;line-height:1;letter-spacing:-.045em;white-space:nowrap}
+      .news-actions{gap:8px;margin:10px 0 0 calc(var(--pic) + var(--gap));flex-wrap:wrap}
+      .news-actions button,.news-more{display:flex;justify-content:center;align-items:center;gap:6px;min-height:40px;border-radius:11px;font-size:13px;letter-spacing:-.02em;font-weight:600}
+      .news-actions .news-save{background:var(--a);color:var(--on);padding:0 12px}
+      #news .news-save:disabled,.news-actions .news-review{background:var(--l);color:var(--b);opacity:1}
+      .news-actions .news-review{min-width:40px;padding:0 12px;color:var(--t)}
+      .news-actions .news-save:focus-visible{outline-color:var(--on);outline-offset:-4px}
+      .news-actions button:enabled:active,.news-author:active,.news-movie:active{opacity:.7}
+      .news-more{background:var(--c);color:var(--t);border:1px solid var(--l);width:100%;margin-top:16px;min-height:46px;font-size:14px}
+      .k-news-empty{color:var(--m);font-size:15px;text-align:center;padding:35px 10px}
+      .k-news-empty .sm{font:inherit;min-height:42px}
+      .news-partial{font-size:14px;color:var(--m)}
+      .news-partial button{font:inherit;color:var(--t);text-decoration:underline;background:none;border:0}
+      @media(max-width:480px){
+        #h-top{gap:7px}
+        #h-top #news-open{padding:0 10px;font-size:13px}
+        .news-actions .news-review{padding:0}
+        .news-review span{display:none}
+        .news-actions .news-save{padding:0 8px;flex:auto;font-size:13px;gap:4px}
+      }
+      @media(max-width:440px){
+        #h-top #u-pill span{display:none}
+        #h-top #news-open+#u-pill{width:38px;min-width:38px;justify-content:center;padding:0}
+      }
+      @media(max-width:380px){
+        .news-post{padding:12px}
+        .news-body{--gap:11px}
+        .news-actions{gap:5px}
+        .news-actions .news-save{font-size:12px;padding:0 6px}
+      }
+      @media(max-width:355px){
+        .news-body{--pic:70px}
+        .news-actions .news-save:enabled svg{display:none}
+        .news-actions .news-save{padding:0 3px}
+        .news-actions .news-review{min-width:34px}
+      }
+
       /* Perfil y Ajustes. Se mantienen los colores del tema seleccionado. */
       .ap{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;width:100%;max-width:620px;margin-inline:auto;padding-top:8px;min-width:0}
       .ap button,.ap summary{cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
@@ -3234,9 +3594,6 @@ function ISTY() {
       .ap .soc-ico-btn{width:44px;height:44px}
       .ap .soc-srow input{padding-left:39px;height:44px}
       #soc-tools.k-tools{display:block;margin:14px 0 5px}
-      #soc-tools .kino-flow,#soc-tools .flow-ink{grid-template-columns:repeat(2,minmax(0,1fr))}
-      #soc-tools .kino-flow .chip,#soc-tools .flow-ink>span{font-size:clamp(13px,3.7vw,15px)}
-      #soc-tools .flow-name{overflow:hidden;text-overflow:ellipsis;min-width:0}
       #soc-list.expanded{max-height:min(52vh,390px);max-height:min(52dvh,390px);overflow-y:auto}
       #soc-tabs{scroll-margin-top:12px}
       .ap .soc-row{padding:9px 1px;margin:0;gap:8px;background:transparent;border:0;border-bottom:1px solid var(--l);border-radius:0}
@@ -3314,8 +3671,6 @@ function ISTY() {
         .ap .soc-req-box .soc-acts{margin-top:8px}
       }
       .fp-hd .acc-hd{align-items:center}
-      .acc-tabs.fp-tabs[data-sections="3"]{grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(4px,1.5vw,8px)}
-      .fp-tabs .chip{min-width:0;padding:9px 2px;min-height:42px;font-size:clamp(12px,3.55vw,14px);white-space:nowrap;cursor:pointer}
       .fp-pending{display:flex;flex-direction:column;min-width:0;gap:10px;cursor:default}
       .fp-open{display:block;width:100%;padding:0;border:none;background:none;text-align:left;color:inherit;font:inherit;cursor:pointer}
       .fp-open span{display:block;overflow-wrap:anywhere}
@@ -3369,10 +3724,7 @@ function ISTY() {
       .tag.ed{padding:0 6px}
       .sh .tb .tag input.te{font:inherit;color:inherit;background:transparent;border:0;outline:0;padding:5px 6px;margin:0;min-width:0;width:auto;flex:none;border-radius:99px}
       .sh .feature-head .ttl:focus{border-bottom:0;box-shadow:inset 0 -2px var(--a)}
-      .sh .media-type{display:flex;gap:8px;margin:0 0 16px}
-      .media-type .chip{flex:1;min-width:0;min-height:44px;cursor:pointer}
-      .media-type .chip:disabled{opacity:.45;cursor:default}
-      .media-type .chip.on:disabled{opacity:1}
+      .sh .media-type{margin:0 0 16px}
       .movie-status{border:0;min-width:0;margin:12px 0 0;padding:0}
       .movie-status legend{padding:0;margin-bottom:6px;color:var(--m);font-size:13px}
       .status-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -3406,9 +3758,6 @@ function ISTY() {
       #season-list .row2 label{min-width:0}
       #season-list input{font-size:16px}
       .season-body .ep{font-size:14px}
-      .season-body .sm{min-height:40px;min-width:40px;cursor:pointer}
-      .season-actions{margin-top:12px}
-      .season-actions .sm{font:inherit;font-size:13px}
       @media(min-width:601px){
         .sh .media-type{max-width:320px}
       }
@@ -3541,228 +3890,240 @@ function avatarDotHtml() {
   return social.requests.length > 0 ? '<i class="u-dot" aria-hidden="true"></i>' : '';
 }
 
-// El mismo trasvase se adapta a los selectores de dos o tres opciones.
-function createFlowSelector(keys, labelFor, onSelect, description, controls='') {
-  const count = keys.length;
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const canFlow = window.CSS?.supports('clip-path', 'path("M0 0 H10 V10 Z")');
-  let group, ink, buttons, selected, frame = 0, pose = null;
+// Indicador blanco para los selectores de dos o tres opciones.
+function initHalationBar(target, options={}) {
+  const bar=typeof target==='string' ? $(target) : target;
+  if (!bar) return null;
+  const buttons=[...bar.querySelectorAll(':scope > button')];
+  if (!buttons.length) return null;
+  const {onChange, onReselect, initialIndex}=options;
+  const events=new AbortController();
+  const indicator=document.createElement('span');
+  indicator.className='h800t-indicator';
+  indicator.setAttribute('aria-hidden','true');
+  bar.prepend(indicator);
+  bar.classList.add('h800t-bar');
+  bar.setAttribute('role','tablist');
+  let active=initialIndex ?? Math.max(0,buttons.findIndex(b=>b.matches('.is-active,.on')));
+  let pointer=null, suppress=false, width=-1;
+  buttons.forEach(b=>{
+    b.type='button';
+    b.classList.add('h800t-btn');
+    b.setAttribute('role','tab');
+  });
 
-  function smooth(a, b, t) {
-    const u = Math.max(0, Math.min(1, (t - a) / (b - a)));
-    return u * u * (3 - 2 * u);
-  }
-
-  // Tiempo, posición horizontal y profundidad de seis puntos de la superficie.
-  const waves=[
-    [0,    0,1,    .24,1,    .52,1,    .73,1,    .89,1,     1,1],
-    [.065, 0,.976, .23,1,    .52,1,    .75,.985, .93,1,     1.048,.61],
-    [.15,  0,.79,  .19,.945, .47,.94,  .78,.78,  1.015,.91, 1.245,.22],
-    [.245, 0,.63,  .23,.79,  .57,.71,  .92,.42,  1.29,.82,  1.545,.24],
-    [.345, 0,.41,  .22,.61,  .57,.47,  .97,.21,  1.58,.85,  1.855,.29],
-    [.415, 0,.31,  .21,.5,   .59,.35,  .98,.15,  1.75,.935, 2,.52],
-    [.49,  0,.18,  .26,.41,  .65,.24,  .95,.135, 1.64,.85,  2,1],
-    [.565, .025,.1,.36,.28,  .69,.17,  .93,.095, 1.44,.975, 2,.945],
-    [.655, .28,.06,.52,.155, .8,.065,  .976,.15, 1.275,1,   2,.89],
-    [.735, .765,.1,.89,.16,  1,.42,    1.135,1,  1.62,.93,  2,1],
-    [.8,   1.019,.8,1.14,1,  1.28,1,   1.475,.95,1.79,1,    2,1],
-    [.88,  .977,.9,1.13,1,   1.3,1,    1.49,1,   1.79,.98,  2,1],
-    [.946, 1.005,.98,1.17,1, 1.35,1,   1.54,1,   1.8,1,     2,1],
-    [1,    1,1,    1.18,1,   1.38,1,   1.58,1,   1.8,1,     2,1]
-  ];
-  function surface(t) {
-    let k=0;
-    while(k<waves.length-2 && waves[k+1][0]<t) k++;
-    const a=waves[k],b=waves[k+1],p=waves[k-1]||a,q=waves[k+2]||b;
-    const dt=b[0]-a[0],u=(t-a[0])/dt, v=1-u;
-    const tangent=(l,r)=> l*r>0?2*l*r/(l+r):0;
-    const values=[];
-    for(let i=1;i<a.length;i++){
-      const m=(b[i]-a[i])/dt;
-      const left=p===a?0:tangent((a[i]-p[i])/(a[0]-p[0]),m);
-      const right=q===b?0:tangent(m,(q[i]-b[i])/(q[0]-b[0]));
-      values.push(a[i]*v*v*(1+2*u)+b[i]*u*u*(1+2*v)+dt*u*v*(v*left-u*right));
-    }
-    return values;
-  }
-  function liquid(t,from,to,cell,h) {
-    const f=surface(t), r=11;
-    const x=[],z=[];
-    // De Todo a Series (o al revés) la cresta atraviesa la casilla intermedia
-    // en un solo movimiento. El filtro intermedio nunca se activa.
-    const extra=Math.abs(to-from)===2 ? 1 : 0;
-    const tail=extra*smooth(.17,.77,t);
-    const head=extra*smooth(.03,.54,t);
-    for(let i=0;i<6;i++){
-      x.push((tail+f[2*i]*(1+(head-tail)/2))*cell);
-      z.push(f[2*i+1]);
-    }
-    const surge=Math.sin(Math.PI*Math.min(1,t/.5))**2;
-    const ret=Math.sin(Math.PI*Math.max(0,Math.min(1,(t-.45)/.38)))**2;
-    const radius=(i)=>Math.min(r,z[i]*h*.49);
-    const ra=radius(0),rb=radius(5);
-    const X=x.slice();X[0]+=ra;X[5]-=rb;
-    const clamp=n=>Math.min(1,Math.max(0,n));
-    const curves=[];
-    // La cresta se curva hacia delante y rebota al alcanzar el otro extremo.
-    for(let i=0;i<5;i++){
-      const dx=X[i+1]-X[i];
-      let a=.39,b=.61;
-      if(i===3){a+=.12*surge;b+=.08*surge;}
-      if(i===4){a+=.38*surge;b-=.47*surge;}
-      if(i===2){a-=.15*ret;b-=.15*ret;}
-      curves.push([X[i]+dx*a,X[i]+dx*b]);
-    }
-    // Aproximar el volumen constante durante el trasvase.
-    let low=.35,high=1.48;
-    for(let j=0;j<12;j++){
-      const s=(low+high)*.5;
-      let area=ra*clamp(z[0]*s)+rb*clamp(z[5]*s);
-      for(let i=0;i<5;i++){
-        const mid=(X[i]+X[i+1])*.2+(curves[i][0]+curves[i][1])*.3;
-        area+=(mid-X[i])*clamp(z[i]*s)+(X[i+1]-mid)*clamp(z[i+1]*s);
-      }
-      if(area<cell)low=s;else high=s;
-    }
-    const y=z.map(d=>h*(1-clamp(d*(low+high)/2)));
-    // Todos los fotogramas tienen los mismos puntos. Si se pulsa de nuevo
-    // antes de terminar, se puede continuar desde el contorno visible.
-    const l=x[0], e=x[5], K=1-.552285;
-    const al=Math.min(ra,(h-y[0])*.5), ar=Math.min(rb,(h-y[5])*.5);
-    const pts=[l+ra,h, l+ra*K,h, l,h-al*K, l,h-al, l,y[0]+al,
-               l,y[0]+al*K, l+ra*K,y[0], l+ra,y[0]];
-    for(let i=0;i<5;i++){
-      pts.push(curves[i][0],y[i],curves[i][1],y[i+1],X[i+1],y[i+1]);
-    }
-    pts.push(e-rb*K,y[5], e,y[5]+ar*K, e,y[5]+ar, e,h-ar,
-             e,h-ar*K, e-rb*K,h, e-rb,h);
-    for(let i=0;i<pts.length;i+=2){
-      pts[i]=from<to ? from*cell+pts[i] : (from+1)*cell-pts[i];
-    }
-    return pts;
-  }
-
-  function path(points) {
-    let i=0, d='';
-    for (const command of 'MCLCCCCCCCLC') {
-      d+=command;
-      const end=i+(command==='C' ? 6 : 2);
-      while(i<end) d+=points[i++].toFixed(2)+' ';
-    }
-    return 'path("'+d+'Z")';
-  }
-
-  function settle() {
-    cancelAnimationFrame(frame);
-    frame=0;
-    pose=null;
-    if (ink) ink.style.clipPath='inset(0 '+((count-1-selected)*100/count)+'% 0 '+(selected*100/count)+'% round 11px)';
-  }
-
-  function flow(previous) {
-    cancelAnimationFrame(frame);
-    if (!canFlow || reduce.matches || previous==null) return settle();
-    const {width,height}=ink.getBoundingClientRect();
-    if (!width || !height) return settle();
-    const cell=width/count, to=selected, startPose=pose;
-    const from=startPose
-      ? Math.max(0, Math.min(count-1, Math.floor((startPose[0]+startPose[startPose.length-2])/(2*cell))))
-      : previous;
-    const distance=Math.abs(to-from);
-    const duration=distance===0 ? 190 : distance===1 ? 680 : 760;
-    const start=performance.now();
-    function draw(now) {
-      const t=Math.max(0,(now-start)/duration);
-      if (t>=1 || reduce.matches) return settle();
-      const next=distance ? liquid(t,from,to,cell,height) : liquid(0,to,to,cell,height);
-      const mix=startPose ? smooth(0,distance ? .35 : 1,t) : 1;
-      pose=mix===1 ? next : next.map((v,i)=>startPose[i]+mix*(v-startPose[i]));
-      ink.style.clipPath=path(pose);
-      frame=requestAnimationFrame(draw);
-    }
-    draw(start);
-  }
-
-  function onKey(e) {
-    let i=buttons.indexOf(e.target);
-    if (i<0 || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (e.key==='ArrowRight') i=(i+1)%count;
-    else if (e.key==='ArrowLeft') i=(i+count-1)%count;
-    else if (e.key==='Home') i=0;
-    else if (e.key==='End') i=count-1;
-    else return;
-    e.preventDefault();
-    buttons[i].focus({preventScroll:true});
-    if (selected!==i) onSelect(keys[i]);
-  }
-
-  function mount(el) {
-    group=el;
-    group.classList.add('kino-flow');
-    group.setAttribute('role','group');
-    group.setAttribute('aria-label',description);
-    group.replaceChildren();
-    ink=document.createElement('div');
-    ink.className='flow-ink';
-    ink.setAttribute('aria-hidden','true');
-    buttons=keys.map(key=>{
-      const b=document.createElement('button');
-      b.type='button';
-      b.className='chip';
-      b.dataset.f=key;
-      if (controls) b.setAttribute('aria-controls',controls);
-      b.onclick=()=>onSelect(key);
-      const label=document.createElement('span');
-      label.className='flow-name';
-      label.textContent=labelFor(key);
-      b.appendChild(label);
-      group.appendChild(b);
-      const copy=document.createElement('span');
-      const mirror=label.cloneNode(true);
-      mirror.textContent=label.textContent;
-      copy.appendChild(mirror);
-      ink.appendChild(copy);
-      return b;
-    });
-    group.appendChild(ink);
-    group.addEventListener('keydown',onKey);
-  }
-
-  function render(el, key) {
-    if (group!==el) { clear(); mount(el); }
-    const previous=selected;
-    selected=keys.indexOf(key);
-    if (selected<0) selected=0;
+  function paint(index) {
     buttons.forEach((b,i)=>{
-      const active=i===selected;
-      if (controls) {
-        const name=labelFor(keys[i]);
-        b.children[0].textContent=name;
-        ink.children[i].children[0].textContent=name;
-      }
-      b.classList.toggle('on',active);
-      ink.children[i].classList.toggle('on',active);
-      b.setAttribute('aria-pressed',String(active));
+      const selected=i===index;
+      b.classList.toggle('is-active',selected);
+      b.classList.toggle('on',selected);
+      b.setAttribute('aria-selected',String(selected));
+      b.tabIndex=selected ? 0 : -1;
     });
-    if (previous!==selected) flow(previous);
   }
+  function place(x,w) {
+    indicator.style.width=w+'px';
+    indicator.style.transform='translate3d('+x+'px,0,0)';
+  }
+  function align(animate) {
+    const b=buttons[active];
+    if (!b) return;
+    if (!animate) indicator.classList.add('is-instant');
+    place(b.offsetLeft,b.offsetWidth);
+    if (!animate) {
+      void indicator.offsetWidth;
+      indicator.classList.remove('is-instant');
+    }
+  }
+  function setActive(index,{animate=true,silent=false}={}) {
+    const next=Math.max(0,Math.min(index,buttons.length-1));
+    const previous=active;
+    active=next;
+    paint(active);
+    align(animate);
+    if (!silent && previous!==active) onChange?.(active,buttons[active]);
+  }
+  function nearest(x) {
+    let choice=active, distance=Infinity;
+    buttons.forEach((b,i)=>{
+      if (b.disabled) return;
+      const d=Math.abs(x-b.offsetLeft-b.offsetWidth/2);
+      if (d<distance) {choice=i;distance=d;}
+    });
+    return choice;
+  }
+  function indexOf(e) {
+    return buttons.indexOf(e.target.closest('button'));
+  }
+  function click(e) {
+    // Ignorar el clic que algunos navegadores generan al soltar después de arrastrar.
+    if (suppress && e.detail) {
+      suppress=false;
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    const i=indexOf(e);
+    if (i<0 || buttons[i].disabled) return;
+    if (i===active) onReselect?.(i,buttons[i]);
+    else setActive(i);
+  }
+  function keydown(e) {
+    const enabled=buttons.filter(b=>!b.disabled);
+    const i=enabled.indexOf(e.target);
+    if (i<0 || e.altKey || e.ctrlKey || e.metaKey) return;
+    const dest={ArrowLeft:(i+enabled.length-1)%enabled.length,ArrowRight:(i+1)%enabled.length,Home:0,End:enabled.length-1}[e.key];
+    if (!Number.isInteger(dest)) return;
+    e.preventDefault();
+    enabled[dest].focus({preventScroll:true});
+    setActive(buttons.indexOf(enabled[dest]));
+  }
+  const localX=e=>e.clientX-bar.getBoundingClientRect().left-bar.clientLeft;
+  function down(e) {
+    const i=indexOf(e);
+    if (pointer || !e.isPrimary || e.button!==0) return;
+    suppress=false;
+    if (i<0 || buttons[i].disabled || buttons.filter(b=>!b.disabled).length<2) return;
+    const b=buttons[i];
+    // Retener el gesto aunque el ratón salga del botón antes del primer movimiento.
+    if (e.isTrusted) b.setPointerCapture(e.pointerId);
+    pointer={id:e.pointerId,x:e.clientX,y:e.clientY,drag:false,
+      fraction:i===active ? (localX(e)-b.offsetLeft)/b.offsetWidth : .5};
+  }
+  function move(e) {
+    const p=pointer;
+    if (!p || e.pointerId!==p.id) return;
+    if (!p.drag) {
+      const dx=Math.abs(e.clientX-p.x),dy=Math.abs(e.clientY-p.y);
+      if (dy>6 && dy>dx) {pointer=null;return;}
+      if (dx<=6) return;
+      if (e.isTrusted) bar.setPointerCapture(e.pointerId);
+      p.drag=true;
+      indicator.classList.add('is-dragging');
+    }
+    const x=localX(e), i=nearest(x);
+    const w=buttons[i].offsetWidth, last=buttons[buttons.length-1];
+    const left=Math.max(buttons[0].offsetLeft,Math.min(x-p.fraction*w,last.offsetLeft+last.offsetWidth-w));
+    place(left,w);
+    // Solo previsualizar. El contenido cambia al soltar.
+    buttons.forEach((b,j)=>b.classList.toggle('is-active',i===j));
+  }
+  function finish(e) {
+    if (!pointer || pointer.id!==e.pointerId) return;
+    const p=pointer;
+    pointer=null;
+    if (!p.drag) return;
+    if (bar.hasPointerCapture(p.id)) bar.releasePointerCapture(p.id);
+    indicator.classList.remove('is-dragging');
+    const final=e.type==='pointerup'?nearest(localX(e)):active;
+    suppress=true;
+    setActive(final);
+  }
+  function resize() {
+    if (pointer?.drag || events.signal.aborted || !bar.isConnected) return;
+    if (bar.clientWidth===width) return;
+    width=bar.clientWidth;
+    align(false);
+  }
+  paint(active);
+  resize();
+  const observe=typeof ResizeObserver==='function' ? new ResizeObserver(resize) : null;
+  if (observe) observe.observe(bar);
+  else window.addEventListener('resize',resize,{signal:events.signal});
+  document.fonts?.ready.then(resize);
+  for (const [type,fn] of Object.entries({click,keydown,pointerdown:down,pointermove:move,pointerup:finish,
+    pointercancel:finish,lostpointercapture:e=>{if(e.target===bar || !pointer?.drag) finish(e);}})) {
+    bar.addEventListener(type,fn,{signal:events.signal,capture:type==='click'});
+  }
+  return {
+    setActive, getActiveIndex:()=>active,
+    destroy() {
+      events.abort();
+      observe?.disconnect();
+      indicator.remove();
+      bar.classList.remove('h800t-bar');
+    }
+  };
+}
 
+// Las listas y los recuentos se actualizan sin reconstruir el indicador.
+function createSelector(keys,labelFor,onSelect,description,controls='') {
+  let group,controller,buttons;
   function clear() {
     if (!group) return;
-    settle();
-    group.removeEventListener('keydown',onKey);
-    group.classList.remove('kino-flow');
+    controller.destroy();
+    group.replaceChildren();
     group.removeAttribute('role');
     group.removeAttribute('aria-label');
-    group.replaceChildren();
-    group=ink=buttons=selected=null;
+    group=controller=buttons=null;
   }
-
-  window.addEventListener('resize',()=>{if(frame) settle();});
+  function render(el,key) {
+    const index=Math.max(0,keys.indexOf(key));
+    if (el!==group) {
+      clear();
+      group=el;
+      group.setAttribute('aria-label',description);
+      buttons=keys.map(k=>{
+        const b=document.createElement('button');
+        b.className='chip';
+        b.dataset.f=k;
+        b.dataset.view=k;
+        const label=document.createElement('span');
+        label.textContent=labelFor(k);
+        b.appendChild(label);
+        if (controls) b.setAttribute('aria-controls',controls);
+        return b;
+      });
+      group.replaceChildren(...buttons);
+      controller=initHalationBar(group,{initialIndex:index,onChange:i=>onSelect(keys[i]),onReselect:i=>onSelect(keys[i])});
+    } else {
+      buttons.forEach((b,i)=>{
+        const text=labelFor(keys[i]);
+        if (b.firstChild.textContent!==text) b.firstChild.textContent=text;
+      });
+      if (index!==controller.getActiveIndex()) controller.setActive(index,{silent:true});
+    }
+  }
   return {render,clear};
 }
-const mainTypeFilter = createFlowSelector(['all','m','s'], key=>SECTION_LABELS[key], chipTap, 'Filtrar por tipo de título');
-const socialFilter = createFlowSelector(['following','followers'], socialTabLabel, selectSocialTab, 'Amigos', 'soc-list');
+
+
+// Conservar la barra y el foco al reconstruir la parte de la vista que cambia.
+// Así la carga de otro perfil o el cambio de formulario no corta la transición.
+const paneBars=new WeakMap();
+function clearPaneTabs(host) {
+  paneBars.get(host)?.control.destroy();
+  paneBars.delete(host);
+}
+function renderWithTabs(host,html,selector,onSelect) {
+  const tpl=document.createElement('template');
+  tpl.innerHTML=html;
+  const fresh=tpl.content.querySelector(selector);
+  const old=paneBars.get(host);
+  const keys=bar=>[...bar.querySelectorAll('button')].map(b=>b.dataset.view);
+  if (fresh && old && old.el.isConnected && old.el.matches(selector) &&
+      keys(fresh).join('|')===keys(old.el).join('|')) {
+    const siblings=[...fresh.parentNode.childNodes];
+    const split=siblings.indexOf(fresh);
+    while (old.el.previousSibling) old.el.previousSibling.remove();
+    while (old.el.nextSibling) old.el.nextSibling.remove();
+    old.el.before(...siblings.slice(0,split));
+    old.el.after(...siblings.slice(split+1));
+    const selected=[...fresh.children].findIndex(b=>b.classList.contains('on'));
+    if (selected>=0 && selected!==old.control.getActiveIndex()) old.control.setActive(selected,{silent:true});
+    return;
+  }
+  clearPaneTabs(host);
+  host.replaceChildren(tpl.content);
+  if (fresh) {
+    const control=initHalationBar(fresh,{onChange:(_,button)=>onSelect(button.dataset.view)});
+    paneBars.set(host,{el:fresh,control});
+  }
+}
+
+
+const mainTypeFilter = createSelector(['all','m','s'], key=>SECTION_LABELS[key], chipTap, 'Filtrar por tipo de título');
+const socialFilter = createSelector(['following','followers'], socialTabLabel, selectSocialTab, 'Amigos', 'soc-list');
 
 // Herramientas de colección. Las listas ajenas solo usan los títulos que autorizó Supabase.
 function ownTab() { return ['l','p','w'].includes(tab); }
@@ -4158,9 +4519,9 @@ function renderAuthScreen() {
   if (CLOUD_ENABLED) {
     let localCount = localCandidates.length;
     let tabs = `
-      <div class="acc-tabs">
-        <button type="button" class="chip${authTab === 'login' ? ' on' : ''}" onclick="authTab='login';R()">Iniciar sesión</button>
-        <button type="button" class="chip${authTab === 'signup' ? ' on' : ''}" onclick="authTab='signup';R()">Crear cuenta</button>
+      <div class="acc-tabs auth-tabs" aria-label="Acceso a Kino">
+        <button type="button" class="chip${authTab === 'login' ? ' on' : ''}" data-view="login">Iniciar sesión</button>
+        <button type="button" class="chip${authTab === 'signup' ? ' on' : ''}" data-view="signup">Crear cuenta</button>
       </div>
     `;
     let loginCard = `
@@ -4185,14 +4546,14 @@ function renderAuthScreen() {
         <button type="submit" class="btn" style="margin-top:14px">Crear cuenta y entrar</button>
       </form>
     `;
-    $('#v').innerHTML = `
+    renderWithTabs($('#v'),`
       <div style="max-width:460px;margin:12px auto 32px">
         <h1 style="margin-bottom:4px">Kino</h1>
         <p class="su" style="margin-bottom:14px">Accede a tu biblioteca personal en cualquier dispositivo.</p>
         ${tabs}
         ${authTab === 'login' ? loginCard : signupCard}
       </div>
-    `;
+    `,'.auth-tabs',key=>{authTab=key;R();});
     return;
   }
 
@@ -4423,8 +4784,7 @@ function renderSettingsView() {
       <button type="button" class="ap-row" id="ap-update" onclick="upd()">${icon.sync}<span class="ap-row-name">Buscar actualización</span><span title="Kino ${E(VER)}">${E(version)}</span>${arrow}</button>
       <details>
         <summary class="ap-row">${icon.phone}<span class="ap-row-name">Instalar en el móvil</span>${arrow}</summary>
-        <div class="ap-info"> En Safari, pulsa Compartir y elige «Añadir a pantalla de inicio».</div>
-         <div class="ap-info"> En Android, abre el menú del navegador y pulsa «Instalar aplicación» o «Añadir a pantalla de inicio».</div>
+        <div class="ap-info">En Safari, pulsa Compartir y elige «Añadir a pantalla de inicio». En Android, abre el menú del navegador y pulsa «Instalar aplicación» o «Añadir a pantalla de inicio».</div>
       </details>
       <details>
         <summary class="ap-row">${icon.info}<span class="ap-row-name">Créditos y fuentes</span>${arrow}</summary>
@@ -4445,6 +4805,7 @@ function renderSettingsView() {
 function ensureUserPill() {
   if (!curUser || !ownTab()) return;
   const pill=$('#u-pill');
+  mountNewsLink(pill);
   pill.innerHTML=`<i class="u-av" style="background:${userGrad(curUser)}">${userInitial(curUser)}${avatarDotHtml()}</i><span>@${E(curUser.handle)}</span>`;
 }
 // La navegación permanece montada al filtrar o sincronizar.
@@ -4486,6 +4847,10 @@ function refreshShelfResults() {
 }
 
 function R() {
+  if (tab!=='news' || !curUser) {
+    news=null;
+    if (newsDialog) closeFriendItemModal();
+  }
   socialFilter.clear();
   if (!statsOwner()) statsView=null;
   if (!curUser) {
@@ -4495,6 +4860,7 @@ function R() {
     renderAuthScreen();
     return;
   }
+  if (tab!=='fp') clearPaneTabs($('#v'));
   const own=ownTab();
   $('#h').style.display=own?'':'none';
   renderNav();
@@ -4507,9 +4873,11 @@ function R() {
     if (gf && !D.some(x=>mainGenre(x).toLowerCase()===gf.toLowerCase())) gf='';
   } else {
     clearTrailerWarmup();
-    $('#v').innerHTML=tab==='fp' ? renderFriendProfileView() :
+    if (tab==='fp') renderWithTabs($('#v'),renderFriendProfileView(),'.fp-tabs',selectFriendTab);
+    else $('#v').innerHTML=tab==='news' ? renderNews() :
       tab==='u' ? renderAccountView() : tab==='settings' ? renderSettingsView() : ST();
     if (tab==='u') renderFriendsCardIntoDom();
+    if (tab==='news') paintNews();
   }
   const scope=shelfKey();
   if (filtering && filtering.scope!==scope) closeFilters();
@@ -6404,7 +6772,7 @@ function mountTrailerSlot(item) {
   host.id = 'trw-host';
   host.className = 'trw';
   const moved = host.parentNode !== cvr;
-  if (moved) cvr.insertBefore(host, $('#fl'));
+  if (moved) cvr.appendChild(host);
   if (!host.dataset.ready && (image || item.cover)) {
     const still = host.querySelector('img') || document.createElement('img');
     still.alt = '';
@@ -6454,9 +6822,41 @@ function ITMDB() {
       .tmdb-tx{min-width:0;flex:1}
       .tmdb-tx b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .tmdb-tx small{font-size:12px;color:var(--m)}
-      .tmdb-ps{display:flex;gap:8px;overflow-x:auto;padding:8px 2px 4px;margin-top:6px}
-      .tmdb-ps img{width:54px;height:81px;border-radius:8px;object-fit:cover;flex:none;cursor:pointer;border:2px solid transparent;opacity:.75;transition:.15s}
-      .tmdb-ps img.on{border-color:var(--a);opacity:1;transform:scale(1.04)}
+      #pv{display:block;appearance:none;border:0;padding:0;touch-action:manipulation}
+      #pm button{cursor:pointer;min-height:44px}
+      #pm button:hover,#pm button:focus-visible{background:var(--l)}
+      #poster-picker{
+        background:var(--bg);color:var(--t);border:1px solid var(--l);border-radius:22px;
+        padding:0;width:min(670px,calc(100vw - 24px));max-width:none;overflow:hidden;
+        box-shadow:0 12px 64px #0005;max-height:85vh;max-height:85dvh
+      }
+      #poster-picker[open]{display:flex;flex-direction:column}
+      #poster-picker::backdrop{background:#000a}
+      #poster-picker header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px;border-bottom:1px solid var(--l)}
+      #poster-picker header div{min-width:0}
+      #poster-title{font:inherit;font-size:21px;font-weight:720;letter-spacing:-.04em;margin:0}
+      #poster-picker header p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:2px 0 0;font-size:14px;color:var(--m)}
+      #poster-picker button{font:inherit;cursor:pointer;touch-action:manipulation}
+      #poster-picker button:focus-visible,#pv:focus-visible{outline:2px solid var(--t);outline-offset:2px}
+      #poster-picker .x{flex:none;width:38px;height:38px;font-size:14px}
+      .poster-list{padding:16px;overflow:auto;overscroll-behavior:contain}
+      .poster-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(126px,100%),1fr));gap:13px}
+      .poster-choice{display:block;min-width:0;position:relative;overflow:hidden;background:var(--l);border:0;border-radius:12px;padding:0;aspect-ratio:2/3}
+      .poster-choice img{display:block;width:100%;height:100%;object-fit:cover}
+      .poster-choice[aria-pressed=true]{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--t)}
+      .poster-choice[aria-pressed=true]::after{content:"✓";position:absolute;top:7px;right:7px;display:grid;place-items:center;width:25px;height:25px;border-radius:50%;font-size:15px;font-weight:800;color:#111;background:white;box-shadow:0 1px 5px #0005}
+      .poster-choice:active{opacity:.75}
+      .poster-status{font-size:15px;text-align:center;margin:15px 0;color:var(--m);line-height:1.55}
+      .poster-status:empty{display:none}
+      #poster-picker :is(.poster-retry,.poster-more){width:100%;border:0;border-radius:12px;background:var(--l);color:var(--t);font-weight:600;min-height:44px;font-size:14px}
+      .poster-more{margin-top:16px}
+      @media(max-width:500px){
+        .poster-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
+        .poster-list{padding:13px}
+        .poster-choice{border-radius:9px}
+        #poster-picker header{padding:14px}
+        #poster-title{font-size:19px}
+      }
     `;
     document.head.appendChild(st);
   }
@@ -6465,6 +6865,13 @@ function ITMDB() {
     document.addEventListener('pointerdown', e => {
       let dd = $('#tmdb-dd');
       if (dd && !e.target.closest('.tmdb-w')) dd.style.display = 'none';
+      if ($('#pm') && !e.target.closest('.pw')) showPosterMenu(false);
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key==='Escape' && $('#pm')?.style.display==='block') {
+        showPosterMenu(false);
+        $('#pv').focus({preventScroll:true});
+      }
     });
   }
 }
@@ -6475,11 +6882,13 @@ function syncEditorType() {
   const type = loading ? tmdbSelection.type : ed.type;
   for (const button of document.querySelectorAll('#m .media-type button')) {
     const active = button.dataset.type === type;
-    button.classList.toggle('on', active);
-    button.setAttribute('aria-pressed', String(active));
     button.disabled = loading || (!!ed.tmdbId && !active);
   }
+  const media=paneBars.get($('#m'))?.control;
+  const index=type==='s'?1:0;
+  if (media && media.getActiveIndex()!==index) media.setActive(index,{silent:true});
   $('#save-item').disabled = loading;
+  $('#pv').disabled = loading;
 }
 
 function tmdbSearch(val) {
@@ -6552,9 +6961,7 @@ async function tmdbPick(tmdbId, mediaType, result = null) {
       f = result;
     }
     if (!current()) return;
-    const sameItem = ed.type === selection.type && ed.tmdbId === tmdbId;
-    const keepSeasons = sameItem && (ed.seasons?.length > 1 ||
-      ed.seasons?.[0]?.eps?.length || ed.seasons?.[0]?.m != null);
+    const sameItem = ed.type === selection.type && String(ed.tmdbId) === String(tmdbId);
 
     ed.rev = $('#fr')?.value || ed.rev;
     setEditorType(selection.type);
@@ -6573,15 +6980,10 @@ async function tmdbPick(tmdbId, mediaType, result = null) {
 
     ed.ca = (f.credits?.cast || []).slice(0, 8).map(a => ({ n: a.name, r: '' }));
 
-    let posters = (f.images?.posters || []).slice(0, 18).map(p => `https://image.tmdb.org/t/p/w500${p.file_path}`);
-    if (!posters.length && f.poster_path) posters = [`https://image.tmdb.org/t/p/w500${f.poster_path}`];
-    ed.tmdbPosters = posters;
-    if (posters.length) ed.cover = posters[0];
-    else if (ed.tmdbId && !sameItem) ed.cover = '';
-
     parkTrailerHost();
     trailerState.delete(ed);
     ed.tmdbId = tmdbId;
+    setInitialPoster(ed, f, sameItem);
     if (f['watch/providers']?.results) rememberWatch(mediaType, tmdbId, f['watch/providers'].results);
     ed.trOriginalTitle = origTitle;
     ed.trBackdrop = f.backdrop_path || '';
@@ -6601,18 +7003,7 @@ async function tmdbPick(tmdbId, mediaType, result = null) {
     delete ed._badYt;
     delete ed._badMp4;
 
-    if (ed.type === 'm') ed.seasons = [];
-    else if (!keepSeasons) {
-      // Los especiales de TMDB (temporada 0) quedan fuera de la lista y del total.
-      const seasons = (f.seasons || []).filter(s => s.season_number > 0)
-        .sort((a,b) => a.season_number - b.season_number);
-      const total = Math.max(seasons.length, Number.isInteger(f.number_of_seasons) ? f.number_of_seasons : 0);
-      const partial = total > seasons.length;
-      ed.seasons = Array.from({length:total}, (_, i) => {
-        const season = partial ? seasons.find(s => s.season_number === i + 1) : seasons[i];
-        return {m:null, eps:Array.from({length:season?.episode_count || 0}, () => ({s:null}))};
-      });
-    }
+    ed.seasons = ed.type==='s' ? catalogSeasons(f, sameItem ? ed.seasons : []) : [];
 
     tmdbAutoTrailer(ed, f);
     E2();
@@ -6877,13 +7268,171 @@ function tmdbAutoTrailer(item, selected = null, force = false, onWarm = null, ca
   }
 }
 
-function tmdbSetPoster(url) {
-  ed.cover = url;
-  pvr();
-  document.querySelectorAll('.tmdb-ps img').forEach(img => {
-    img.classList.toggle('on', img.src === url);
-  });
+// Guardamos solo rutas devueltas por TMDB y solo durante la edición.
+// Las alternativas no se copian a la biblioteca ni a Supabase.
+const editorPosters = new WeakMap();
+const posterUrl = (path, size='w500') => 'https://image.tmdb.org/t/p/'+size+path;
+function posterPaths(data) {
+  const valid = path => typeof path==='string' && /^\/[\w-]+\.(?:jpe?g|png|webp)$/i.test(path);
+  const rows = Array.isArray(data?.images?.posters) ? data.images.posters : [];
+  const paths = new Set();
+  const add = path => { if (valid(path)) paths.add(path); };
+  for (const p of rows) if (p?.iso_639_1==='es') add(p.file_path);
+  add(data?.poster_path);
+  for (const p of rows) add(p?.file_path);
+  return [...paths];
 }
+
+function setInitialPoster(item, data, sameItem) {
+  const paths = posterPaths(data);
+  editorPosters.set(item, {id:String(item.tmdbId), type:item.type, paths});
+  if (!sameItem || !item.cover) item.cover = paths.length ? posterUrl(paths[0]) : '';
+}
+
+function paintEditorPoster() {
+  const preview = $('#pv');
+  preview.setAttribute('aria-label',ed.cover ? 'Opciones de portada' : 'Elegir portada de TMDB');
+  preview.innerHTML = ed.cover ? `<img src="${E(ed.cover)}" alt="">` : '<span class="plus">+</span>';
+}
+function showPosterMenu(open) {
+  $('#pm').style.display = open ? 'block' : 'none';
+  $('#pv').setAttribute('aria-expanded',String(!!open));
+}
+function togglePosterMenu() {
+  if (!ed.cover) return openPosterPicker();
+  showPosterMenu($('#pm').style.display!=='block');
+}
+function viewPoster() {
+  showPosterMenu(false);
+  $('#vw').innerHTML = `<img src="${E(ed.cover)}" alt="${E(ed.title)}">`;
+}
+function clearPoster() {
+  ed.cover = '';
+  paintEditorPoster();
+  showPosterMenu(false);
+  $('#pv').focus({preventScroll:true});
+}
+
+function openPosterPicker() {
+  showPosterMenu(false);
+  const item = ed;
+  if (!item || tmdbSelection || $('#poster-picker')) return;
+  const title = $('#ft').value.trim();
+  const linked = /^[1-9]\d*$/.test(item.tmdbId);
+  if (!title && !linked && TMDB_API) {
+    toast('Escribe primero el título');
+    $('#ft').focus();
+    return;
+  }
+  clearTimeout(tmdbTimer);
+  $('#tmdb-dd').style.display = 'none';
+  const trigger = $('#pv');
+  trigger.focus({preventScroll:true});
+  const dialog = document.createElement('dialog');
+  dialog.id = 'poster-picker';
+  dialog.setAttribute('aria-labelledby','poster-title');
+  dialog.innerHTML = `<header>
+    <div><h2 id="poster-title">Portadas de TMDB</h2><p>${E(title || item.title)}${item.year?' · '+E(item.year):''}</p></div>
+    <button class="x" type="button" aria-label="Cerrar portadas" autofocus>✕</button>
+  </header>
+  <div class="poster-list">
+    <div class="poster-grid"></div>
+    <button type="button" class="poster-more" hidden>Ver más portadas</button>
+    <p class="poster-status" role="status"></p>
+    <button class="poster-retry" type="button" hidden>Reintentar</button>
+  </div>`;
+  $('#m').appendChild(dialog);
+  dialog.querySelector('.x').onclick = () => dialog.close();
+  dialog.onclick = event => {
+    if (event.target!==dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (event.clientX<rect.left || event.clientX>rect.right || event.clientY<rect.top || event.clientY>rect.bottom) dialog.close();
+  };
+  dialog.onclose = () => dialog.remove();
+  dialog.showModal();
+  const grid = dialog.querySelector('.poster-grid');
+  const message = dialog.querySelector('.poster-status');
+  const retry = dialog.querySelector('.poster-retry');
+  const more = dialog.querySelector('.poster-more');
+  const current = () => dialog.isConnected && dialog.open && ed===item && trigger.isConnected && !tmdbSelection;
+  const status = (text,again=false) => {
+    message.textContent = text;
+    retry.hidden = !again;
+  };
+  function display(paths) {
+    grid.replaceChildren();
+    more.hidden = true;
+    if (!paths.length) return status('TMDB no tiene portadas disponibles para este título.');
+    const active = paths.find(p=>item.cover===posterUrl(p));
+    const ordered = active ? [active,...paths.filter(p=>p!==active)] : paths;
+    let offset = 0;
+    status(active && paths.length===1 ? 'Esta es la única portada disponible en TMDB.' : '');
+    function addPage() {
+      const first = offset;
+      const start = grid.childElementCount;
+      const end = Math.min(ordered.length, first+24);
+      more.hidden = end===ordered.length;
+      while (offset<end) {
+        const path = ordered[offset++];
+        const selected = path===active;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'poster-choice';
+        button.setAttribute('aria-label',selected ? 'Portada actual' : 'Elegir portada '+offset);
+        button.setAttribute('aria-pressed',String(selected));
+        const img = new Image();
+        img.alt = '';
+        img.loading = 'lazy';
+        img.decoding = 'async';
+        img.onerror = () => {
+          if (!current() || !button.isConnected) return;
+          button.remove();
+          if (!grid.childElementCount) status('No se pudieron cargar las imágenes.',true);
+        };
+        img.src = posterUrl(path,'w185');
+        button.appendChild(img);
+        button.onclick = () => {
+          if (!current()) return;
+          item.cover = posterUrl(path);
+          paintEditorPoster();
+          dialog.close();
+        };
+        grid.appendChild(button);
+      }
+      if (first) grid.children[start]?.focus({preventScroll:true});
+    }
+    more.onclick = addPage;
+    addPage();
+  }
+  async function load() {
+    if (!TMDB_API) return status('No está disponible el catálogo de TMDB para elegir una portada.');
+    if (linked && title!==item.title.trim()) return status('Selecciona el nuevo título en el buscador antes de cambiar la portada.');
+    const type = item.type==='s' ? 'tv' : 'movie';
+    status('Buscando portadas…');
+    const id = linked ? item.tmdbId : (await matchTmdbTitle({...item,title}))?.id;
+    if (!current()) return;
+    if (!/^[1-9]\d*$/.test(id)) return status('No se ha podido identificar el título. Selecciónalo en el buscador de la ficha.',true);
+    const cached = editorPosters.get(item);
+    const prior = cached?.type===item.type && cached.id===String(id) ? cached : null;
+    if (prior?.complete) return display(prior.paths);
+    const data = await catalogueRequest(type+'/'+id+'?append_to_response=images');
+    if (!current()) return;
+    const valid = data && (data.id==null || String(id)===String(data.id)) &&
+      (Array.isArray(data.images?.posters) || !!data.poster_path);
+    const paths = [...new Set([...(prior?.paths || []), ...(valid ? posterPaths(data) : [])])];
+    if (!valid && !paths.length) return status('No se han podido consultar las portadas de TMDB.',true);
+    editorPosters.set(item, {type:item.type, id:String(id), paths, complete:paths.length>0 && !!valid});
+    display(paths);
+    if (!valid) status('No se pudieron consultar todas las portadas.',true);
+  }
+  retry.onclick = () => {
+    const cache = editorPosters.get(item);
+    if (cache) cache.complete = false;
+    load();
+  };
+  load();
+}
+
 // ===== Fin integración TMDB + Tráiler =====
 
 function op(id) {
@@ -6902,7 +7451,7 @@ function op(id) {
       if (ed.st == null && ed.score != null) ed.st = 'v';
     }
   } else if (tab == 'w') {
-    ed = { id: 0, type: 's', title: '', dir: '', year: '', genre: '', cast: '', rev: '', score: null, m: null, seasons: [{ m: null, eps: [] }], cover: '', trailer: '', trailers: [], mp4Trailer: '', mp4Trailers: [], st: 'w', t: Date.now() };
+    ed = { id: 0, type: 's', title: '', dir: '', year: '', genre: '', cast: '', rev: '', score: null, m: null, seasons: [], cover: '', trailer: '', trailers: [], mp4Trailer: '', mp4Trailers: [], st: 'w', t: Date.now() };
   } else {
     ed = { id: 0, type: 'm', title: '', dir: '', year: '', genre: '', cast: '', rev: '', score: null, m: null, seasons: [], cover: '', trailer: '', trailers: [], mp4Trailer: '', mp4Trailers: [], st: '', t: Date.now() };
   }
@@ -6920,6 +7469,7 @@ function op(id) {
     tmdbAutoTrailer(ed);
   }
   E2();
+  if (id) fillMissingSeasons(ed);
   clearTrailerWarmup();
 }
 
@@ -6934,7 +7484,6 @@ function rd() {
   ed.dir = ed.dr.map(a => a.n).join(' / ');
   ed.genre = ed.gr.map(g => g.n).join(', ');
   ed.rev = g('fr');
-  if (ed.type === 's') ed.st = g('fs');
 }
 
 // Al cambiar de tipo no heredar el estado de una serie en una película.
@@ -6942,9 +7491,60 @@ function setEditorType(type) {
   if (type !== ed.type) {
     ed.type = type;
     ed.st = type === 'm' ? '' : tab === 'w' ? 'w' : tab === 'p' ? 'p' : 'v';
-  } else if (type === 's') {
-    ed.st = $('#fs').value;
   }
+}
+
+// Solo TMDB define la estructura. Las fichas existentes conservan sus notas.
+function catalogSeasons(data, previous = []) {
+  // Hay series numeradas por años. El número de temporada no es el total.
+  const numbers = new Map();
+  for (const season of data.seasons || []) {
+    const n = season?.season_number;
+    if (Number.isInteger(n) && n>0) numbers.set(n,season.episode_count);
+  }
+  const sorted = [...numbers.keys()].sort((a,b)=>a-b);
+  const total = Math.max(sorted.length,Number.isInteger(data.number_of_seasons) ? data.number_of_seasons : 0);
+  return Array.from({length:Math.max(total,previous.length)}, (_, i) => {
+    const season = previous[i] || {m:null,eps:[]};
+    const number = total>sorted.length ? i+1 : sorted[i];
+    const episodes = numbers.get(number);
+    const count = Math.max(season.eps.length,Number.isInteger(episodes) ? episodes : 0);
+    return {...season,eps:Array.from({length:count}, (_, j) => season.eps[j] || {s:null})};
+  });
+}
+
+// Recupera las fichas básicas que se guardaron cuando no se pudo consultar el detalle.
+async function fillMissingSeasons(item) {
+  if (!TMDB_API || item.type!=='s' || !/^[1-9]\d*$/.test(item.tmdbId) ||
+      item.seasons.some(s=>s.eps.length || s.m!=null)) return;
+  const list = $('#season-list');
+  const data = await catalogueRequest('tv/'+item.tmdbId+'?language=es-ES');
+  if (ed!==item || !list?.isConnected || tmdbSelection || !data?.seasons ||
+      String(data.id)!==String(item.tmdbId) || list.querySelector('[open]')) return;
+  item.seasons = catalogSeasons(data,item.seasons);
+  list.innerHTML = SE();
+  syncSeriesStatus();
+}
+
+// La nota manual de una temporada puede existir aunque queden capítulos sin ver.
+// Conservamos la elección del usuario en el borrador por si borra una nota.
+function seriesStatus(item) {
+  if (item.st !== 'w') return item.st ?? 'v';
+  const complete = item.seasons?.length > 0 && item.seasons.every(season =>
+    season?.eps?.length > 0 && season.eps.every(ep => {
+      const score = ep?.s;
+      return Number.isFinite(score) && score >= 0 && score <= 10;
+    })
+  );
+  return complete ? 'v' : 'w';
+}
+
+function syncSeriesStatus() {
+  const status = seriesStatus(ed);
+  $('#fs').value = status;
+  const hint = $('#series-status-hint');
+  const text = ed.st === 'w' && status === 'v' ? 'Serie terminada. Al guardar, pasará a «Vistas».' : '';
+  if (hint.textContent !== text) hint.textContent = text;
 }
 
 const seasonProgress = s => {
@@ -6953,6 +7553,7 @@ const seasonProgress = s => {
 };
 
 function updateSeasonScores(i) {
+  syncSeriesStatus();
   syncFeatureScore();
   $('#sa').textContent = fm(SA(ed));
   const season = ed.seasons[i];
@@ -6978,39 +7579,18 @@ function mountSeason(details, i) {
       <span>Capítulo ${j + 1}</span>
       <input class="n" inputmode="decimal" aria-label="${title}, nota del capítulo ${j + 1}" value="${E(ep.s ?? '')}" oninput="ed.seasons[${i}].eps[${j}].s=n(this.value);updateSeasonScores(${i})">
     </div>`).join('')}
-    <div class="season-actions">
-      <button type="button" class="sm" onclick="ae(${i})">+ Capítulo</button>
-    </div>
   </div>`);
 }
 
-function SE(opened = new Set()) {
+function SE() {
   return `<dl class="season-summary">
     <div><dt>Temporadas</dt><dd id="season-count">${ed.seasons.length || (ed.tmdbId ? '–' : 0)}</dd></div>
     <div><dt>Nota media</dt><dd id="sa" aria-live="polite">${fm(SA(ed))}</dd></div>
   </dl>
-  ${ed.seasons.map((s, i) => `<details class="se" ${opened.has(s) ? 'open' : ''} ontoggle="mountSeason(this,${i})">
+  ${ed.seasons.map((s, i) => `<details class="se" ontoggle="mountSeason(this,${i})">
     <summary><b>Temporada ${i + 1}</b><small id="progress-${i}">${seasonProgress(s)}</small></summary>
-  </details>`).join('')}
-  <button type="button" class="btn alt" onclick="asn()">+ Temporada</button>`;
+  </details>`).join('')}`;
 }
-
-// Conservar las temporadas abiertas por referencia, aunque cambie su número.
-// No se vuelve a crear el resto de la ficha ni se guarda este estado en la nube.
-function changeSeasons(change) {
-  const list = $('#season-list');
-  const opened = new Set();
-  list.querySelectorAll('details').forEach((el,i) => {
-    if (el.open) opened.add(ed.seasons[i]);
-  });
-  change();
-  list.innerHTML = SE(opened);
-  list.querySelectorAll('details').forEach((el,i) => mountSeason(el,i));
-  syncFeatureScore();
-}
-
-const asn = () => changeSeasons(() => ed.seasons.push({m:null, eps:[]}));
-const ae = i => changeSeasons(() => ed.seasons[i].eps.push({s:null}));
 
 // La nota habilita una opción, pero la elección siempre la hace el usuario.
 function allowedMovieStatus(score) {
@@ -7117,9 +7697,6 @@ function E2() {
   if (!ed.gr) ed.gr = (ed.genre || '').split(',').map(s => s.trim()).filter(Boolean).map(n => ({ n, r: '' }));
   let x = ed;
   let s = x.type == 's';
-  let postersHtml = (x.tmdbPosters && x.tmdbPosters.length > 1)
-    ? `<div class="tmdb-ps">${x.tmdbPosters.map(u => `<img src="${u}" class="${x.cover === u ? 'on' : ''}" onclick="tmdbSetPoster('${u}')" alt="">`).join('')}</div>`
-    : '';
 
   const statusControl = s
     ? `<label>Estado<select id="fs">
@@ -7136,18 +7713,24 @@ function E2() {
         <p id="status-help" aria-live="polite"></p>
       </fieldset>`;
 
-  $('#m').innerHTML = `<div class="sh">
+  renderWithTabs($('#m'),`<div class="sh">
 ${x.id ? '' : `<div class="media-type" role="group" aria-label="Tipo de título">
-  <button type="button" class="chip" data-type="m" onclick="ty('m')">Película</button>
-  <button type="button" class="chip" data-type="s" onclick="ty('s')">Serie</button>
+  <button type="button" class="chip${x.type==='m'?' on':''}" data-type="m" data-view="m">Película</button>
+  <button type="button" class="chip${x.type==='s'?' on':''}" data-type="s" data-view="s">Serie</button>
 </div>`}
 <div class="feature-head">
 <div class="hd"><button type="button" id="tr-sound" hidden></button><button type="button" aria-label="Cerrar ficha" class="x" onclick="cl()">✕</button></div>
 <div class="feature-info tmdb-w"><textarea id="ft" class="ttl" rows="1" placeholder="Título" oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px';tmdbSearch(this.value)" onkeydown="if(event.key=='Enter'){event.preventDefault();$('#tmdb-dd').style.display='none';this.blur()}else if(event.key=='Escape'){$('#tmdb-dd').style.display='none'}">${E(x.title)}</textarea><div id="tmdb-dd" class="tmdb-dd"></div></div>
 <input id="feature-score" class="feature-score" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" spellcheck="false" placeholder="Puntuar" aria-label="Tu nota de 0 a 10">
-<div class="cvr"><div class="pw"><div class="pv" id="pv" onclick="pk()">${x.cover ? `<img src="${E(x.cover)}" alt="">` : '<span class="plus">+</span>'}</div><div id="pm" class="pm"><button onclick="vc()">Ver portada</button><button onclick="cc()">Cambiar portada</button><button onclick="qc()">Quitar portada</button></div></div><input id="fl" type="file" accept="image/*" hidden onchange="pc(this)"></div>
+<div class="cvr"><div class="pw">
+  <button type="button" class="pv" id="pv" aria-expanded="false" aria-controls="pm" onclick="togglePosterMenu()"></button>
+  <div id="pm" class="pm">
+    <button type="button" onclick="viewPoster()">Ver portada</button>
+    <button type="button" onclick="openPosterPicker()" aria-haspopup="dialog">Cambiar portada</button>
+    <button type="button" onclick="clearPoster()">Quitar portada</button>
+  </div>
+</div></div>
 </div>
-${postersHtml}
 <section class="wp-box" aria-label="Dónde ver"></section>
 <p class="su" style="margin:12px 0 4px">Director/es</p><div class="tb" onclick="$('#facd').focus()"><span id="tgd">${TG('d')}</span><input id="facd" onkeydown="ak(event,'d')" onblur="ab('d')" enterkeyhint="done" autocomplete="off"></div>
 <div class="ag-row">
@@ -7167,13 +7750,21 @@ ${postersHtml}
 <p class="su" style="margin:12px 0 4px">Actores principales</p><div class="tb" onclick="$('#faca').focus()"><span id="tga">${TG('a')}</span><input id="faca" onkeydown="ak(event,'a')" onblur="ab('a')" enterkeyhint="done" autocomplete="off"></div><p id="th" class="su" style="font-size:12px;margin:4px 0 0;display:${x.ca.length ? 'block' : 'none'}">Toca un nombre para elegir su rol (<b>protagonista</b> en tono intenso, <b>co-protagonista</b> en tono medio) o editarlo. Arrástralo para cambiar el orden.</p>
 <label>Reseña<textarea id="fr" rows="3">${E(x.rev)}</textarea></label>
 ${statusControl}
-${s ? `<div id="season-list">${SE()}</div>` : ''}
-<div class="row2" style="margin-top:16px"><button id="save-item" class="btn" onclick="sv()">Guardar</button>${x.id ? '<button class="btn alt" onclick="dl()">Eliminar</button>' : ''}</div></div>`;
+${s ? `<div id="season-list">${SE()}</div><div class="su" id="series-status-hint" role="status"></div>` : ''}
+<div class="row2" style="margin-top:16px"><button id="save-item" class="btn" onclick="sv()">Guardar</button>${x.id ? '<button class="btn alt" onclick="dl(this)">Eliminar</button>' : ''}</div></div>`,'.media-type',ty);
 
+  paintEditorPoster();
   syncEditorType();
   titleObserver?.disconnect();
   fitMovieTitle();
   bindFeatureScore(ed);
+  if (s) {
+    $('#fs').onchange = event => {
+      x.st = event.target.value;
+      syncSeriesStatus();
+    };
+    syncSeriesStatus();
+  }
   if (window.ResizeObserver) {
     let width = $('#ft').clientWidth;
     titleObserver = new ResizeObserver(() => {
@@ -7188,45 +7779,15 @@ ${s ? `<div id="season-list">${SE()}</div>` : ''}
   showWatch($('#m .wp-box'), ed);
 }
 
-function pc(inp) {
-  let fl = inp.files[0];
-  if (!fl) return;
-  let r = new FileReader();
-  r.onload = () => {
-    let i = new Image();
-    i.onload = () => {
-      let c = document.createElement('canvas');
-      let w = Math.min(540, i.width);
-      let h = Math.round(i.height * w / i.width);
-      c.width = w;
-      c.height = h;
-      c.getContext('2d').drawImage(i, 0, 0, w, h);
-      ed.cover = c.toDataURL('image/jpeg', .82);
-      pvr();
-      inp.value = '';
-    };
-    i.src = r.result;
-  };
-  r.readAsDataURL(fl);
-}
-
-const pvr = () => { $('#pv').innerHTML = ed.cover ? `<img src="${E(ed.cover)}" alt="">` : '<span class="plus">+</span>'; };
-const pm = v => { $('#pm').style.display = v ? 'block' : 'none'; };
-const pk = () => { if (!ed.cover) return $('#fl').click(); pm($('#pm').style.display != 'block'); };
-const vc = () => { pm(0); $('#vw').innerHTML = `<img src="${E(ed.cover)}" alt="">`; };
-const cc = () => { pm(0); $('#fl').click(); };
-const qc = () => { ed.cover = ''; pvr(); pm(0); };
-
 const ty = t => {
   if (!ed || ed.id || ed.tmdbId || tmdbSelection || ed.type === t) return;
   rd();
   parkTrailerHost();
   trailerState.delete(ed);
   setEditorType(t);
-  if (t == 's' && !ed.seasons.length) ed.seasons = [{ m: null, eps: [] }];
   E2();
 };
-const cl = () => { clearTimeout(tmdbTimer); tmdbSelection = null; titleObserver?.disconnect(); parkTrailerHost(); tmClose(); gmClose(); $('#m').innerHTML = ''; ed = null; tge = null; };
+const cl = () => { clearPaneTabs($('#m')); clearTimeout(tmdbTimer); tmdbSelection = null; titleObserver?.disconnect(); parkTrailerHost(); tmClose(); gmClose(); $('#m').innerHTML = ''; ed = null; tge = null; };
 
 const LK = { a: 'ca', d: 'dr', g: 'gr' };
 const TG = k => ed[LK[k]].map((a, i) => {
@@ -7516,8 +8077,27 @@ const tmOpen = (el, i) => {
   }, true);
 })();
 
-function sv() {
-  if (!ed || tmdbSelection) return;
+// Cerrar la ficha solo cuando IndexedDB haya confirmado la escritura.
+let savingEditor = false;
+async function saveEditor(next) {
+  const owner=curUser, editor=ed, library=D;
+  savingEditor=true;
+  const panel=$('#m');
+  panel.inert=true;
+  try {
+    if (!await save(next) || owner!==curUser || library!==D) return false;
+    D=next;
+    if (editor===ed) cl();
+    R();
+    return true;
+  } finally {
+    panel.inert=false;
+    savingEditor=false;
+  }
+}
+
+async function sv() {
+  if (savingEditor || !ed || tmdbSelection) return;
   rd();
   if (!ed.title.trim()) return toast('Falta el título');
   if (ed.type === 'm' && (!ed.st || ed.st !== allowedMovieStatus(ed.score))) {
@@ -7525,50 +8105,38 @@ function sv() {
     $('#m .status-choices button:enabled')?.focus();
     return toast('Elige el estado de la película antes de guardar');
   }
-  delete ed.ca;
-  delete ed.dr;
-  delete ed.gr;
-  delete ed.tmdbPosters;
-  delete ed._trIdx;
-  delete ed._badYt;
-  delete ed._badMp4;
-  let wasNew = !ed.id;
-  let prev = wasNew ? null : D.find(x => x.id == ed.id);
-  let becameFinished = !!(prev && (prev.st === 'p' || prev.st === 'w') && isFinished(ed));
-  let becameRated = !!(prev && sc(prev) == null && sc(ed) != null);
-  if (!ed.id) {
-    ed.id = Date.now();
-    ed.t = Date.now();
-    D.push(ed);
-  } else {
-    let i = D.findIndex(x => x.id == ed.id);
-    if (i >= 0) {
-      if ((D[i].st === 'p' || D[i].st === 'w') && ed.st === 'v') ed.t = Date.now();
-      if (D[i].score !== ed.score) delete ed.ro;
-    }
-    i < 0 ? D.push(ed) : D[i] = ed;
+  const item=JSON.parse(JSON.stringify(ed));
+  if (item.type==='s') item.st=seriesStatus(item);
+  for (const k of ['ca','dr','gr','tmdbPosters','_trIdx','_badYt','_badMp4']) delete item[k];
+  const wasNew=!item.id;
+  const i=wasNew ? -1 : D.findIndex(x=>x.id==item.id);
+  const prev=D[i];
+  const becameFinished=prev && (prev.st==='p' || prev.st==='w') && isFinished(item);
+  const becameRated=prev && sc(prev)==null && sc(item)!=null;
+  if (wasNew) {
+    item.id=Date.now();
+    item.t=Date.now();
+  } else if (prev) {
+    if ((prev.st==='p' || prev.st==='w') && item.st==='v') item.t=Date.now();
+    if (prev.score!==item.score) delete item.ro;
   }
-  let savedSnapshot = JSON.parse(JSON.stringify(ed));
-  save();
-  cw(ed);
-  cl();
-  R();
-  if (wasNew || becameFinished || becameRated) {
-    checkFriendReviewsAfterSave(savedSnapshot);
-  }
+  const next=D.slice();
+  if (i<0) next.push(item);
+  else next[i]=item;
+  if (!await saveEditor(next)) return;
+  cw(item);
+  if (wasNew || becameFinished || becameRated) checkFriendReviewsAfterSave(item);
 }
 
-function dl() {
+async function dl(button) {
+  if (savingEditor || !ed) return;
   if (!ed.cd) {
-    ed.cd = 1;
-    event.target.textContent = 'Pulsa otra vez para borrar';
+    ed.cd=1;
+    button.textContent='Pulsa otra vez para borrar';
     return;
   }
-  D = D.filter(x => x.id != ed.id);
-  save();
-  cx(ed.id);
-  cl();
-  R();
+  const id=ed.id;
+  if (await saveEditor(D.filter(x=>x.id!=id))) cx(id);
 }
 
 const BN = () => '';
