@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v84 · "Novedades", corrección de errores y mejoras';
+const VER = 'v89.1 · "Novedades", corrección de errores y mejoras;
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -3831,7 +3831,7 @@ function ISTY() {
       .wp-head,.wp-list{display:flex;align-items:center}
       .wp-head{justify-content:space-between;gap:8px;color:var(--m);font-size:12px}
       .wp-head strong{font-size:13px;color:var(--t);font-weight:620}
-      .wp-head a{color:inherit;text-decoration:none}
+      .wp-head a{display:inline-flex;align-items:center;gap:3px;color:inherit;text-decoration:none}
       .wp-head a:hover{text-decoration:underline}
       .wp-list{gap:10px;flex-wrap:wrap;margin-top:11px}
       .wp-service{position:relative;width:42px;height:42px;display:grid;place-items:center;flex:none;border-radius:11px;background:var(--l);text-decoration:none;font-size:16px;font-weight:650;color:var(--t);box-shadow:0 1px 3px #0001}
@@ -3839,8 +3839,8 @@ function ISTY() {
       .wp-service img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;border-radius:inherit}
       .wp-service:hover,.wp-service:focus-visible{outline:2px solid var(--t);outline-offset:2px}
       .wp-service:active{opacity:.75}
-      .wp-empty{margin:8px 0 0;color:var(--m);font-size:12px}
-      .wp-box .wp-retry{font-size:12px;padding:0}
+      .wp-empty{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:6px 0 0;color:var(--m);font-size:12px}
+      .wp-box .wp-retry{font-size:12px;padding:6px 0 6px 4px;min-height:36px;font-weight:600;cursor:pointer}
       .wp-mode{width:100%;background:var(--bg);color:var(--t);font:inherit;padding:9px;border-radius:10px;border:1px solid var(--l);margin-top:7px}
       .sh .trw[data-tap]:empty::before{content:attr(data-caption);position:absolute;inset:0;display:grid;place-items:center;background:var(--c);color:var(--t);font-size:14px}
       @media(max-width:440px){
@@ -5404,7 +5404,7 @@ const watchLabels = { flatrate: 'Suscripción', free: 'Gratis', ads: 'Con anunci
 const watchCache = new Map(), watchJobs = new Map(), tmdbMatches = new Map();
 let watchRetryAt = 0;
 
-async function catalogueRequest(path, paced = false) {
+async function catalogueRequest(path, paced = false, fresh = false) {
   if (!navigator.onLine || Date.now() < watchRetryAt) return null;
   if (paced) await pacePlatformQuery();
   if (Date.now() < watchRetryAt) return null;
@@ -5412,6 +5412,7 @@ async function catalogueRequest(path, paced = false) {
   const timer = setTimeout(() => controller.abort(), 5200);
   try {
     const response = await fetch(TMDB_API + path, {
+      cache: fresh ? 'no-store' : 'default',
       signal: controller.signal, credentials: 'omit'
     });
     if (response.status === 429) {
@@ -5424,81 +5425,159 @@ async function catalogueRequest(path, paced = false) {
 
 // Las versiones anteriores podían guardar solo título y año. La ficha y las
 // carátulas comparten una única consulta. No se elige entre homónimos ambiguos.
-function matchTmdbTitle(item, paced = false) {
+function matchTmdbTitle(item, paced = false, fresh = false) {
   const type = item.type === 's' ? 'tv' : 'movie';
   const title = normalizeTrailerTitle(item.title);
   const year = String(item.year || '').trim();
   if (!title) return Promise.resolve(null);
   const key = JSON.stringify([type, title, year]);
   const prior = tmdbMatches.get(key);
-  if (prior && prior.until > Date.now()) return prior.value;
+  if (!fresh && prior && prior.until > Date.now()) return prior.value;
   const params = new URLSearchParams({ query: item.title, language: 'es-ES' });
   if (/^\d{4}$/.test(year)) params.set(type === 'tv' ? 'first_air_date_year' : 'primary_release_year', year);
-  const value = catalogueRequest('search/' + type + '?' + params,paced).then(data => {
+  const value = catalogueRequest('search/' + type + '?' + params,paced,fresh).then(data => {
     if (!Array.isArray(data?.results)) { tmdbMatches.delete(key); return null; }
     const matches = data.results.filter(x =>
       [x.title, x.name, x.original_title, x.original_name].some(t => t && normalizeTrailerTitle(t) === title)
       && (!year || (x.release_date || x.first_air_date || '').slice(0, 4) === year));
-    return matches.length === 1 ? matches[0] : null;
+    if (matches.length!==1) {
+      tmdbMatches.delete(key);
+      return null;
+    }
+    return matches[0];
   });
   if (tmdbMatches.size >= 300) tmdbMatches.delete(tmdbMatches.keys().next().value);
   tmdbMatches.set(key, { value, until: Date.now() + 3600000 });
   return value;
 }
 
+// Excepciones temporales comprobadas en JustWatch España y en la plataforma.
+// Un enlace de Wikidata o una oferta de otro país por sí solos no confirman disponibilidad.
+const confirmedOffersES = {
+  'movie/1457866': {
+    title:'Las nuevas desventuras de Cliff Booth', year:'2026',
+    brand:'netflix', kind:'flatrate', href:'https://www.netflix.com/es/title/82054606',
+    source:'https://www.justwatch.com/es/pelicula/the-adventures-of-cliff-booth',
+    checked:'2026-12-24', expires:Date.parse('2027-01-23T00:00:00+01:00')
+  }
+};
+
+async function watchId(item, paced=false, refresh=false) {
+  if (item.tmdbId) return item.tmdbId;
+  // Fichas antiguas sin identificador. Exigir tipo, título completo y año.
+  const type=item.type==='s' ? 'tv' : 'movie';
+  for (const [ref,offer] of Object.entries(confirmedOffersES)) {
+    if (ref.startsWith(type+'/') && String(item.year)===offer.year &&
+        normalizeTrailerTitle(item.title)===normalizeTrailerTitle(offer.title)) return ref.split('/')[1];
+  }
+  return (await matchTmdbTitle(item,paced,refresh))?.id;
+}
+
+function confirmedOffer(type,id) {
+  const offer=WATCH_REGION==='ES' && confirmedOffersES[type+'/'+id];
+  return offer && Date.now()<offer.expires ? offer : null;
+}
+
 function watchKey(type, id) {
   return ['watch', WATCH_REGION, type, id].join(':');
 }
 
-function rememberWatch(type, id, results) {
-  const key = watchKey(type, id);
-  const country = results?.[WATCH_REGION] || {};
-  const groups = {};
+function watchEntry(results) {
+  if (!results || typeof results!=='object' || Array.isArray(results)) return null;
+  const country=results[WATCH_REGION] || {};
+  const groups={};
   for (const kind of Object.keys(watchLabels)) {
-    const rows = Array.isArray(country[kind]) ? [...country[kind]] : [];
-    const unique = new Map();
-    for (const row of rows.sort((a,b) => (a.display_priority ?? 999) - (b.display_priority ?? 999))) {
-      const name = String(row.provider_name || '').trim();
-      const code = String(row.provider_id || name.toLowerCase());
+    const rows=Array.isArray(country[kind]) ? country[kind].filter(Boolean) : [];
+    const unique=new Map();
+    for (const row of rows.sort((a,b)=>(a.display_priority ?? 999)-(b.display_priority ?? 999))) {
+      const name=String(row.provider_name || brandByCode.get(String(row.provider_id))?.name || '').trim();
+      const code=String(row.provider_id || name.toLowerCase());
       if (!name || unique.has(code)) continue;
-      const logo = /^\/[\w.-]+\.(?:png|jpe?g|webp)$/i.test(row.logo_path) ? row.logo_path : '';
-      unique.set(code, { name, code, logo });
+      const logo=/^\/[\w.-]+\.(?:png|jpe?g|webp)$/i.test(row.logo_path) ? row.logo_path : '';
+      unique.set(code,{name,code,logo});
     }
-    if (unique.size) groups[kind] = [...unique.values()];
+    if (unique.size) groups[kind]=[...unique.values()];
   }
-  const link = /^https:\/\/(?:www\.)?themoviedb\.org\//i.test(country.link) ? country.link : '';
-  const entry = { groups, link, until: Date.now() + (Object.keys(groups).length ? 12 : 2) * 3600000 };
-  if (watchCache.size >= 500) watchCache.delete(watchCache.keys().next().value);
-  watchCache.set(key, entry);
-  dbPut(key, entry).catch(() => {});
-  return entry;
+  const link=/^https:\/\/(?:www\.)?themoviedb\.org\//i.test(country.link) ? country.link : '';
+  return {groups,link};
 }
 
-async function watchFor(item, paced = false) {
-  const type = item.type === 's' ? 'tv' : 'movie';
-  const id = item.tmdbId || (await matchTmdbTitle(item,paced))?.id;
+function supplementWatch(type,id,entry) {
+  const offer=confirmedOffer(type,id);
+  if (!offer) return entry;
+  const groups={...entry?.groups};
+  if (!watchServices(entry).some(s=>s.key===offer.brand)) {
+    const brand=watchBrands.find(b=>b.key===offer.brand);
+    groups[offer.kind]=[...(groups[offer.kind]||[]),{code:String(brand.codes[0]),name:brand.name,logo:brand.logo}];
+  }
+  // No mezclar esta confirmación con los datos originales guardados en IndexedDB.
+  return {...entry,groups,source:offer.source,until:Math.min(offer.expires,entry?.until || Date.now()+60000)};
+}
+
+function rememberWatch(type,id,entry,scanned=false) {
+  const key=watchKey(type,id);
+  const supported=watchServices(entry).length>0;
+  // Una respuesta sin plataformas de la lista solo se conserva cinco minutos.
+  entry={...entry,checked:true,scanOnly:scanned && !supported,until:Date.now()+(supported ? 12*3600000 : 5*60000)};
+  if (watchCache.size>=500) watchCache.delete(watchCache.keys().next().value);
+  watchCache.set(key,entry);
+  dbPut(key,entry).catch(()=>{});
+  return supplementWatch(type,id,entry);
+}
+
+function currentWatch(type,id,entry) {
+  if (!entry?.groups || !(entry.until>Date.now())) return null;
+  // Ignorar los negativos de versiones anteriores incluso si incluían otras marcas.
+  if (!entry.checked && !watchServices(entry).length) return null;
+  return supplementWatch(type,id,entry);
+}
+
+async function watchFor(item, paced=false, refresh=false) {
+  const type=item.type==='s' ? 'tv' : 'movie';
+  const id=await watchId(item,paced,refresh);
   if (!/^\d+$/.test(id)) return null;
-  const key = watchKey(type, id);
-  if (watchJobs.has(key)) return watchJobs.get(key);
-  const work = (async () => {
-    const old = watchCache.get(key) || await dbGet(key).catch(() => null);
-    if (old?.groups && old.until > Date.now()) {
-      if (watchCache.size >= 500) watchCache.delete(watchCache.keys().next().value);
-      watchCache.set(key,old);
-      return old;
+  const key=watchKey(type,id);
+  if (watchJobs.has(key)) {
+    const pending=await watchJobs.get(key);
+    if (!paced && pending?.scanOnly && !watchServices(pending).length) return watchFor(item,false,true);
+    return pending;
+  }
+  const work=(async()=>{
+    if (!refresh) {
+      const old=watchCache.get(key) || await dbGet(key).catch(()=>null);
+      const cached=currentWatch(type,id,old);
+      // Los filtros de una biblioteca grande solo hacen la primera consulta.
+      // Al abrir una ficha sin ofertas aún queda comprobar el detalle.
+      if (cached && (paced || !cached.scanOnly || watchServices(cached).length)) {
+        if (watchCache.size>=500) watchCache.delete(watchCache.keys().next().value);
+        watchCache.set(key,old);
+        return cached;
+      }
     }
-    const data = await catalogueRequest(type + '/' + id + '/watch/providers', paced);
-    if (!data?.results || (data.id != null && String(data.id) !== String(id))) return null;
-    return rememberWatch(type, id, data.results);
-  })().finally(() => watchJobs.delete(key));
-  watchJobs.set(key, work);
+    const path=type+'/'+id;
+    const valid=data=>data && (data.id==null || String(data.id)===String(id));
+    const data=await catalogueRequest(path+'/watch/providers',paced,true);
+    let entry=valid(data) ? watchEntry(data.results) : null;
+    // Si la respuesta específica no confirma nada, contrastar con la ficha.
+    // Evitar duplicar las consultas masivas del filtro.
+    if (!paced && !watchServices(entry).length && !confirmedOffer(type,id)) {
+      const detail=await catalogueRequest(path+'?language=es-ES&append_to_response=watch/providers',false,true);
+      const extra=detail?.['watch/providers'];
+      const other=valid(detail) && valid(extra) && watchEntry(extra.results);
+      if (other && (!entry || watchServices(other).length)) entry=other;
+    }
+    if (!entry) return supplementWatch(type,id,null);
+    return rememberWatch(type,id,entry,paced);
+  })().finally(()=>watchJobs.delete(key));
+  watchJobs.set(key,work);
   return work;
 }
+
 
 // Lista común y orden de las plataformas de la ficha y los filtros.
 // La clave se mantiene estable para los enlaces y los datos ya guardados.
 const watchBrands = [
-  {key:'netflix', name:'Netflix', codes:[8,1796], logo:'/rK1KljqmbvO9HQa1PBFLILWah72.png'},
+  {key:'netflix', name:'Netflix', codes:[8,1796], logo:'/pbpMk2JmcoNnQwx5JGpXngfoWtp.jpg'},
   {key:'disneyplus', name:'Disney+', codes:[337], logo:'/5eZ872CghnHFLB1j8grszbrx0dx.png'},
   {key:'hbomax', name:'HBO', codes:[1899,384,1825], aliases:['max'], logo:'/skypuy7SXuugIQeYg0IglmzoKaS.png'},
   {key:'movistarplus', name:'Movistar+', codes:[2241,149], logo:'/53JKjrhdG4z8DQ4pfdbHoAgPWeO.png'},
@@ -5523,7 +5602,7 @@ function watchServices(entry) {
       // Si cambia un ID, aceptar solo nombres completos de la lista. Un canal
       // de otra marca dentro de Amazon no equivale a Prime Video.
       const plain = String(row.name || '').trim().replace(/ (?:Amazon channel|Apple TV channel)$/i,'')
-        .replace(/ (?:standard with ads|with ads|estándar con anuncios|con anuncios|ficción total)$/i,'');
+        .replace(/ (?:(?:standard|basic) with ads|with ads|(?:estándar|básico) con anuncios|con anuncios|ficción total)$/i,'');
       const brand = brandByCode.get(code) || brandByName.get(brandKey(plain));
       if (!brand) continue;
       const {key,name} = brand;
@@ -5650,7 +5729,9 @@ function watchTarget(service, item, entry, type, id, links) {
   const ref = type + '/' + id;
   const overrides = window.KINO_WATCH_LINKS?.[ref];
   const override = [service.mainCode,...service.codes].map(code => overrides?.[code]).find(value => safeWatchUrl(value));
-  let exact = override || additionalWatchLinks[ref]?.[service.key] || links[service.key];
+  const confirmed=WATCH_REGION==='ES' && confirmedOffersES[ref];
+  let exact = override || (confirmed?.brand===service.key && confirmed.href) ||
+    additionalWatchLinks[ref]?.[service.key] || links[service.key];
   if (!exact && service.key === 'appletv' && type === 'movie') {
     exact = Object.values(item.trStoreLinks || {}).find(h => /^https:\/\/(?:itunes|tv)\.apple\.com\/es\/movie\//i.test(h));
   }
@@ -5674,14 +5755,17 @@ function watchTarget(service, item, entry, type, id, links) {
 
 function renderWatch(target, item, entry, type, id, services, links) {
   if (!target.isConnected) return;
-  if (!entry) {
-    target.innerHTML = '<div class="wp-head"><span>Disponibilidad sin confirmar en España</span><button type="button" class="wp-retry">Reintentar</button></div>';
-    target.querySelector('button').onclick = () => showWatch(target,item);
+  const lookup='https://www.justwatch.com/es/buscar?q='+encodeURIComponent(item.title.trim());
+  const via=entry?.source || (services.length && entry?.link) || lookup;
+  const label=via===lookup ? 'Buscar en JustWatch España' : entry?.source ? 'Ver ficha en JustWatch España' : 'Consultar JustWatch en TMDB';
+  const message=entry ? 'Sin ofertas confirmadas en tus plataformas.' : 'No se ha podido comprobar la disponibilidad.';
+  target.innerHTML='<div class="wp-head"><strong>Dónde ver · España</strong><a href="'+E(via)+'" target="_blank" rel="noopener noreferrer" aria-label="'+label+'">JustWatch '+shelfIcon('<path d="M5 19 19 5M6 5h13v13"/>',12)+'</a></div>'+
+    (services.length ? '<div class="wp-list"></div>' :
+      '<div class="wp-empty"><span>'+message+'</span><button type="button" class="wp-retry">'+(entry?'Actualizar':'Reintentar')+'</button></div>');
+  if (!services.length) {
+    target.querySelector('.wp-retry').onclick=()=>showWatch(target,item,true);
     return;
   }
-  const via = entry.link ? '<a href="' + E(entry.link) + '" target="_blank" rel="noopener noreferrer" aria-label="Consultar JustWatch en TMDB">JustWatch ↗</a>' : '<span>JustWatch</span>';
-  target.innerHTML = '<div class="wp-head"><strong>Dónde ver · España</strong>' + via + '</div>' +
-    (services.length ? '<div class="wp-list"></div>' : '<p class="wp-empty">Sin disponibilidad confirmada en las plataformas seleccionadas.</p>');
   const list = target.querySelector('.wp-list');
   for (const service of services) {
     const anchor = document.createElement('a');
@@ -5720,17 +5804,35 @@ function renderWatch(target, item, entry, type, id, services, links) {
   links?.then(update).catch(()=>{});
 }
 
-async function showWatch(target, item) {
+async function showWatch(target,item,refresh=false) {
   if (!target?.isConnected || !item?.title) return;
-  target.innerHTML = '<div class="wp-head"><strong>Dónde ver · España</strong><span>Consultando…</span></div>';
-  const type = item.type === 's' ? 'tv' : 'movie';
-  const id = item.tmdbId || (await matchTmdbTitle(item))?.id;
-  const data = /^\d+$/.test(id) && await watchFor({...item,tmdbId:id}).catch(() => null);
+  target.innerHTML='<div class="wp-head"><strong>Dónde ver · España</strong><span>Consultando…</span></div>';
+  const type=item.type==='s'?'tv':'movie';
+  const id=await watchId(item,false,refresh);
   if (!target.isConnected) return;
-  const services = watchServices(data);
-  const links = services.some(s => watchTarget(s,item,data,type,id,{}).kind !== 'direct')
+  const valid=/^\d+$/.test(id);
+  const known=valid && supplementWatch(type,id,null);
+  if (known && !refresh) renderWatch(target,item,known,type,id,watchServices(known),null);
+  const data=valid && await watchFor({...item,tmdbId:id},false,refresh).catch(()=>known || null);
+  if (!target.isConnected) return;
+  const services=watchServices(data);
+  const links=services.some(s=>watchTarget(s,item,data,type,id,{}).kind!=='direct')
     ? watchDestinations(item,type,id) : null;
   renderWatch(target,item,data,type,id,services,links);
+  // Una ficha actualizada también corrige el recuento y los filtros ya abiertos.
+  if (!data) return;
+  const keys=new Set([platformItemKey(item),platformItemKey({...item,tmdbId:id})]);
+  for (const idx of platformIndexes.values()) {
+    let changed=false;
+    for (const key of keys) {
+      const row=idx.rows.get(key);
+      if (!row) continue;
+      if (row.list.map(s=>s.key).join()!==services.map(s=>s.key).join()) changed=true;
+      idx.rows.set(key,{list:services,until:data.until});
+      idx.until=Math.min(idx.until,data.until);
+    }
+    if (changed) refreshPlatformView(idx,true);
+  }
 }
 
 
@@ -5738,7 +5840,7 @@ async function showWatch(target, item) {
 // parciales de otra pestaña o perfil nunca sustituyen la colección actual.
 const platformSelections=new Map(), platformIndexes=new Map();
 let platformScan=null, repaintPlatforms=null;
-const platformItemKey = item => JSON.stringify([item.type, item.tmdbId || null,
+const platformItemKey = item => JSON.stringify([item.type, item.tmdbId ? String(item.tmdbId) : null,
     item.tmdbId ? '' : item.title, item.tmdbId ? '' : item.year]);
 function resetPlatforms() {
   platformScan=null;
@@ -5812,7 +5914,8 @@ function ensurePlatformIndex(retry=false) {
   items.forEach((item,i) => {
     const key = keys[i];
     const old = prior?.rows.get(key);
-    const cached = watchCache.get(watchKey(item.type === 's'?'tv':'movie',item.tmdbId));
+    const type=item.type==='s'?'tv':'movie';
+    const cached=currentWatch(type,item.tmdbId,watchCache.get(watchKey(type,item.tmdbId)));
     if (cached?.until > Date.now()) record(key, {list:watchServices(cached),until:cached.until});
     else if (old?.until > Date.now()) record(key,old);
     else queue.push({item,key});
@@ -6984,7 +7087,13 @@ async function tmdbPick(tmdbId, mediaType, result = null) {
     trailerState.delete(ed);
     ed.tmdbId = tmdbId;
     setInitialPoster(ed, f, sameItem);
-    if (f['watch/providers']?.results) rememberWatch(mediaType, tmdbId, f['watch/providers'].results);
+    // Las ofertas anexas pueden venir incompletas. Si no contienen una de las
+    // plataformas elegidas, dejar que la ficha consulte el endpoint específico.
+    const offers=f['watch/providers'];
+    if (offers && (offers.id==null || String(offers.id)===String(tmdbId))) {
+      const entry=watchEntry(offers.results);
+      if (watchServices(entry).length) rememberWatch(mediaType,tmdbId,entry);
+    }
     ed.trOriginalTitle = origTitle;
     ed.trBackdrop = f.backdrop_path || '';
     ed.trWikiId = f.external_ids?.wikidata_id || '';
@@ -7332,7 +7441,7 @@ function openPosterPicker() {
   dialog.id = 'poster-picker';
   dialog.setAttribute('aria-labelledby','poster-title');
   dialog.innerHTML = `<header>
-    <div><h2 id="poster-title">Portadas</h2><p>${E(title || item.title)}${item.year?' · '+E(item.year):''}</p></div>
+    <div><h2 id="poster-title">Portadas de TMDB</h2><p>${E(title || item.title)}${item.year?' · '+E(item.year):''}</p></div>
     <button class="x" type="button" aria-label="Cerrar portadas" autofocus>✕</button>
   </header>
   <div class="poster-list">
