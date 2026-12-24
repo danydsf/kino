@@ -1579,7 +1579,6 @@ function renderNews() {
       <h1 id="news-title" tabindex="-1">Novedades</h1>
       <button type="button" class="soc-ico-btn" id="news-refresh" aria-label="Actualizar novedades" onclick="openNews({origin:news.origin,limit:news.limit})">${accountIcons.sync}</button>
     </div>
-    <div class="news-caption">Películas que han visto tus seguidos</div>
     <div id="news-items"></div>
   </section>`;
 }
