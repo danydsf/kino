@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v89,1 · "Novedades", corrección de errores y mejoras;
+const VER = 'v89.1 · "Novedades", corrección de errores y mejoras';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
