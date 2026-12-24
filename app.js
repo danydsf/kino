@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v89.1 · "Novedades", corrección de errores y mejoras';
+const VER = 'v89.2 · "Novedades", corrección de errores y mejoras';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -106,6 +106,47 @@ const SUB_GENRES = [
   'Postapocalíptico', 'Psicológico', 'Road movie', 'Sátira', 'Slasher',
   'Sobrenatural', 'Zombis'
 ];
+
+// TMDB usa dos géneros combinados en televisión que pueden llegar en inglés
+// incluso con es-ES. Cada uno sigue siendo una sola etiqueta y un solo filtro.
+const TV_COMBINED = new Map([
+  [10759, 'Acción y aventura'],
+  [10765, 'Ciencia ficción y fantasía']
+]);
+const SERIES_MAIN_GENRES = [...MAIN_GENRES, ...TV_COMBINED.values()]
+  .sort((a,b)=>a.localeCompare(b,'es'));
+
+function seriesGenreName(value) {
+  const name=String(value || '').trim();
+  const key=name.toLowerCase().replace(/&amp;/g,'&').replace(/\s*(?:&|\band\b|\by\b)\s*/g,' y ')
+    .replace(/[‐‑–-]/g,' ').replace(/\s+/g,' ');
+  if (/^(?:sci ?fi|science fiction) y fantasy$/.test(key) || /^ciencia ficci[oó]n y fantas[ií]a$/.test(key)) return TV_COMBINED.get(10765);
+  if (key==='action y adventure' || /^acci[oó]n y aventuras?$/.test(key)) return TV_COMBINED.get(10759);
+  return name;
+}
+
+// Mostrar las fichas antiguas traducidas sin reescribir datos de la cuenta
+// ni cambiar el género principal que eligió el usuario.
+function genreText(item) {
+  const original=String(item.genre || '');
+  if (item.type!=='s' || !original) return original;
+  const labels=original.split(',').map(seriesGenreName).filter(Boolean);
+  return [...new Set(labels)].join(', ');
+}
+
+function tmdbGenreNames(detail, type, result) {
+  const genres=Array.isArray(detail.genres) ? detail.genres : [];
+  if (type!=='tv') return genres.map(g=>g?.name).filter(Boolean);
+  if (genres.length) return genres.map(g=>TV_COMBINED.get(Number(g?.id)) ||
+    seriesGenreName(typeof g==='string' ? g : g?.name)).filter(Boolean);
+  // El resultado de búsqueda solo lleva identificadores si falla el detalle.
+  const ids=detail.genre_ids || result?.genre_ids;
+  if (!Array.isArray(ids)) return [];
+  const other={16:'Animación',18:'Drama',35:'Comedia',37:'Western',80:'Crimen',
+    99:'Documental',9648:'Misterio',10751:'Familia',10762:'Infantil',10763:'Noticias',
+    10764:'Telerrealidad',10766:'Telenovela',10767:'Entrevistas',10768:'Guerra y política'};
+  return ids.map(id=>TV_COMBINED.get(Number(id)) || other[Number(id)]).filter(Boolean);
+}
 
 const dbp = new Promise((ok, err) => {
   let r = indexedDB.open('kino_db', 1);
@@ -1579,6 +1620,7 @@ function renderNews() {
       <h1 id="news-title" tabindex="-1">Novedades</h1>
       <button type="button" class="soc-ico-btn" id="news-refresh" aria-label="Actualizar novedades" onclick="openNews({origin:news.origin,limit:news.limit})">${accountIcons.sync}</button>
     </div>
+    <div class="news-caption">Películas que han visto tus seguidos</div>
     <div id="news-items"></div>
   </section>`;
 }
@@ -1786,7 +1828,7 @@ function buildFriendCardsHtml() {
     platformMatches(x) && yearMatches(x.year,list.year) &&
     (list.type === 'all' || x.type === list.type) &&
     (!list.genre || mainGenre(x).toLowerCase() === list.genre.toLowerCase()) &&
-    (!qLow || [x.title, x.dir, x.cast, x.genre, x.year].join(' ').toLowerCase().includes(qLow))
+    (!qLow || [x.title, x.dir, x.cast, genreText(x), x.year].join(' ').toLowerCase().includes(qLow))
   );
   let sKey = list.sort || 'new';
   L.sort(
@@ -1965,7 +2007,7 @@ function showSharedMovie(item,view,pending,row=null) {
     addBtnHtml = `<button type="button" id="fpi-add-btn" class="soc-btn muted" style="width:100%;height:44px" disabled>Ya en tus Vistas</button>`;
   }
 
-  let metaParts = [item.type === 's' ? 'Serie' : 'Película', item.year, item.genre].filter(Boolean).join(' · ');
+  let metaParts = [item.type === 's' ? 'Serie' : 'Película', item.year, genreText(item)].filter(Boolean).join(' · ');
 
   let ov = document.createElement('div');
   ov.id = 'fpi-ov';
@@ -2107,7 +2149,7 @@ async function copyToPending(item) {
     title: String(item.title || '').trim(),
     dir: String(item.dir || ''),
     year: String(item.year || ''),
-    genre: String(item.genre || ''),
+    genre: genreText(item),
     cast: String(item.cast || ''),
     act: Array.isArray(item.act) ? JSON.parse(JSON.stringify(item.act)) : undefined,
     rev: '',
@@ -2745,7 +2787,7 @@ const cov = x => x.cover
   ? `<img src="${E(x.cover)}" alt="">`
   : `<div class="ph" style="background:linear-gradient(145deg,hsl(240,3%,${30 + x.id * 37 % 18}%),hsl(240,4%,${14 + x.id * 37 % 10}%))"><span>${E(x.title.slice(0, 1))}</span></div>`;
 
-const mainGenre = x => (x.genre || '').split(',')[0]?.trim() || '';
+const mainGenre = x => genreText(x).split(',')[0].trim();
 
 // Cada ficha conserva el estado de reproducción aparte de los datos que se sincronizan.
 const trailerState = new WeakMap();
@@ -3861,6 +3903,8 @@ function ISTY() {
       .sh .ay-box{padding:5px 10px;justify-content:center;text-align:center;color:var(--t);font-size:15px;user-select:none;-webkit-user-select:none;cursor:default}
       .sh .gtb{padding:5px 8px;flex-wrap:wrap;gap:5px;cursor:pointer}
       .sh .gtb #tgg{display:contents}
+      .sh .gtb .tag{max-width:100%;overflow-wrap:anywhere}
+      .sh .gtb .tag button{flex:none}
       .sh .gtb .gadd{border:0;background:transparent;color:var(--m);font:inherit;font-size:18px;font-weight:600;padding:0 6px;margin:0;height:28px;line-height:28px;flex:none;cursor:pointer}
       .gm{position:fixed;z-index:65;box-sizing:border-box;background:var(--c);border:1px solid var(--l);border-radius:14px;box-shadow:0 10px 28px #0006;padding:8px;overflow:hidden}
       .gm-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 4px 6px}
@@ -4918,7 +4962,7 @@ function LS() {
     (effType == 'all' || x.type == effType) &&
     (!gf || mainGenre(x).toLowerCase() === gf.toLowerCase()) &&
     yearMatches(x.year,yf) &&
-    (!q || [x.title, x.dir, x.cast, x.genre, x.year].join(' ').toLowerCase().includes(q))
+    (!q || [x.title, x.dir, x.cast, genreText(x), x.year].join(' ').toLowerCase().includes(q))
   );
 
   L.sort(
@@ -7071,7 +7115,7 @@ async function tmdbPick(tmdbId, mediaType, result = null) {
     let origTitle = f.original_title || f.original_name || '';
     ed.year = (f.release_date || f.first_air_date || '').slice(0, 4);
 
-    let rawGenres = (f.genres || []).map(g => g.name);
+    const rawGenres = tmdbGenreNames(f,mediaType,result);
     ed.gr = prioritizeGenres(rawGenres).map(n => ({ n, r: '' }));
     ed.genre = ed.gr.map(g => g.n).join(', ');
 
@@ -7802,7 +7846,7 @@ function E2() {
   else activeTrailer.resume = !activeTrailer.vid.paused;
   if (!ed.ca) ed.ca = AC(ed).map(a => ({ ...a }));
   if (!ed.dr) ed.dr = (ed.dir || '').split('/').map(s => s.trim()).filter(Boolean).map(n => ({ n, r: '' }));
-  if (!ed.gr) ed.gr = (ed.genre || '').split(',').map(s => s.trim()).filter(Boolean).map(n => ({ n, r: '' }));
+  if (!ed.gr) ed.gr = genreText(ed).split(',').map(s => s.trim()).filter(Boolean).map(n => ({ n, r: '' }));
   let x = ed;
   let s = x.type == 's';
 
@@ -7936,14 +7980,15 @@ function gmPlace() {
 function gmRender() {
   let d = document.getElementById('gm');
   if (!d || !ed) return;
+  const mainOptions = ed.type==='s' ? SERIES_MAIN_GENRES : MAIN_GENRES;
   if (!gmCatState) {
     d.innerHTML = `<div class="gm-lb">Añadir género</div>
       <div class="gm-cats">
-        <button type="button" class="gm-cat" onclick="gmCat('main')"><span>Géneros principales</span><small>${MAIN_GENRES.length} ›</small></button>
+        <button type="button" class="gm-cat" onclick="gmCat('main')"><span>Géneros principales</span><small>${mainOptions.length} ›</small></button>
         <button type="button" class="gm-cat" onclick="gmCat('sub')"><span>Subgéneros</span><small>${SUB_GENRES.length} ›</small></button>
       </div>`;
   } else {
-    let list = gmCatState === 'main' ? MAIN_GENRES : SUB_GENRES;
+    let list = gmCatState === 'main' ? mainOptions : SUB_GENRES;
     let title = gmCatState === 'main' ? 'Géneros principales' : 'Subgéneros';
     d.innerHTML = `<div class="gm-hd">
         <button type="button" class="gm-bk" onclick="gmCat(null)">← Categorías</button>
