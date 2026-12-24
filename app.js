@@ -7483,7 +7483,7 @@ function openPosterPicker() {
   dialog.id = 'poster-picker';
   dialog.setAttribute('aria-labelledby','poster-title');
   dialog.innerHTML = `<header>
-    <div><h2 id="poster-title">Portadas de TMDB</h2><p>${E(title || item.title)}${item.year?' · '+E(item.year):''}</p></div>
+    <div><h2 id="poster-title">Portadas</h2><p>${E(title || item.title)}${item.year?' · '+E(item.year):''}</p></div>
     <button class="x" type="button" aria-label="Cerrar portadas" autofocus>✕</button>
   </header>
   <div class="poster-list">
