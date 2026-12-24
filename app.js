@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v89.2 · "Novedades", corrección de errores y mejoras';
+const VER = 'v89.3 · "Novedades", corrección de errores y mejoras';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -1620,6 +1620,7 @@ function renderNews() {
       <h1 id="news-title" tabindex="-1">Novedades</h1>
       <button type="button" class="soc-ico-btn" id="news-refresh" aria-label="Actualizar novedades" onclick="openNews({origin:news.origin,limit:news.limit})">${accountIcons.sync}</button>
     </div>
+    <div class="news-caption">Películas que han visto tus seguidos</div>
     <div id="news-items"></div>
   </section>`;
 }
@@ -5467,7 +5468,12 @@ async function catalogueRequest(path, paced = false, fresh = false) {
 
 // Las versiones anteriores podían guardar solo título y año. La ficha y las
 // carátulas comparten una única consulta. No se elige entre homónimos ambiguos.
-function matchTmdbTitle(item, paced = false, fresh = false) {
+async function matchTmdbTitle(item, paced = false, fresh = false) {
+  const matches = await tmdbTitleMatches(item,paced,fresh);
+  return matches?.length===1 ? matches[0] : null;
+}
+
+function tmdbTitleMatches(item, paced = false, fresh = false) {
   const type = item.type === 's' ? 'tv' : 'movie';
   const title = normalizeTrailerTitle(item.title);
   const year = String(item.year || '').trim();
@@ -5479,14 +5485,11 @@ function matchTmdbTitle(item, paced = false, fresh = false) {
   if (/^\d{4}$/.test(year)) params.set(type === 'tv' ? 'first_air_date_year' : 'primary_release_year', year);
   const value = catalogueRequest('search/' + type + '?' + params,paced,fresh).then(data => {
     if (!Array.isArray(data?.results)) { tmdbMatches.delete(key); return null; }
-    const matches = data.results.filter(x =>
+    const matches = data.results.filter(x => /^[1-9]\d*$/.test(x?.id) && (!x.media_type || x.media_type===type) &&
       [x.title, x.name, x.original_title, x.original_name].some(t => t && normalizeTrailerTitle(t) === title)
       && (!year || (x.release_date || x.first_air_date || '').slice(0, 4) === year));
-    if (matches.length!==1) {
-      tmdbMatches.delete(key);
-      return null;
-    }
-    return matches[0];
+    if (matches.length!==1) tmdbMatches.delete(key);
+    return matches;
   });
   if (tmdbMatches.size >= 300) tmdbMatches.delete(tmdbMatches.keys().next().value);
   tmdbMatches.set(key, { value, until: Date.now() + 3600000 });
@@ -6995,6 +6998,13 @@ function ITMDB() {
       .poster-status:empty{display:none}
       #poster-picker :is(.poster-retry,.poster-more){width:100%;border:0;border-radius:12px;background:var(--l);color:var(--t);font-weight:600;min-height:44px;font-size:14px}
       .poster-more{margin-top:16px}
+      #poster-picker .poster-search:not([hidden]){display:flex;gap:8px;margin-bottom:12px}
+      #poster-picker .poster-search input{flex:1;min-width:0;width:0;font:inherit;color:var(--t);background:var(--c);border:1px solid var(--l);border-radius:12px;padding:10px}
+      #poster-picker .poster-search button,#poster-picker .poster-back{padding:0 12px;border:0;border-radius:12px;background:var(--l);color:var(--t);min-height:44px;font-size:14px}
+      #poster-picker .poster-back{margin-bottom:14px}
+      #poster-picker .tmdb-it{background:transparent;text-align:left;width:100%;border:0;border-bottom:1px solid var(--l);color:var(--t)}
+      #poster-picker .tmdb-it:hover{background:var(--c)}
+      #poster-picker .tmdb-it small{display:-webkit-box;overflow:hidden;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
       @media(max-width:500px){
         .poster-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
         .poster-list{padding:13px}
@@ -7422,6 +7432,7 @@ function tmdbAutoTrailer(item, selected = null, force = false, onWarm = null, ca
 // Guardamos solo rutas devueltas por TMDB y solo durante la edición.
 // Las alternativas no se copian a la biblioteca ni a Supabase.
 const editorPosters = new WeakMap();
+const posterLinks = new WeakMap();
 const posterUrl = (path, size='w500') => 'https://image.tmdb.org/t/p/'+size+path;
 function posterPaths(data) {
   const valid = path => typeof path==='string' && /^\/[\w-]+\.(?:jpe?g|png|webp)$/i.test(path);
@@ -7435,6 +7446,7 @@ function posterPaths(data) {
 }
 
 function setInitialPoster(item, data, sameItem) {
+  posterLinks.delete(item);
   const paths = posterPaths(data);
   editorPosters.set(item, {id:String(item.tmdbId), type:item.type, paths});
   if (!sameItem || !item.cover) item.cover = paths.length ? posterUrl(paths[0]) : '';
@@ -7458,6 +7470,7 @@ function viewPoster() {
   $('#vw').innerHTML = `<img src="${E(ed.cover)}" alt="${E(ed.title)}">`;
 }
 function clearPoster() {
+  posterLinks.delete(ed);
   ed.cover = '';
   paintEditorPoster();
   showPosterMenu(false);
@@ -7487,9 +7500,15 @@ function openPosterPicker() {
     <button class="x" type="button" aria-label="Cerrar portadas" autofocus>✕</button>
   </header>
   <div class="poster-list">
+    <form class="poster-search" hidden>
+      <input type="search" aria-label="Buscar título en TMDB" value="${E(title)}" placeholder="Título original o en español" required>
+      <button type="submit">Buscar</button>
+    </form>
+    <button type="button" class="poster-back" hidden>← Volver a los resultados</button>
+    <p class="poster-status" role="status"></p>
+    <div class="poster-results" hidden></div>
     <div class="poster-grid"></div>
     <button type="button" class="poster-more" hidden>Ver más portadas</button>
-    <p class="poster-status" role="status"></p>
     <button class="poster-retry" type="button" hidden>Reintentar</button>
   </div>`;
   $('#m').appendChild(dialog);
@@ -7545,6 +7564,7 @@ function openPosterPicker() {
         button.onclick = () => {
           if (!current()) return;
           item.cover = posterUrl(path);
+          if (!linked) posterLinks.set(item,{type:item.type,title,id:picked,cover:item.cover});
           paintEditorPoster();
           dialog.close();
         };
@@ -7555,32 +7575,107 @@ function openPosterPicker() {
     more.onclick = addPage;
     addPage();
   }
-  async function load() {
+  // Elegir una coincidencia solo enseña sus carteles. El vínculo se propone
+  // al elegir uno y se guarda únicamente al pulsar Guardar en la ficha.
+  const type = item.type==='s' ? 'tv' : 'movie';
+  const form = dialog.querySelector('.poster-search');
+  const input = form.querySelector('input');
+  const results = dialog.querySelector('.poster-results');
+  const back = dialog.querySelector('.poster-back');
+  const validId = id => /^[1-9]\d*$/.test(id);
+  const previous = posterLinks.get(item);
+  let picked = previous?.type===item.type && previous.title===title ? previous.id : null;
+  let candidates = [];
+  let retryAction = () => load(true);
+  function unavailable() {
+    if (!navigator.onLine) return 'Sin conexión. Comprueba tu conexión a internet e inténtalo de nuevo.';
+    if (Date.now()<watchRetryAt) return 'TMDB ha limitado las consultas. Vuelve a intentarlo en unos segundos.';
+    return 'No se ha podido consultar TMDB. Vuelve a intentarlo.';
+  }
+  function showCandidates(rows) {
+    candidates = rows;
+    results.replaceChildren();
+    grid.replaceChildren();
+    back.hidden = more.hidden = true;
+    form.hidden = false;
+    results.hidden = false;
+    form.querySelector('button').disabled = false;
+    const label = type==='tv' ? 'la serie' : 'la película';
+    status(!rows.length ? 'Sin resultados. Prueba con el título original.' :
+      rows.length>1 ? 'Hay varias coincidencias. Elige '+label+' para ver sus portadas.' :
+      'Confirma '+label+' para ver sus portadas.');
+    for (const row of rows) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'tmdb-it';
+      const name = row.title || row.name || '';
+      const original = row.original_title || row.original_name;
+      const year = (row.release_date || row.first_air_date || '').slice(0,4);
+      const detail = [year,original && original!==name ? original : '',row.overview].filter(Boolean).join(' · ');
+      const path = posterPaths({poster_path:row.poster_path})[0];
+      button.innerHTML = (path ? '<img loading="lazy" alt="" src="'+posterUrl(path,'w92')+'">' : '<span class="tmdb-ph"></span>')+
+        '<span class="tmdb-tx"><b>'+E(name)+'</b><small>'+E(detail || 'TMDB '+row.id)+'</small></span>';
+      button.onclick = () => loadPosters(row.id);
+      results.appendChild(button);
+    }
+    if (rows.length) results.firstElementChild.focus({preventScroll:true});
+  }
+  async function searchTitles() {
+    const query = input.value.trim();
+    if (!query || form.querySelector('button').disabled) return;
+    form.hidden = false;
+    results.replaceChildren();
+    input.readOnly = true;
+    form.querySelector('button').disabled = true;
+    retryAction = searchTitles;
+    status('Buscando en TMDB…');
+    const data = await catalogueRequest('search/multi?query='+encodeURIComponent(query)+'&language=es-ES',false,true);
+    if (!current()) return;
+    form.querySelector('button').disabled = false;
+    input.readOnly = false;
+    if (!Array.isArray(data?.results)) return status(unavailable(),true);
+    const rows = data.results.filter(x=>x?.media_type===type && validId(x.id) && (x.title || x.name));
+    const sameYear = x => !!item.year && (x.release_date || x.first_air_date || '').slice(0,4)===String(item.year);
+    showCandidates(rows.sort((a,b)=>Number(sameYear(b))-Number(sameYear(a))));
+  }
+  form.onsubmit = event => { event.preventDefault(); searchTitles(); };
+  back.onclick = () => showCandidates(candidates);
+  async function load(fresh=false) {
     if (!TMDB_API) return status('No está disponible el catálogo de TMDB para elegir una portada.');
     if (linked && title!==item.title.trim()) return status('Selecciona el nuevo título en el buscador antes de cambiar la portada.');
-    const type = item.type==='s' ? 'tv' : 'movie';
+    if (picked || linked) return loadPosters(picked || item.tmdbId,fresh);
     status('Buscando portadas…');
-    const id = linked ? item.tmdbId : (await matchTmdbTitle({...item,title}))?.id;
+    const matches = await tmdbTitleMatches({...item,title},false,fresh);
     if (!current()) return;
-    if (!/^[1-9]\d*$/.test(id)) return status('No se ha podido identificar el título. Selecciónalo en el buscador de la ficha.',true);
+    if (matches?.length===1) return loadPosters(matches[0].id,fresh);
+    if (matches?.length>1) return showCandidates(matches);
+    if (!navigator.onLine || Date.now()<watchRetryAt) return status(unavailable(),true);
+    // El buscador general permite recuperar traducciones, fechas distintas
+    // y títulos para los que la consulta específica no está disponible.
+    return searchTitles();
+  }
+  async function loadPosters(id,fresh=false) {
+    if (!current() || !validId(id)) return;
+    picked = id;
+    form.hidden = results.hidden = true;
+    back.hidden = true;
+    retryAction = () => loadPosters(id,true);
+    status('Buscando portadas…');
     const cached = editorPosters.get(item);
     const prior = cached?.type===item.type && cached.id===String(id) ? cached : null;
-    if (prior?.complete) return display(prior.paths);
-    const data = await catalogueRequest(type+'/'+id+'?append_to_response=images');
+    if (prior?.complete && !fresh) { back.hidden = !candidates.length; return display(prior.paths); }
+    const data = await catalogueRequest(type+'/'+id+'?append_to_response=images',false,fresh);
     if (!current()) return;
+    back.hidden = !candidates.length;
     const valid = data && (data.id==null || String(id)===String(data.id)) &&
       (Array.isArray(data.images?.posters) || !!data.poster_path);
     const paths = [...new Set([...(prior?.paths || []), ...(valid ? posterPaths(data) : [])])];
-    if (!valid && !paths.length) return status('No se han podido consultar las portadas de TMDB.',true);
+    if (!valid && !paths.length) return status(unavailable(),true);
     editorPosters.set(item, {type:item.type, id:String(id), paths, complete:paths.length>0 && !!valid});
     display(paths);
     if (!valid) status('No se pudieron consultar todas las portadas.',true);
   }
-  retry.onclick = () => {
-    const cache = editorPosters.get(item);
-    if (cache) cache.complete = false;
-    load();
-  };
+  retry.onclick = () => retryAction();
   load();
 }
 
@@ -8258,6 +8353,8 @@ async function sv() {
     return toast('Elige el estado de la película antes de guardar');
   }
   const item=JSON.parse(JSON.stringify(ed));
+  const link=posterLinks.get(ed);
+  if (link && link.type===item.type && link.title===item.title.trim() && link.cover===item.cover) item.tmdbId=link.id;
   if (item.type==='s') item.st=seriesStatus(item);
   for (const k of ['ca','dr','gr','tmdbPosters','_trIdx','_badYt','_badMp4']) delete item[k];
   const wasNew=!item.id;
