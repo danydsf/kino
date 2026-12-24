@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v89.4 · "Novedades", corrección de errores y mejoras';
+const VER = 'v90 · Diseño de ficha de película actualizado';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -61,8 +61,8 @@ const emptySocialState = () => ({
 let social = emptySocialState();
 let socialUsersById = {};
 let socialSearchTimer = null;
-let friendView = null; // Las estadísticas usan las "Valoradas", "Pendientes" tiene su propia lista y filtros.
-let pendingFriendReviews = []; // Reseñas cargadas para el post-guardado
+let friendView = null; // Las estadísticas usan las valoradas. Pendientes tiene su propia lista y filtros.
+let pendingFriendReviews = []; // reseñas cargadas para el modal post-guardado
 let currentFriendItem = null;
 
 const SORT_OPTS = [
@@ -799,7 +799,7 @@ function canOpenSocialProfile(id) {
   return getFollowRelation(id) === 'accepted' || social.followers.some(x => x.userId === id);
 }
 
-// Una cuenta privada debe haber aceptado la solicitud, aunque ya nos siga
+// Una cuenta privada debe haber aceptado nuestra solicitud, aunque ya nos siga.
 function canReadFriendRatings(id) {
   return getFollowRelation(id) === 'accepted' ||
     (socialUsersById[id]?.isPrivate === false &&
@@ -822,7 +822,7 @@ async function fetchSocialRows(uid, state) {
     try {
       batch = await sbRest(`${path}&limit=${limit}&offset=${rows.length}`);
     } catch (e) {
-      // Las instalaciones anteriores a v58 aún consultan las dos tablas por separado
+      // Las instalaciones anteriores a v58 aún consultan las dos tablas por separado.
       if (path === legacy || !missingSocialRpc(e)) throw e;
       path = legacy;
       rows = [];
@@ -1590,7 +1590,7 @@ function newsContent() {
   if (error) return `<div class="k-news-empty"><p role="status">${E(error)}</p><button class="sm" onclick="openNews(news)">Reintentar</button></div>`;
   if (loading && !items.length) return '<p class="k-news-empty" role="status">Cargando novedades…</p>';
   if (!items.length) return getAcceptedFollowingIds().length
-    ? '<p class="k-news-empty">Aún no hay películas valoradas por tus seguidos.</p>'
+    ? '<p class="k-news-empty">Aún no hay películas valoradas por tus amigos.</p>'
     : '<div class="k-news-empty"><p>Sigue a otros cinéfilos para ver sus últimas películas.</p><button class="sm" onclick="openAccountTab()">Buscar cinéfilos</button></div>';
   const today=new Date(),yesterday=new Date();
   yesterday.setDate(today.getDate()-1);
@@ -1628,6 +1628,7 @@ function renderNews() {
       <h1 id="news-title" tabindex="-1">Novedades</h1>
       <button type="button" class="soc-ico-btn" id="news-refresh" aria-label="Actualizar novedades" onclick="openNews({origin:news.origin,limit:news.limit})">${accountIcons.sync}</button>
     </div>
+    <div class="news-caption">Películas que han visto tus amigos</div>
     <div id="news-items"></div>
   </section>`;
 }
@@ -2325,6 +2326,7 @@ async function activateUser(user, skipPull = false) {
 }
 
 async function logoutUser() {
+  if (movieSheet) cl();
   clearTrailerWarmup();
   trailerJobs.clear();
   trailerMemo.clear();
@@ -3874,6 +3876,94 @@ function ISTY() {
 
       .tr-store{display:flex;justify-content:flex-end;margin:-5px 0 8px}
       .tr-store img{height:30px;width:auto;display:block}
+      /* v90. Ficha de lectura de la biblioteca personal. */
+      html.kd-lock{overflow:hidden;overscroll-behavior:none}
+      #m.kd-modal:not(:empty),#vw:not(:empty){top:0;left:0;right:0;bottom:0}
+      #m.kd-modal:not(:empty){overscroll-behavior:contain}
+      #m.kd-reading{background:var(--bg);color:var(--t);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+      #m .kd-sheet.sh{
+        --edge:max(17px,env(safe-area-inset-left,0px),env(safe-area-inset-right,0px));
+        max-width:860px;margin:0 auto;border-radius:0;min-height:100%;
+        padding:0 0 calc(25px + env(safe-area-inset-bottom,0px));background:var(--bg)
+      }
+      .kd-hero{position:relative;isolation:isolate;width:100%;height:calc(68px + env(safe-area-inset-top,0px));background:var(--bg);color:var(--t)}
+      .kd-hero.kd-wide{height:clamp(196px,66vw,440px);height:clamp(196px,min(66vw,51dvh),440px);background:#09090a;color:#fff}
+      #m .kd-hero .cvr{position:absolute;top:0;left:0;right:0;bottom:0;height:100%;display:block;max-width:none;padding:0;width:100%;margin:0}
+      #m .kd-hero .trw{position:relative;margin:0;width:100%;height:100%;max-width:none;min-height:0;max-height:none;border-radius:0;background:#111}
+      #m .kd-hero .trw>img,#m .kd-hero .trw>video,#m .kd-hero .trw>iframe{top:0;left:0;right:0;bottom:0}
+      #m .kd-hero .trw>video{object-fit:contain}
+      #m .kd-hero .trw>.tr-soft{filter:blur(16px);transform:scale(1.11);opacity:.52}
+      .kd-wide::after{content:"";position:absolute;top:0;left:0;right:0;bottom:-1px;z-index:1;pointer-events:none;background:linear-gradient(to bottom,#0006,transparent 34%,transparent 75%,var(--bg))}
+      .kd-actions{position:absolute;z-index:2;display:flex;align-items:center;justify-content:space-between;pointer-events:none;left:var(--edge);right:var(--edge);top:calc(10px + env(safe-area-inset-top,0px))}
+      .kd-round,#m .kd-hero #tr-sound,#m .kd-cancel{border:0;display:inline-flex;justify-content:center;align-items:center;background:var(--c);color:var(--t);font:inherit;font-weight:600;font-size:15px;cursor:pointer;min-height:44px;min-width:44px;border-radius:50%;padding:0;pointer-events:auto}
+      .kd-round svg{flex:none}
+      .kd-wide .kd-round,#m .kd-wide #tr-sound,#vw .kd-round{background:rgba(22,22,25,.72);color:#fff;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+      .kd-round:active,#kd-poster:active,#m .kd-cancel:active{opacity:.76}
+      .kd-sheet button,.kd-sheet a,#m .kd-cancel{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+      #m #kd-edit,#m .kd-cancel{border-radius:23px;padding:0 16px}
+      #kd-edit svg{margin-right:7px;width:17px;height:17px}
+      #m .kd-cancel{width:auto;height:auto;font-size:14px;background:var(--l)}
+      #m.kd-modal:not(.kd-reading)>.sh{margin-top:max(6vh,env(safe-area-inset-top,0px))}
+      #m .kd-hero #tr-sound{position:absolute;z-index:2;right:var(--edge);bottom:22px}
+      #m .kd-hero #tr-sound[hidden]{display:none}
+      #vw .kd-dismiss{position:absolute;right:max(16px,env(safe-area-inset-right,0px));top:calc(12px + env(safe-area-inset-top,0px));z-index:1}
+      .kd-content{position:relative;padding:0 var(--edge)}
+      .kd-summary{display:flex;align-items:flex-start;min-width:0;margin:6px 0 20px}
+      #kd-poster{width:clamp(89px,29vw,166px);aspect-ratio:2/3;padding:0;margin:0 clamp(12px,4vw,25px) 0 0;border-radius:12px;flex:none;cursor:zoom-in;display:block;position:relative;overflow:hidden;background:var(--c);border:1px solid #8886}
+      #kd-poster img{display:block;width:100%;height:auto;aspect-ratio:2/3;object-fit:cover}
+      .kd-wide+.kd-content #kd-poster{margin-top:calc(-1 * clamp(39px,12vw,76px))}
+      .kd-description{min-width:0;flex:1;align-self:center;overflow-wrap:anywhere}
+      #m .kd-description h2{margin:0;font-size:clamp(22px,6.45vw,36px);line-height:1.09;letter-spacing:-.043em;font-weight:740;text-wrap:balance}
+      .kd-description p{margin:6px 0 0;font-size:clamp(14px,3.8vw,16px);color:var(--b);line-height:1.36}
+      .kd-facts{display:flex;align-items:center;flex-wrap:wrap;row-gap:5px;margin-top:12px;font-size:clamp(13px,3.6vw,16px)}
+      .kd-rating,.kd-status{display:inline-flex;align-items:center}
+      .kd-rating{margin:0 10px 0 0}
+      .kd-rating b{font-size:clamp(26px,7vw,37px);letter-spacing:-.045em;line-height:1.08;margin-right:8px;font-variant-numeric:tabular-nums}
+      .kd-rating span{color:var(--b);white-space:nowrap}
+      .kd-status{white-space:nowrap}
+      .kd-rating+.kd-status{padding-left:11px;border-left:1px solid var(--m)}
+      .kd-status svg{margin-right:5px}
+      #m .kd-section{margin:0;padding:17px 0 18px;border:0;border-top:1px solid var(--l);border-radius:0;background:transparent}
+      #m .kd-section h3,#m .kd-section .wp-head strong{font:inherit;font-size:clamp(18px,4.8vw,22px);font-weight:680;line-height:1.25;letter-spacing:-.025em;margin:0}
+      #m .kd-section .wp-head{font-size:13px}
+      #m .kd-section .wp-head a{min-height:34px}
+      #m .kd-section .wp-head strong span{color:var(--m);font-size:.77em;font-weight:450;letter-spacing:0}
+      #m .kd-section .wp-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px 10px;margin-top:11px}
+      #m .kd-section .wp-service{display:flex;align-items:center;justify-content:flex-start;background:none;box-shadow:none;width:100%;height:auto;min-height:44px;aspect-ratio:auto;line-height:1.22;border-radius:8px}
+      #m .kd-brand{position:relative;display:grid;place-items:center;flex:none;margin-right:9px;width:38px;height:38px;border-radius:10px;background:var(--l);overflow:hidden}
+      .kd-brand:empty::before{content:attr(data-initial)}
+      #m .kd-brand img{top:0;left:0}
+      .kd-brand+span{min-width:0;overflow-wrap:anywhere}
+      .kd-brand+span b{display:block;font-size:15px;font-weight:550;letter-spacing:-.02em}
+      .kd-brand+span small{display:block;margin-top:3px;color:var(--m);font-size:12px;font-weight:450}
+      #m .kd-people{display:flex;list-style:none;padding:3px 0 6px;margin:11px 0 -4px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:var(--l) transparent}
+      .kd-people li{scroll-snap-align:start;flex:0 0 min(33.333%,136px);min-width:0;font-size:clamp(13px,3.52vw,15px);text-align:center;line-height:1.2;overflow-wrap:anywhere;letter-spacing:-.02em}
+      .kd-people li b{font-weight:600;display:block;padding-inline:2px}
+      .kd-people small{display:block;font-size:13px;margin-top:4px;color:var(--m)}
+      .kd-face{position:relative;display:grid;place-items:center;width:clamp(68px,21vw,100px);height:clamp(68px,21vw,100px);border-radius:50%;overflow:hidden;margin:0 auto 10px;color:var(--b);background:var(--c);border:1px solid var(--l);font-weight:540;font-size:22px}
+      .kd-face img{position:absolute;top:0;left:0;display:block;width:100%;height:100%;object-fit:cover;object-position:50% 25%;filter:grayscale(100%)}
+      .kd-review p{margin:9px 0 0;font-size:16px;line-height:1.48;color:var(--t);white-space:pre-wrap;overflow-wrap:anywhere}
+      .kd-media-links:not(:empty){margin:0 0 15px}
+      #m .kd-media-links>*{margin:4px 0}
+      .kd-sheet :focus-visible,#m .kd-cancel:focus-visible,#vw .kd-dismiss:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+      @media(min-width:700px){
+        #m .kd-sheet.sh{--edge:28px}
+        #m .kd-section .wp-list{grid-template-columns:repeat(3,minmax(0,1fr))}
+        #m.kd-reading{background:var(--c)}
+        #m .kd-sheet{min-height:100vh}
+        .kd-summary{margin-bottom:26px}
+        .kd-review p{font-size:17px}
+      }
+      @media(max-width:375px){
+        #m .kd-sheet.sh{--edge:13px}
+        #m .kd-cancel{padding:0 12px}
+        .kd-rating{margin-right:7px}
+        .kd-rating+.kd-status{padding-left:7px}
+        .kd-rating b{font-size:25px;margin-right:6px}
+        .kd-status svg{width:16px;margin-right:3px}
+        #m .kd-brand{width:33px;height:33px;margin-right:7px}
+        .kd-brand+span b{font-size:14px}
+      }
       .wp-box:empty{display:none}
       .wp-box{margin:12px 0 14px;padding:12px 13px;background:var(--c);border-radius:14px;border:1px solid var(--l);color:var(--t);font-size:13px}
       .wp-head,.wp-list{display:flex;align-items:center}
@@ -4547,6 +4637,13 @@ document.addEventListener('keydown',e=>{
   else if ($('#soc-ov')) closeSocConfirmModal();
   else if ($('#bk-ov')) closeBackupModal();
   else if ($('#del-ov')) closeDeleteModal();
+  else if (movieSheet && !e.defaultPrevented && !savingEditor) {
+    if ($('#vw .kd-dismiss')) dismissMoviePoster();
+    else if ($('#vw img')) { $('#vw').replaceChildren(); $('#pv')?.focus({preventScroll:true}); }
+    else if (readingMovie()) cl();
+    else if (!$('#poster-picker') && !$('#gm') && !$('#tm') && $('#pm')?.style.display!=='block'
+      && !e.target.closest('input,textarea,select,[contenteditable]')) cancelSavedMovie();
+  }
   else if (curUser && tab==='settings' && !$('#m').children.length) showSettings(false);
 });
 
@@ -5814,6 +5911,8 @@ function renderWatch(target, item, entry, type, id, services, links) {
   target.innerHTML='<div class="wp-head"><strong>Dónde ver · España</strong><a href="'+E(via)+'" target="_blank" rel="noopener noreferrer" aria-label="'+label+'">JustWatch '+shelfIcon('<path d="M5 19 19 5M6 5h13v13"/>',12)+'</a></div>'+
     (services.length ? '<div class="wp-list"></div>' :
       '<div class="wp-empty"><span>'+message+'</span><button type="button" class="wp-retry">'+(entry?'Actualizar':'Reintentar')+'</button></div>');
+  const reader=target.classList.contains('kd-section');
+  if (reader) target.querySelector('.wp-head strong').innerHTML='Dónde ver <span>España</span>';
   if (!services.length) {
     target.querySelector('.wp-retry').onclick=()=>showWatch(target,item,true);
     return;
@@ -5839,6 +5938,7 @@ function renderWatch(target, item, entry, type, id, services, links) {
       img.src = base + logos.shift();
       anchor.append(img);
     }
+    if (reader) labelMovieService(anchor,service);
     list.append(anchor);
   }
   const update = data => {
@@ -6568,7 +6668,7 @@ function trailerStoreLink(cvr, href) {
   badge.src = 'https://tools.applemediaservices.com/api/badges/watch-on-apple-tv/badge/es-es?size=250x83';
   link.append(badge);
   row.append(link);
-  cvr.after(row);
+  attachTrailerInfo(cvr,row);
 }
 
 // Cada cuenta elige cómo proceder si no se encuentra un vídeo directo.
@@ -6666,7 +6766,7 @@ function trailerNote(cvr, text, action, fn) {
     note = document.createElement('div');
     note.id = 'tr-note';
     note.className = 'tr-note';
-    cvr.after(note);
+    attachTrailerInfo(cvr,note);
   }
   note.textContent = text;
   if (action) {
@@ -6901,6 +7001,10 @@ async function startInlineTrailer(item, host, cvr, choice) {
 
 
 function mountTrailerSlot(item) {
+  try { return populateTrailerSlot(item); }
+  finally { if (readingMovie()) movieMediaLayout(); }
+}
+function populateTrailerSlot(item) {
   const cvr = $('#m .cvr');
   if (!cvr || !item || ed !== item) return;
   if (inlineRun?.item === item && inlineRun.host.isConnected) {
@@ -6928,6 +7032,7 @@ function mountTrailerSlot(item) {
   host.className = 'trw';
   const moved = host.parentNode !== cvr;
   if (moved) cvr.appendChild(host);
+  if (readingMovie()) cvr.parentElement.classList.add('kd-wide');
   if (!host.dataset.ready && (image || item.cover)) {
     const still = host.querySelector('img') || document.createElement('img');
     still.alt = '';
@@ -6936,7 +7041,7 @@ function mountTrailerSlot(item) {
       if (still.getAttribute('src') !== item.cover && item.cover) {
         still.className = 'tr-soft';
         still.src = item.cover;
-      } else still.remove();
+      } else { still.remove(); if (readingMovie()) movieMediaLayout(); }
     };
     if (still.getAttribute('src') !== (image || item.cover)) still.src = image || item.cover;
     if (!still.parentNode) host.prepend(still);
@@ -7123,7 +7228,7 @@ async function catalogMenu(menu,kind) {
 async function identifyLegacyItem(item) {
   const title=item.title, type=tmdbKind(item);
   const current=()=>ed===item && !catalogKey(item) && !tmdbSelection && item.title===title &&
-    $('#ft')?.value.trim()===title.trim() && tmdbKind(item)===type;
+    (readingMovie() || $('#ft')?.value.trim()===title.trim()) && tmdbKind(item)===type;
   const cover=String(item.cover || '').match(/^https?:\/\/image\.tmdb\.org\/t\/p\/(?:w\d+|original)(\/[\w-]+\.(?:jpe?g|png|webp))(?:[?#].*)?$/i)?.[1];
   const wiki=/^Q\d+$/.test(item.trWikiId) ? item.trWikiId : '';
   const backdrop=item.trBackdrop;
@@ -7154,7 +7259,8 @@ async function identifyLegacyItem(item) {
   }
   if (!current()) return;
   item.tmdbId=hit.id;
-  syncEditorType();
+  if (readingMovie()) moviePortraits(item);
+  else syncEditorType();
 }
 
 // Una ficha elegida en TMDB conserva su tipo. Otra búsqueda puede sustituirla.
@@ -7737,7 +7843,205 @@ async function openPosterPicker() {
 
 // ===== Fin integración TMDB + Tráiler =====
 
+// v90. Las películas personales se consultan primero. El editor trabaja sobre una copia.
+let movieSheet = null;
+const readingMovie = () => movieSheet !== null && !movieSheet.editing;
+function beginMovieSheet(item) {
+  const panel=$('#m');
+  movieSheet = {id:item.id, owner:curUser?.id, editing:false, from:document.activeElement,
+    background:[...document.querySelectorAll('#h,#v,#nv,.sample-bar')].filter(el=>!el.inert)};
+  for (const el of movieSheet.background) el.inert=true;
+  document.documentElement.classList.add('kd-lock');
+  panel.classList.add('kd-modal');
+  panel.setAttribute('role','dialog');
+  panel.setAttribute('aria-modal','true');
+  panel.setAttribute('aria-label','Ficha de película');
+}
+function releaseMovieSheet() {
+  if (!movieSheet) return;
+  const panel=$('#m'), old=movieSheet;
+  movieSheet=null;
+  document.documentElement.classList.remove('kd-lock');
+  panel.classList.remove('kd-modal','kd-reading');
+  for(const name of ['role','aria-modal','aria-label']) panel.removeAttribute(name);
+  for(const el of old.background) el.inert=false;
+  if (old.from?.isConnected) old.from.focus({preventScroll:true});
+}
+
+function editSavedMovie() {
+  if (!readingMovie() || !ed || movieSheet.owner!==curUser?.id || savingEditor) return;
+  movieSheet.editing=true;
+  const panel=$('#m');
+  panel.classList.remove('kd-reading');
+  panel.setAttribute('aria-label','Editar película');
+  panel.scrollTop=0;
+  E2();
+  $('#kd-cancel')?.focus({preventScroll:true});
+}
+function cancelSavedMovie() {
+  if (!movieSheet?.editing || savingEditor) return;
+  const {id,owner}=movieSheet;
+  cl();
+  if (owner===curUser?.id && D.some(x=>x.id===id && x.type==='m')) op(id);
+}
+
+function moviePeople(item) {
+  const people=[],seen=new Set();
+  function add(name,kind) {
+    name=String(name||'').trim();
+    const key=kind+'|'+name.toLocaleLowerCase('es');
+    if (!name || seen.has(key)) return;
+    seen.add(key);
+    people.push({name,kind});
+  }
+  String(item.dir||'').split('/').forEach(name=>add(name,'d'));
+  if (Array.isArray(item.act) && item.act.length) {
+    for(const a of item.act) add(typeof a==='string'?a:a?.n,'a');
+  } else String(item.cast||'').split(',').forEach(name=>add(name,'a'));
+  return people;
+}
+function moviePeopleMarkup(item) {
+  const people=moviePeople(item);
+  if (!people.length) return '';
+  const rows=people.map(({name,kind})=>{
+    const parts=name.split(/\s+/);
+    const initials=(parts[0][0]+(parts.length>1?parts[parts.length-1][0]:'')).toLocaleUpperCase('es');
+    return `<li><span class="kd-face" aria-hidden="true" data-credit="${kind}" data-name="${E(name)}">${E(initials)}</span><b>${E(name)}</b><small>${kind==='d'?'Dirección':'Reparto'}</small></li>`;
+  }).join('');
+  return `<section class="kd-section"><h3 id="kd-people-title">Dirección y reparto</h3>
+    <ul class="kd-people" tabindex="0" aria-labelledby="kd-people-title">${rows}</ul></section>`;
+}
+
+async function moviePortraits(item) {
+  const strip=$('#m .kd-people');
+  if (!strip || !TMDB_API || !catalogKey(item) || !navigator.onLine) return;
+  const credits=await statCredits(item);
+  if (!credits || ed!==item || !strip.isConnected || !readingMovie()) return;
+  for (const face of strip.querySelectorAll('.kd-face')) {
+    const path=credits[face.dataset.credit]?.get(face.dataset.name.toLocaleLowerCase('es'));
+    if (!path) continue;
+    const img=new Image();
+    img.alt='';
+    img.loading='lazy';
+    img.decoding='async';
+    img.onerror=()=>img.remove();
+    img.src='https://image.tmdb.org/t/p/w185'+path;
+    face.append(img);
+  }
+}
+
+function openMoviePoster() {
+  if (!readingMovie() || !ed?.cover) return;
+  const viewer=$('#vw');
+  const img=new Image();
+  img.src=ed.cover;
+  img.alt='Portada de '+ed.title;
+  const close=document.createElement('button');
+  close.type='button';
+  close.className='kd-round kd-dismiss';
+  close.setAttribute('aria-label','Cerrar portada');
+  close.innerHTML=shelfIcon('<path d="M6 6l12 12M6 18 18 6"/>');
+  viewer.replaceChildren(img,close);
+  viewer.setAttribute('role','dialog');
+  viewer.setAttribute('aria-label','Portada ampliada');
+  viewer.setAttribute('aria-modal','true');
+  $('#m').inert=true;
+  close.focus({preventScroll:true});
+}
+function dismissMoviePoster() {
+  const viewer=$('#vw');
+  if (!viewer.querySelector('.kd-dismiss')) return;
+  viewer.replaceChildren();
+  for (const key of ['role','aria-modal','aria-label']) viewer.removeAttribute(key);
+  $('#m').inert=false;
+  $('#kd-poster')?.focus({preventScroll:true});
+}
+// El visor de portadas existente se cierra al tocar cualquier punto.
+$('#vw').addEventListener('click',dismissMoviePoster,true);
+
+function movieReadView(item) {
+  const panel=$('#m');
+  clearPaneTabs(panel);
+  panel.classList.add('kd-reading');
+  const meta=[item.year,genreText(item)].filter(Boolean).join(' · ');
+  const status=item.st==='p'?'Pendiente':item.st==='w'?'Viendo':'Vista';
+  const mark=status==='Vista'?'<path d="m4 12 5 5L20 6"/>':status==='Viendo'?'<circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4Z"/>':'<path d="M6 3h12v18l-6-4-6 4Z"/>';
+  const rated=item.score!=null && Number.isFinite(item.score);
+  const review=String(item.rev||'').trim();
+  const cover=item.cover?`<button type="button" id="kd-poster" onclick="openMoviePoster()" aria-label="Ampliar portada"><img alt="" src="${E(item.cover)}"></button>`:'';
+  const score=rated?`<div class="kd-rating"><b>${fm(item.score)}</b><span>Tu nota</span></div>`:'';
+  const state=`<span class="kd-status">${shelfIcon(mark,19)}${status}</span>`;
+  panel.innerHTML=`<article class="sh kd-sheet">
+    <div class="kd-hero">
+      <div class="cvr"></div>
+      <div class="kd-actions">
+        <button type="button" id="kd-close" class="kd-round" onclick="cl()" aria-label="Cerrar ficha">${shelfIcon('<path d="M6 6l12 12M6 18 18 6"/>',22)}</button>
+        <button type="button" id="kd-edit" class="kd-round" onclick="editSavedMovie()">${accountIcons.edit}Editar</button>
+      </div>
+      <button type="button" id="tr-sound" class="kd-round" hidden></button>
+    </div>
+    <div class="kd-content">
+      <div class="kd-summary">
+        ${cover}
+        <div class="kd-description">
+          <h2>${E(item.title)}</h2>
+          ${meta?`<p>${E(meta)}</p>`:''}
+          <div class="kd-facts">${score}${state}</div>
+        </div>
+      </div>
+      <div class="kd-media-links"></div>
+      <section class="wp-box kd-section" aria-label="Dónde ver"></section>
+      ${moviePeopleMarkup(item)}
+      ${review?`<section class="kd-section kd-review"><h3>Tu reseña</h3><p>${E(review)}</p></section>`:''}
+    </div>
+  </article>`;
+  const poster=$('#kd-poster');
+  if(poster) {
+    const img=poster.querySelector('img');
+    img.onerror=()=>poster.remove();
+    if(img.complete && !img.naturalWidth) poster.remove();
+  }
+  panel.scrollTop=0;
+  $('#kd-close').focus({preventScroll:true});
+  trailerSession(item).muted=true;
+  mountTrailerSlot(item);
+  movieMediaLayout();
+  showWatch(panel.querySelector('.wp-box'),item);
+  moviePortraits(item);
+}
+
+// Con un tráiler o un fondo confirmado, la cabecera ocupa el ancho de la pantalla.
+// Si no hay medios se conserva una cabecera compacta, sin un reproductor vacío.
+function movieMediaLayout() {
+  const hero=$('#m .kd-hero');
+  if (!hero) return;
+  const host=hero.querySelector('.trw');
+  const available=!!host && (host.hasAttribute('data-tap') || !!host.querySelector('video,iframe,img'));
+  hero.classList.toggle('kd-wide',available);
+}
+function attachTrailerInfo(cvr,row) {
+  const links=$('#m .kd-media-links');
+  if (links) links.append(row);
+  else cvr.after(row);
+}
+
+function labelMovieService(anchor,service) {
+  const icon=document.createElement('span');
+  icon.className='kd-brand';
+  icon.dataset.initial=service.name[0];
+  while(anchor.firstChild) icon.appendChild(anchor.firstChild);
+  const text=document.createElement('span'), name=document.createElement('b'), kinds=document.createElement('small');
+  name.textContent=service.name;
+  kinds.textContent=service.kinds.map(k=>watchLabels[k]).filter(Boolean).join(' · ');
+  text.append(name,kinds);
+  anchor.append(icon,text);
+}
+
+
 function op(id) {
+  const saved=id ? D.find(x=>x.id==id) : null;
+  if (id && !saved) return toast('Esta ficha ya no está en la biblioteca');
+  if (movieSheet) cl();
   clearTimeout(tmdbTimer);
   tmdbSelection = null;
   clearTimeout(warmIntent);
@@ -7746,7 +8050,8 @@ function op(id) {
   closeFilters();
   $('#m').scrollTop = 0;
   if (id) {
-    ed = JSON.parse(JSON.stringify(D.find(x => x.id == id)));
+    ed = JSON.parse(JSON.stringify(saved));
+    delete ed.cd;
     if (ed.type === 'm') {
       // Fichas antiguas con nota en texto o sin estado explícito.
       if (typeof ed.score === 'string') ed.score = n(ed.score);
@@ -7770,7 +8075,10 @@ function op(id) {
     }
     tmdbAutoTrailer(ed);
   }
-  E2();
+  if (id && ed.type==='m') {
+    beginMovieSheet(ed);
+    movieReadView(ed);
+  } else E2();
   if (id && TMDB_API && !catalogKey(ed)) {
     const item=ed;
     const recovery=identifyLegacyItem(item).catch(()=>{}).finally(()=>legacyLinks.delete(item));
@@ -8026,7 +8334,7 @@ ${x.id ? '' : `<div class="media-type" role="group" aria-label="Tipo de título"
   <button type="button" class="chip${x.type==='s'?' on':''}" data-type="s" data-view="s">Serie</button>
 </div>`}
 <div class="feature-head">
-<div class="hd"><button type="button" id="tr-sound" hidden></button><button type="button" aria-label="Cerrar ficha" class="x" onclick="cl()">✕</button></div>
+<div class="hd"><button type="button" id="tr-sound" hidden></button>${movieSheet?.editing ? '<button type="button" id="kd-cancel" class="kd-cancel" onclick="cancelSavedMovie()">Cancelar</button>' : '<button type="button" aria-label="Cerrar ficha" class="x" onclick="cl()">✕</button>'}</div>
 <div class="feature-info tmdb-w"><textarea id="ft" class="ttl" rows="1" placeholder="Título" oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px';tmdbSearch(this.value)" onkeydown="if(event.key=='Enter'){event.preventDefault();$('#tmdb-dd').style.display='none';this.blur()}else if(event.key=='Escape'){$('#tmdb-dd').style.display='none'}">${E(x.title)}</textarea><div id="tmdb-dd" class="tmdb-dd"></div></div>
 <input id="feature-score" class="feature-score" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" spellcheck="false" placeholder="Puntuar" aria-label="Tu nota de 0 a 10">
 <div class="cvr"><div class="pw">
@@ -8102,7 +8410,7 @@ const ty = t => {
   setEditorType(t);
   E2();
 };
-const cl = () => { clearPaneTabs($('#m')); clearTimeout(tmdbTimer); tmdbSelection = null; titleObserver?.disconnect(); parkTrailerHost(); tmClose(); gmClose(); $('#m').innerHTML = ''; ed = null; tge = null; };
+const cl = () => { dismissMoviePoster(); releaseMovieSheet(); clearPaneTabs($('#m')); clearTimeout(tmdbTimer); tmdbSelection = null; titleObserver?.disconnect(); parkTrailerHost(); tmClose(); gmClose(); $('#m').innerHTML = ''; ed = null; tge = null; };
 
 const LK = { a: 'ca', d: 'dr', g: 'gr' };
 const TG = k => ed[LK[k]].map((a, i) => {
@@ -8404,8 +8712,14 @@ async function saveEditor(next) {
   try {
     if (!await save(next) || owner!==curUser || library!==D) return false;
     D=next;
+    // Volver a la ficha solo si sigue existiendo tras confirmar la escritura.
+    const reopen = editor===ed && movieSheet?.editing && next.find(x=>x.id===movieSheet.id && x.type==='m');
     if (editor===ed) cl();
     R();
+    if (reopen) {
+      panel.inert=false;
+      op(reopen.id);
+    }
     return true;
   } finally {
     panel.inert=false;
@@ -8414,7 +8728,9 @@ async function saveEditor(next) {
 }
 
 async function sv() {
-  if (savingEditor || !ed || tmdbSelection) return;
+  if (savingEditor || !ed || tmdbSelection || readingMovie()) return;
+  if (movieSheet && (movieSheet.owner!==curUser?.id || !D.some(x=>x.id===movieSheet.id)))
+    return toast('La película ya no está disponible. Vuelve a tu biblioteca.');
   if (titlePending(ed)) return requestMainSelection();
   rd();
   if (!ed.title.trim()) return toast('Falta el título');
@@ -8425,7 +8741,7 @@ async function sv() {
   }
   const item=JSON.parse(JSON.stringify(ed));
   if (item.type==='s') item.st=seriesStatus(item);
-  for (const k of ['ca','dr','gr','tmdbPosters','_trIdx','_badYt','_badMp4']) delete item[k];
+  for (const k of ['ca','dr','gr','cd','tmdbPosters','_trIdx','_badYt','_badMp4']) delete item[k];
   const wasNew=!item.id;
   const i=wasNew ? -1 : D.findIndex(x=>x.id==item.id);
   const prev=D[i];
@@ -8447,7 +8763,7 @@ async function sv() {
 }
 
 async function dl(button) {
-  if (savingEditor || !ed) return;
+  if (savingEditor || !ed || readingMovie()) return;
   if (!ed.cd) {
     ed.cd=1;
     button.textContent='Pulsa otra vez para borrar';
