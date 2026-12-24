@@ -61,8 +61,8 @@ const emptySocialState = () => ({
 let social = emptySocialState();
 let socialUsersById = {};
 let socialSearchTimer = null;
-let friendView = null; // Las estadísticas usan las valoradas. Pendientes tiene su propia lista y filtros.
-let pendingFriendReviews = []; // reseñas cargadas para el modal post-guardado
+let friendView = null; // Las estadísticas usan las "Valoradas", "Pendientes" tiene su propia lista y filtros.
+let pendingFriendReviews = []; // Reseñas cargadas para el post-guardado
 let currentFriendItem = null;
 
 const SORT_OPTS = [
@@ -799,7 +799,7 @@ function canOpenSocialProfile(id) {
   return getFollowRelation(id) === 'accepted' || social.followers.some(x => x.userId === id);
 }
 
-// Una cuenta privada debe haber aceptado nuestra solicitud, aunque ya nos siga.
+// Una cuenta privada debe haber aceptado la solicitud, aunque ya nos siga
 function canReadFriendRatings(id) {
   return getFollowRelation(id) === 'accepted' ||
     (socialUsersById[id]?.isPrivate === false &&
@@ -822,7 +822,7 @@ async function fetchSocialRows(uid, state) {
     try {
       batch = await sbRest(`${path}&limit=${limit}&offset=${rows.length}`);
     } catch (e) {
-      // Las instalaciones anteriores a v58 aún consultan las dos tablas por separado.
+      // Las instalaciones anteriores a v58 aún consultan las dos tablas por separado
       if (path === legacy || !missingSocialRpc(e)) throw e;
       path = legacy;
       rows = [];
