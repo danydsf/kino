@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v93 · Mejora de diseño y optimización en Novedades';
+const VER = 'v94 · Mejora de diseño en "Perfiles" y "Novedades"';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -61,7 +61,7 @@ const emptySocialState = () => ({
 let social = emptySocialState();
 let socialUsersById = {};
 let socialSearchTimer = null;
-let friendView = null; // Las estadísticas usan las valoradas. Pendientes tiene su propia lista y filtros.
+let friendView = null; // Las estadísticas usan las valoradas. Pendientes y Viendo tienen listas y filtros independientes.
 let pendingFriendReviews = []; // reseñas cargadas para el modal post-guardado
 let currentFriendItem = null;
 
@@ -909,15 +909,16 @@ async function loadSocialData(silent = true, force = false) {
       } else {
         friendView.user = socialUsersById[id] || friendView.user;
         if (getFollowRelation(id) !== 'accepted') {
-          if (friendView.tab === 'pending') {
+          if (sharedList(friendView.tab)) {
             closeFriendItemModal();
             friendView.tab = 'items';
           }
           friendView.pending = friendListState();
+          friendView.watching = friendListState();
         }
         if (canReadFriendRatings(id)) {
           const loads = [loadFriendProfileItems(id)];
-          if (friendView.tab === 'pending') loads.push(loadFriendProfileItems(id, true));
+          if (sharedList(friendView.tab)) loads.push(loadFriendProfileItems(id,friendView.tab==='pending',friendView.tab==='watching'));
           await Promise.all(loads);
         } else {
           ++friendView.request;
@@ -1939,11 +1940,15 @@ function openNewsProfile(i) {
   if(row) openFriendProfile(row.user);
 }
 function backFromFriend() {
+  closeFilters();
+  closeFriendItemModal();
   const restore=friendView?.fromNews;
+  const sourceY=friendView?.originScroll||0;
   if (restore) return openNews(restore);
   friendView=null;
   tab='u';
   R();
+  scrollTo({top:sourceY,behavior:'auto'});
 }
 function updateSharedMarker(item,animate) {
   const old=$('#fpi-add-btn');
@@ -1975,17 +1980,25 @@ function friendListState() {
 }
 
 function activeFriendList() {
-  return friendView.tab === 'pending' ? friendView.pending : friendView;
+  return sharedList(friendView.tab) ? friendView[friendView.tab] : friendView;
 }
 
 function selectFriendTab(key) {
-  if (!friendView || key === friendView.tab) return;
-  if (key === 'pending' && getFollowRelation(friendView.user.id) !== 'accepted') return;
+  const view=friendView;
+  if (tab!=='fp' || !view || !availableProfileTabs(view.user).some(([k])=>k===key)) return;
   closeFriendItemModal();
-  friendView.tab = key;
-  if (key === 'pending') return loadFriendProfileItems(friendView.user.id, true);
-  R();
+  closeFilters();
+  if (view.tab===key) {
+    if (key==='stats' && statsView && statsView.page!=='home') statGo('home');
+    scrollTo({top:0,behavior:'auto'});
+    return;
+  }
+  view.tab=key;
+  if (sharedList(key)) loadFriendProfileItems(view.user.id,key==='pending',key==='watching');
+  else R();
+  scrollTo({top:0,behavior:'auto'});
 }
+
 
 async function openFriendProfile(u) {
   if (!u || !canOpenSocialProfile(u.id)) return;
@@ -1993,8 +2006,8 @@ async function openFriendProfile(u) {
   closeFilters();
   closeFriendItemModal();
   friendView = {
-    fromNews:tab==='news' && news ? {...newsState(),scroll:window.scrollY} : null,
-    ...friendListState(), user:u, tab:'items', pending:friendListState(), loading:canReadFriendRatings(u.id)
+    originScroll:window.scrollY,fromNews:tab==='news' && news ? {...newsState(),scroll:window.scrollY} : null,
+    ...friendListState(), user:u, tab:'items', pending:friendListState(), watching:friendListState(), loading:canReadFriendRatings(u.id)
   };
   tab = 'fp';
   R();
@@ -2004,7 +2017,7 @@ async function openFriendProfile(u) {
 
 // La consulta de la biblioteca personal se reserva a la sincronización.
 // Esta función solo obtiene las fichas que el servidor autoriza para la sesión.
-async function fetchFriendLibrary(id, current, {pending = false, reviewFor = null} = {}) {
+async function fetchFriendLibrary(id, current, {pending = false, watching = false, reviewFor = null} = {}) {
   const items = [];
   const cursors = new Set();
   let next = null;
@@ -2015,8 +2028,8 @@ async function fetchFriendLibrary(id, current, {pending = false, reviewFor = nul
     let page;
     try {
       const params = {p_friend:id, p_after:next};
-      if (!pending) params.p_reviews_only = !!reviewFor;
-      page = await sbRest(pending ? '/rest/v1/rpc/kino_friend_pending_titles' : '/rest/v1/rpc/kino_friend_ratings', {
+      if (!pending && !watching) params.p_reviews_only = !!reviewFor;
+      page = await sbRest(watching ? '/rest/v1/rpc/kino_friend_watching' : pending ? '/rest/v1/rpc/kino_friend_pending_titles' : '/rest/v1/rpc/kino_friend_ratings', {
         method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify(params),
         signal:controller.signal
@@ -2031,15 +2044,23 @@ async function fetchFriendLibrary(id, current, {pending = false, reviewFor = nul
     }
     for (const item of page.items) {
       // Una serie antigua puede traer notas de capítulos en lugar de la media calculada.
-      if (!pending && item?.type==='s' && Array.isArray(item.seasons) &&
+      if (!pending && !watching && item?.type==='s' && Array.isArray(item.seasons) &&
           item.seasons.every(s=>Array.isArray(s?.eps) && s.eps.every(ep=>ep && (ep.s==null || Number.isFinite(ep.s))))) {
         if (item.m==null) item.m=statScore(item);
         if (!item.seasonSizes?.length) item.seasonSizes=item.seasons.map(s=>s.eps.length);
       }
       if (!item?.id || typeof item.title !== 'string' || !item.title.trim() || !['m','s'].includes(item.type) ||
-          (pending ? item.st !== 'p' || item.score != null || item.m != null || item.rev != null || item.seasons != null
+          (pending || watching ? item.st !== (watching?'w':'p') || item.score != null || item.m != null || item.rev != null || item.seasons != null
             : !Number.isFinite(item.type === 's' ? item.m : item.score))) {
         throw new Error('Ficha no válida.');
+      }
+      if (watching) {
+        const sizes=item.seasonSizes;
+        if (item.type!=='s' || !Array.isArray(sizes) || sizes.length>10000 ||
+            !sizes.every(k=>Number.isSafeInteger(k) && k>=0 && k<=100000) ||
+            !Number.isSafeInteger(item.ratedCount) || item.ratedCount<0) throw new Error('Serie no válida.');
+        const total=sizes.reduce((a,b)=>a+b,0);
+        if (total>100000 || item.ratedCount>total) throw new Error('Progreso no válido.');
       }
       if (reviewFor && !isSameTitle(item, reviewFor)) continue;
       if (item.cover && !/^(?:https:\/\/|data:image\/(?:jpeg|png|webp|gif|avif);base64,)/i.test(item.cover)) delete item.cover;
@@ -2051,35 +2072,38 @@ async function fetchFriendLibrary(id, current, {pending = false, reviewFor = nul
   return items;
 }
 
-function friendListError(e, pending) {
+function friendListError(e, pending, watching) {
+  if (watching && missingSocialRpc(e)) return 'La sección «Viendo» aún no está activada en este servidor.';
   if (missingSocialRpc(e)) return pending ? 'Falta activar Pendientes en Supabase con Kino-pendientes-v77.sql.'
     : 'Falta instalar la actualización de valoraciones de Kino en Supabase.';
   if (e.status === 401 || !cloudSession) return 'La sesión ha caducado. Vuelve a iniciar sesión.';
   if (e.status === 403 || e.code === '42501') return 'No tienes acceso a esta lista. Actualiza tus amigos.';
   if (!navigator.onLine) return 'Sin conexión. Vuelve a intentarlo cuando tengas internet.';
+  if (watching) return 'No se han podido cargar las series en curso.';
   return pending ? 'No se pudo cargar la lista de pendientes.' : 'No se pudieron cargar las valoraciones de este perfil.';
 }
 
-async function loadFriendProfileItems(friendId, pending = false) {
+async function loadFriendProfileItems(friendId, pending = false, watching = false) {
   const view = friendView;
-  const allowed = () => pending ? getFollowRelation(friendId) === 'accepted' : canReadFriendRatings(friendId);
+  const limited=pending || watching;
+  const allowed = () => limited ? getFollowRelation(friendId) === 'accepted' : canReadFriendRatings(friendId);
   if (!view || view.user.id !== friendId || !allowed()) return;
-  const list = pending ? view.pending : view;
+  const list = watching ? view.watching : pending ? view.pending : view;
   const state = social, viewer = curUser?.id;
   const request = ++list.request;
   const current = () => state === social && curUser?.id === viewer && tab === 'fp' &&
     friendView === view && request === list.request && allowed() &&
-    (!pending || (view.pending === list && view.tab === 'pending'));
+    (!limited || activeFriendList()===list);
   list.loading = true;
   list.err = '';
-  if (pending) {
+  if (limited) {
     closeFriendItemModal();
     list.items = [];
   }
   if (activeFriendList() === list) R();
   try {
     if (!navigator.onLine || !cloudSession) throw new Error();
-    const items = await fetchFriendLibrary(friendId,current,{pending});
+    const items = await fetchFriendLibrary(friendId,current,{pending,watching});
     if (!current() || !items) return;
     list.items = items;
     if (activeFriendList() === list && currentFriendItem) {
@@ -2091,7 +2115,7 @@ async function loadFriendProfileItems(friendId, pending = false) {
     if (!current()) return;
     if (activeFriendList() === list) closeFriendItemModal();
     list.items = [];
-    list.err = friendListError(e, pending);
+    list.err = friendListError(e, pending, watching);
   } finally {
     if (current()) {
       list.loading = false;
@@ -2104,7 +2128,7 @@ function friendProfileStatus() {
   const list = activeFriendList();
   if (list.err) return `<div class="em" role="status">${E(list.err)}
     <div style="margin-top:12px"><button type="button" class="sm" onclick="loadSocialData(false,true)">Reintentar</button></div></div>`;
-  if (list.loading) return `<p class="em" role="status">Cargando ${friendView.tab === 'pending' ? 'pendientes' : 'valoraciones'}…</p>`;
+  if (list.loading) return `<p class="em" role="status">Cargando ${isFriendWatching()?'series en curso':friendView.tab === 'pending' ? 'pendientes' : 'valoraciones'}…</p>`;
   return '';
 }
 
@@ -2143,10 +2167,11 @@ function buildFriendCardsHtml() {
   updateShelfMeta(L.length,list.items.length);
   if (!L.length) {
     if (list.platform && platformScan?.scope===list) return '<p class="em">Buscando títulos disponibles…</p>';
-    const empty = pending ? 'no tiene películas ni series pendientes.' : 'todavía no tiene títulos terminados y puntuados en su biblioteca sincronizada.';
+    const empty = isFriendWatching() ? 'no está viendo ninguna serie.' : pending ? 'no tiene películas ni series pendientes.' : 'todavía no tiene títulos terminados y puntuados en su biblioteca sincronizada.';
     return `<p class="em">${list.items.length ? 'No hay títulos con esos filtros.' : `@${E(friendView.user.handle)} ${empty}`}</p>`;
   }
 
+  if (isFriendWatching()) return watchingCards(L);
   return `<div class="g">${L.map(x => {
     let cmp = getMyCompareMeta(x);
     if (pending) {
@@ -2179,81 +2204,111 @@ function renderFriendStatsHtml(items, u) {
   return statsShell();
 }
 
-function renderFriendProfileView() {
-  if (!friendView || !friendView.user) {
-    tab = 'u';
-    return renderAccountView();
-  }
-  let u = friendView.user;
-  if (!canReadFriendRatings(u.id)) {
-    const pending = getFollowRelation(u.id) === 'pending';
-    return `
-      <div style="display:flex;align-items:center;justify-content:space-between">
-        <button class="sm" onclick="backFromFriend()">← ${friendView.fromNews?'Novedades':'Perfil'}</button>
-        <button type="button" class="soc-ico-btn" onclick="loadSocialData(false,true)" aria-label="Actualizar perfil">${SVG_REFRESH}</button>
-      </div>
-      <div class="acc-card fp-hd" style="margin-top:10px">
-        <div class="acc-hd">
-          <i class="u-av lg" style="background:${userGrad(u)}">${userInitial(u)}</i>
-          <div class="acc-meta">
-            <h2>${E(u.name)}</h2>
-            <p>@${E(u.handle)}</p>
-            <p>${u.isPrivate ? 'Cuenta privada' : 'Cuenta pública'} · Te sigue</p>
-          </div>
-          ${renderSocActionBtn(u.id, true)}
-        </div>
-        <p class="su soc-msg">${pending
-          ? 'Cuando acepte tu solicitud, podrás ver sus valoraciones, su lista de pendientes y sus estadísticas.'
-          : u.isPrivate ? 'Solicita seguir a este cinéfilo para ver sus valoraciones, su lista de pendientes y sus estadísticas.'
-          : 'Sigue a este cinéfilo para ver sus valoraciones, su lista de pendientes y sus estadísticas.'}</p>
-      </div>`;
-  }
-  const pending = friendView.tab === 'pending';
-  const list = activeFriendList();
-  const items = list.items;
-  const tabs = [['items','Valoradas']];
-  if (getFollowRelation(u.id) === 'accepted') tabs.push(['pending','Pendientes']);
-  tabs.push(['stats','Estadísticas']);
-  let movies = items.filter(x => x.type != 's').length;
-  let series = items.filter(x => x.type == 's').length;
-
-  if (!list.loading && !list.err && list.genre && !items.some(x=>mainGenre(x).toLowerCase()===list.genre.toLowerCase())) list.genre='';
-  let bodyHtml = '';
-  if (list.err || list.loading) {
-    bodyHtml = friendProfileStatus();
-  } else if (friendView.tab === 'stats') {
-    bodyHtml = renderFriendStatsHtml(items, u);
-  } else {
-    bodyHtml = `<div id="friend-tools" class="k-tools">${shelfControls(true)}</div><div id="fp-list"></div>`;
-  }
-
-  return `
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px">
-      <button class="sm" onclick="backFromFriend()">← ${friendView.fromNews?'Novedades':'Perfil'}</button>
-      <button type="button" class="soc-ico-btn${list.loading ? ' spin' : ''}" onclick="loadSocialData(false,true)" ${list.loading ? 'disabled' : ''} title="Actualizar" aria-label="Actualizar perfil">${SVG_REFRESH}</button>
-    </div>
-
-    <div class="acc-card fp-hd">
-      <div class="acc-hd">
-        <i class="u-av lg" style="background:${userGrad(u)}">${userInitial(u)}</i>
-        <div class="acc-meta">
-          <h2>${E(u.name)}</h2>
-          <p>@${E(u.handle)}</p>
-          <p>${list.loading ? 'Cargando perfil…' : list.err ? 'Lista sin confirmar'
-            : `${items.length} ${pending ? 'pendiente' : 'valorada'}${items.length === 1 ? '' : 's'} · ${movies} ${movies === 1 ? 'película' : 'películas'} · ${series} ${series === 1 ? 'serie' : 'series'}`}</p>
-        </div>
-        ${renderSocActionBtn(u.id, true)}
-      </div>
-    </div>
-
-    <div class="acc-tabs fp-tabs" data-sections="${tabs.length}" role="group" aria-label="Secciones del perfil">
-      ${tabs.map(([key,label]) => `<button type="button" class="chip${friendView.tab === key ? ' on' : ''}"
-        data-view="${key}">${label}</button>`).join('')}
-    </div>
-
-    ${bodyHtml}
-  `;
+// En un perfil visitado solo se muestran destinos de esa persona.
+const profileTabs=[['items','Valoradas','l'],['pending','Pendientes','p'],['watching','Viendo','w'],['stats','Estadísticas','t']];
+const isFriendWatching=()=>tab==='fp' && friendView?.tab==='watching';
+const sharedList=key=>key==='pending' || key==='watching';
+function availableProfileTabs(u) {
+  if (!u || !canReadFriendRatings(u.id)) return [];
+  return profileTabs.filter(([key])=>!sharedList(key) || getFollowRelation(u.id)==='accepted');
 }
+function renderProfileNav(nav) {
+  const view=friendView, user=view.user;
+  const tabs=availableProfileTabs(user);
+  nav.setAttribute('aria-label','Biblioteca de @'+user.handle);
+  const scope=JSON.stringify([user.id,user.handle,tabs.length]);
+  if (nav.dataset.profile!==scope) {
+    nav.dataset.profile=scope;
+    nav.innerHTML=tabs.length?`<div class="k-nav fp-nav" data-size="${tabs.length}">
+      ${tabs.map(([key,title,icon])=>`<button type="button" data-view="${key}" aria-label="${title} de @${E(user.handle)}" aria-controls="fp-content" onclick="selectFriendTab(this.dataset.view)"><span aria-hidden="true">${NAV_ICONS[icon]}</span>${title}</button>`).join('')}
+    </div>`:'';
+  }
+  nav.style.display=tabs.length?'':'none';
+  nav.querySelectorAll('[data-view]').forEach(button=>{
+    const active=button.dataset.view===view.tab;
+    button.classList.toggle('on',active);
+    if(active) button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  });
+}
+function renderFriendProfileView() {
+  const view=friendView;
+  const u=view.user;
+  const canRead=canReadFriendRatings(u.id);
+  const list=activeFriendList();
+  const origin=view.fromNews?'Novedades':'Mi perfil';
+  const heading=availableProfileTabs(u).find(([key])=>key===view.tab)?.[1]||'Perfil';
+  let content='';
+  if (!canRead) {
+    const message=getFollowRelation(u.id)==='pending'?'Podrás ver su biblioteca cuando acepte tu solicitud.':
+      u.isPrivate?'Solicita seguir a este cinéfilo para ver su biblioteca.':'Sigue a este cinéfilo para ver su biblioteca.';
+    content=`<div class="fp-lock"><b>${u.isPrivate?'Cuenta privada':'Cuenta pública'}</b><p>${message}</p></div>`;
+  } else if (list.err || list.loading) {
+    content=friendProfileStatus();
+  } else if (view.tab==='stats') {
+    content=renderFriendStatsHtml(list.items,u);
+  } else {
+    if (list.genre && !list.items.some(x=>mainGenre(x).toLowerCase()===list.genre.toLowerCase())) list.genre='';
+    content=`<div id="friend-tools" class="k-tools">${shelfControls(true)}</div><div id="fp-list"></div>`;
+  }
+  const busy=canRead && list.loading;
+  return `<section class="fp-visit" aria-labelledby="fp-name">
+    <header class="fp-head">
+      <div class="fp-topline">
+        <button type="button" class="fp-back" onclick="backFromFriend()" aria-label="Volver a ${origin}">${accountIcons.back}${origin}</button>
+        <button type="button" class="fp-refresh ${busy?'spin':''}" onclick="loadSocialData(false,true)" ${busy?'disabled':''} aria-label="Actualizar perfil">${accountIcons.sync}</button>
+      </div>
+      <div class="fp-person">
+        <span class="u-av" aria-hidden="true" style="background:${userGrad(u)}">${userInitial(u)}</span>
+        <div class="fp-id"><h1 id="fp-name">${E(u.name)}</h1><p>@${E(u.handle)}</p></div>
+        ${renderSocActionBtn(u.id,true)}
+      </div>
+    </header>
+    <div id="fp-content" role="region" aria-label="${heading} de @${E(u.handle)}" aria-busy="${!!busy}">
+      ${canRead?`<h2 class="fp-title">${heading}</h2>`:''}
+      ${content}
+    </div>
+  </section>`;
+}
+
+function seriesCount(item) {
+  const sizes=item.seasonSizes;
+  const seasons=sizes.length;
+  const total=sizes.reduce((a,b)=>a+b,0);
+  const rated=item.ratedCount;
+  const line=total ? rated+' de '+total+(total===1?' capítulo puntuado':' capítulos puntuados') : 'Sin datos de capítulos';
+  return {total,rated,line,seasons};
+}
+function friendProgress(x) {
+  const {total,rated,line}=seriesCount(x);
+  return `<span class="fp-advance">
+    ${total?`<span class="fp-track" aria-hidden="true"><span style="width:${100*rated/total}%"></span></span>`:''}
+    <span>${line}</span>
+  </span>`;
+}
+function watchingCards(items) {
+  return `<div class="fp-series">${items.map(x=>{
+    const {seasons}=seriesCount(x);
+    const meta=[x.year,seasons?seasons+(seasons===1?' temporada':' temporadas'):''].filter(Boolean).join(' · ');
+    const {status}=getMyCompareMeta(x);
+    const canMark=status==='none' || status==='p';
+    const own=status==='w'?'También la estás viendo':status==='p'?'En tus pendientes':status==='none'?'':'Ya la has visto';
+    return `<article class="fp-show" data-id="${E(x.id)}">
+      <button type="button" class="fp-enter" onclick="openFriendItem(this.parentElement.dataset.id)">
+        <span class="cv">${cov(x)}</span>
+        <span class="fp-facts">
+          <b>${E(x.title)}</b>
+          ${meta?`<span class="fp-metadata">${E(meta)}</span>`:''}
+          ${friendProgress(x)}
+          ${own?`<span class="fp-shared">${own}</span>`:''}
+        </span>
+        ${canMark?'':`<span class="fp-arrow" aria-hidden="true">${knArrow}</span>`}
+      </button>
+      ${canMark?marker(x,'addFriendItemToPending(this.parentElement.dataset.id)','fp-save'):''}
+    </article>`;
+  }).join('')}</div>`;
+}
+
 
 function buildMyScoreHtml(item, friendScore, user = friendView?.user) {
   let cmp = getMyCompareMeta(item);
@@ -2279,10 +2334,10 @@ function buildMyScoreHtml(item, friendScore, user = friendView?.user) {
 function openFriendItem(itemId) {
   if (!friendView || !canReadFriendRatings(friendView.user.id)) return;
   const pending = friendView.tab === 'pending';
-  if (pending && getFollowRelation(friendView.user.id) !== 'accepted') return;
+  if (sharedList(friendView.tab) && getFollowRelation(friendView.user.id) !== 'accepted') return;
   let item = activeFriendList().items.find(x => String(x.id) === String(itemId));
   if (!item) return;
-  showSharedMovie(item,friendView,pending);
+  showSharedMovie(item,friendView,pending || isFriendWatching());
 }
 
 function showSharedMovie(item,view,pending,row=null) {
@@ -2315,6 +2370,7 @@ function showSharedMovie(item,view,pending,row=null) {
         ${addBtnHtml}
       </div>
       <section class="wp-box" aria-label="Dónde ver"></section>
+      ${isFriendWatching() && item.st==='w'?`<div class="fp-viewing">Progreso de @${E(view.user.handle)}${friendProgress(item)}</div>`:''}
       ${pending ? '' : `<div id="fpi-my-box" class="fp-score-box">${row?.episode?episodeCompare(row):buildMyScoreHtml(item, fScore, view.user)}</div>
       <div id="fpi-reviews" class="frv-list"></div>`}
 
@@ -2403,7 +2459,7 @@ async function addFriendItemToPending(pendingId = null) {
   if (tab==='news') return saveNewsTitle(newsDialog);
   const view = friendView;
   if (!curUser || tab !== 'fp' || !view || !canReadFriendRatings(view.user.id)) return;
-  const pending = view.tab === 'pending';
+  const pending = sharedList(view.tab);
   if (pending && getFollowRelation(view.user.id) !== 'accepted') return;
   const list = activeFriendList();
   if (list.loading || list.err || (!pending && pendingId !== null)) return;
@@ -2415,7 +2471,7 @@ async function addFriendItemToPending(pendingId = null) {
   if (friendView?.tab === 'stats') R();
   else {
     renderFriendGridOnly();
-    if (pending) bumpMarker([...document.querySelectorAll('.fp-pending')].find(el=>el.dataset.id===String(id))?.querySelector('.k-mark'));
+    if (pending) bumpMarker([...document.querySelectorAll('.fp-pending,.fp-show')].find(el=>el.dataset.id===String(id))?.querySelector('.k-mark'));
   }
 }
 
@@ -3538,7 +3594,7 @@ function ISTY() {
       .h800t-bar .h800t-btn:disabled:not(.is-active){opacity:.45;cursor:default}
       .h800t-bar .h800t-btn:focus-visible,#ks .h800t-bar .h800t-btn:focus-visible{outline:2px solid currentColor;outline-offset:-4px}
       .h800t-bar:has(.is-dragging) .h800t-btn{transition:none;cursor:grabbing}
-      .fp-tabs.h800t-bar .h800t-btn{font-size:clamp(12px,3.55vw,14px)}
+
       #soc-tabs.h800t-bar .h800t-btn{font-size:clamp(13px,3.7vw,15px)}
       .auth-tabs.h800t-bar,.sh .media-type.h800t-bar{padding:0;gap:8px}
       .auth-tabs.h800t-bar .h800t-btn,.media-type.h800t-bar .h800t-btn{font-size:14px;letter-spacing:normal}
@@ -4052,7 +4108,61 @@ function ISTY() {
         .ap .ap-row>svg:last-child,.ap .priv-sw,.ap .soc-dot-badge,.ap #soc-more::after,.ap .soc-acts>*+*{margin-left:7px}
         .ap .soc-req-box .soc-acts{margin-top:8px}
       }
-      .fp-hd .acc-hd{align-items:center}
+      /* La barra pertenece al perfil que se está visitando. */
+      #nv .k-nav.fp-nav{grid-template-columns:1fr 1.1fr .87fr 1.14fr}
+      #nv .fp-nav[data-size="2"]{grid-template-columns:repeat(2,1fr)}
+      #nv .fp-nav button{position:relative;font-size:clamp(11px,3.3vw,14px);min-height:64px}
+      #nv .fp-nav button.on:before{content:'';position:absolute;top:0;width:30px;height:3px;border-radius:0 0 4px 4px;background:currentColor}
+      #nv .fp-nav button:focus-visible,.fp-visit button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+      .fp-head{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:3;box-shadow:0 calc(-1 * env(safe-area-inset-top,0px)) 0 var(--bg)}
+      .fp-topline,.fp-person,.fp-topline button{display:flex;align-items:center}
+      .fp-topline{justify-content:space-between}
+      .fp-topline button{margin:0;background:none;color:var(--t);padding:0 8px;min-height:44px;min-width:44px;justify-content:center;cursor:pointer;border:none;font:inherit;font-weight:550;font-size:15px;letter-spacing:-.02em}
+      .fp-topline .fp-back{margin-left:-14px;gap:2px}
+      .fp-topline .fp-refresh{margin-right:-9px}
+      .fp-refresh svg{height:21px;width:21px}
+      .fp-refresh.spin svg{animation:socSpin .9s linear infinite}
+      .fp-person{gap:13px;border-bottom:1px solid var(--l);padding:6px 0 16px}
+      .fp-person .u-av{width:53px;height:53px;font-size:22px;box-shadow:none}
+      .fp-id{min-width:0;flex:1}
+      .fp-id h1,.fp-id p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0;letter-spacing:-.03em}
+      .fp-id h1{color:var(--t);background:none;font-size:23px;line-height:1.2}
+      .fp-id p{color:var(--m);font-size:15px;line-height:1.4;margin-top:1px}
+      .fp-person .soc-btn.sm{font-size:14px;min-height:44px;border-radius:12px;padding:0 15px}
+      .fp-visit .fp-title{font-size:23px;line-height:1.15;color:var(--t);margin:18px 0 13px;letter-spacing:-.035em;font-weight:710}
+      .fp-lock{color:var(--m);text-align:center;max-width:330px;margin:36px auto 0}
+      .fp-lock b{color:var(--t);font-size:20px}
+      .fp-visit #ks{scroll-margin-top:calc(132px + env(safe-area-inset-top,0px))}
+      .fp-visit .k-tools.is-watching .k-searchline{margin-bottom:3px}
+      .fp-series{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(430px,100%),1fr));column-gap:30px}
+      .fp-show{display:flex;gap:8px;align-items:center;border-top:1px solid var(--l);padding:14px 0;min-width:0}
+      .fp-enter{display:flex;align-items:center;gap:14px;flex:1;min-width:0;padding:0;color:var(--t);background:none;font:inherit;text-align:left;border:0;cursor:pointer}
+      .fp-enter .cv{display:block;width:clamp(79px,23vw,100px);flex:none;border-radius:10px}
+      .fp-enter .cv img{display:block;width:100%;height:100%;object-fit:cover}
+      .fp-facts{flex:1;min-width:0;overflow-wrap:anywhere;letter-spacing:-.018em}
+      .fp-facts b{display:block;letter-spacing:-.03em;font-size:19px;line-height:1.18}
+      .fp-metadata,.fp-shared,.fp-advance,.fp-track,.fp-track span{display:block}
+      .fp-metadata{color:var(--m);font-size:14px;margin-top:4px}
+      .fp-shared{margin-top:8px;color:var(--t);font-size:13px;font-weight:610}
+      .fp-advance{font-size:13px;color:var(--b);margin:15px 0 0;font-variant-numeric:tabular-nums;line-height:1.3}
+      .fp-track{height:4px;background:var(--l);border-radius:8px;overflow:hidden;margin-bottom:7px;max-width:320px}
+      .fp-track span{height:100%;background:var(--t);border-radius:8px}
+      .fp-viewing{background:var(--bg);padding:12px;border-radius:13px;font-size:14px;font-weight:560}
+      .fp-viewing .fp-advance{margin-top:9px}
+      .fp-viewing .fp-track{max-width:none}
+      @media(max-width:365px){
+        .fp-person{gap:10px}.fp-person .u-av{width:45px;height:45px;font-size:19px}
+        .fp-person .soc-btn.sm{padding:0 10px;font-size:13px}
+        .fp-enter{gap:10px}.fp-facts b{font-size:17px}
+        .fp-shared,.fp-advance,.fp-metadata{font-size:12px}
+        .fp-show{gap:6px}.fp-advance{margin-top:10px}
+      }
+      @media(max-height:520px){.fp-head{position:static}.fp-visit #ks{scroll-margin-top:0}}
+
+      .fp-enter .fp-arrow{display:flex;justify-content:center;align-items:center;color:var(--m);flex:0 0 44px;margin-left:-6px}
+      .fp-topline button:active,.fp-enter:active{opacity:.65}
+      @media(prefers-reduced-motion:reduce){.fp-refresh.spin svg{animation:none}}
+
       .fp-pending{display:flex;flex-direction:column;min-width:0;gap:10px;cursor:default}
       .fp-open{display:block;width:100%;padding:0;border:none;background:none;text-align:left;color:inherit;font:inherit;cursor:pointer}
       .fp-open span{display:block;overflow-wrap:anywhere}
@@ -4644,7 +4754,7 @@ function shelfKey() {
   if (!curUser) return null;
   if (ownTab()) return tab;
   if (tab!=='fp' || !friendView || friendView.tab==='stats' || !canReadFriendRatings(friendView.user.id)) return null;
-  if (friendView.tab==='pending' && getFollowRelation(friendView.user.id)!=='accepted') return null;
+  if (sharedList(friendView.tab) && getFollowRelation(friendView.user.id)!=='accepted') return null;
   const list=activeFriendList();
   return list.loading || list.err ? null : list;
 }
@@ -4661,9 +4771,9 @@ function shelfIcon(content, size=21) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${content}</svg>`;
 }
 function shelfControls(friend=false) {
-  const hint=friend ? (friendView.tab==='pending' ? 'Buscar en sus pendientes…' : 'Buscar en sus valoraciones…') : 'Buscar título, director, actor…';
+  const hint=isFriendWatching()?'Buscar en sus series…':friend ? (friendView.tab==='pending' ? 'Buscar en sus pendientes…' : 'Buscar en sus valoraciones…') : 'Buscar título, director, actor…';
   const value=friend ? activeFriendList().q : q;
-  const sorts=friend && friendView.tab==='pending' ? SORT_OPTS.filter(([k])=>k==='new'||k==='az') : SORT_OPTS;
+  const sorts=friend && sharedList(friendView.tab) ? SORT_OPTS.filter(([k])=>k==='new'||k==='az') : SORT_OPTS;
   return `<div class="k-searchline">
     <div class="k-query">
       ${shelfIcon('<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>')}
@@ -4697,7 +4807,7 @@ function searchShelf(value) {
 function chipTap(key) {
   if ($('#ks-types') && statsOwner()) return statSwitchType(key);
   const scope=shelfKey();
-  if (!scope || tab==='w' || shelfOptions(scope).type===key) return;
+  if (!scope || tab==='w' || isFriendWatching() || shelfOptions(scope).type===key) return;
   if (tab==='fp') scope.type=key;
   else f=key;
   mainTypeFilter.render(shelfTools().querySelector('.k-types'),key);
@@ -4718,7 +4828,7 @@ function updateShelfMeta(count,total) {
   const tools=shelfTools();
   if (!tools) return;
   const opt=shelfOptions(scope);
-  const suffix=tab==='w' ? (count===1?'serie en curso':'series en curso') :
+  const suffix=tab==='w' || isFriendWatching() ? (count===1?'serie en curso':'series en curso') :
     tab==='fp' ? (friendView.tab==='pending' ? (count===1?'pendiente':'pendientes') : (count===1?'valorada':'valoradas')) :
     count===1?'título':'títulos';
   const meta=tools.querySelector('.k-count');
@@ -5019,6 +5129,10 @@ document.addEventListener('keydown',e=>{
     else if (readingTitle()) cl();
     else if (!$('#poster-picker') && !$('#gm') && !$('#tm') && $('#pm')?.style.display!=='block'
       && !e.target.closest('input,textarea,select,[contenteditable]')) cancelSavedTitle();
+  }
+  else if (curUser && tab==='fp' && !e.target.closest('input,textarea,select,[contenteditable]')) {
+    if (friendView?.tab==='stats' && statsView && statsView.page!=='home') statGo('home');
+    else backFromFriend();
   }
   else if (curUser && tab==='settings' && !$('#m').children.length) showSettings(false);
 });
@@ -5345,6 +5459,12 @@ function navigateShelf(key) {
 }
 function renderNav() {
   const nav=$('#nv');
+  if (tab==='fp' && friendView?.user) return renderProfileNav(nav);
+  if (nav.hasAttribute('data-profile')) {
+    nav.innerHTML='';
+    delete nav.dataset.profile;
+    nav.setAttribute('aria-label','Navegación principal');
+  }
   if (!nav.children.length) {
     const entries=[['l','Vistas'],['p','Pendientes'],['+','Añadir'],['w','Viendo'],['t','Estadísticas']];
     nav.innerHTML='<div class="k-nav">'+entries.map(([key,title])=>key==='+' ?
@@ -5383,7 +5503,8 @@ function R() {
     renderAuthScreen();
     return;
   }
-  if (tab!=='fp') clearPaneTabs($('#v'));
+  if (tab==='fp' && !friendView?.user) tab='u';
+  clearPaneTabs($('#v'));
   const own=ownTab();
   $('#h').style.display=own?'':'none';
   renderNav();
@@ -5396,7 +5517,7 @@ function R() {
     if (gf && !D.some(x=>mainGenre(x).toLowerCase()===gf.toLowerCase())) gf='';
   } else {
     clearTrailerWarmup();
-    if (tab==='fp') renderWithTabs($('#v'),renderFriendProfileView(),'.fp-tabs',selectFriendTab);
+    if (tab==='fp') $('#v').innerHTML=renderFriendProfileView();
     else $('#v').innerHTML=tab==='news' ? renderNews() :
       tab==='u' ? renderAccountView() : tab==='settings' ? renderSettingsView() : ST();
     if (tab==='u') renderFriendsCardIntoDom();
@@ -5415,8 +5536,8 @@ function R() {
   }
   const tools=shelfTools();
   const types=tools.querySelector('.k-types');
-  tools.classList.toggle('is-watching',tab==='w');
-  types.hidden=tab==='w';
+  types.hidden=tab==='w' || isFriendWatching();
+  tools.classList.toggle('is-watching',types.hidden);
   if (types.hidden) mainTypeFilter.clear();
   else mainTypeFilter.render(types,shelfOptions(scope).type);
   ensurePlatformIndex();
