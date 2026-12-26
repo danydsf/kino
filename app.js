@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v91 · Corrección de series en "Novedades"';
+const VER = 'v91.1 · Corrección de errores de series en "Novedades"';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -1477,6 +1477,62 @@ function activityTime(item) {
   return /^\d{13}$/.test(String(item.id)) ? Number(item.id) : 0;
 }
 
+// Los capítulos no necesitan que la serie esté terminada ni tenga nota global.
+const episodeName=ep=>`Temporada ${ep.season} · Capítulo ${ep.number}`;
+const newsRating=row=>row.episode ? row.episode.score : statScore(row.item);
+const storyKey=row=>JSON.stringify([row.user.id,row.item.type,String(row.item.id),row.episode?.season,row.episode?.number]);
+function episodeCompare(row) {
+  const {item,episode,user}=row;
+  const mine=findMyMatch(item);
+  const own=mine?.seasons?.[episode.season-1]?.eps?.[episode.number-1]?.s;
+  const label=own!=null && n(own)!=null ? `<b>${fm(n(own))}</b>` : '<span class="fp-cmp inline">Sin puntuar</span>';
+  return `<div class="fp-sc-col"><small>@${E(user.handle)}</small><b>${fm(episode.score)}</b></div>
+    <div class="fp-sc-col"><small>Tú</small>${label}</div>`;
+}
+async function fetchFriendEpisodes(user,allowed) {
+  const results=new Map(), cursors=new Set();
+  let next=null;
+  do {
+    if (!allowed()) return [];
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),15000);
+    let page;
+    try {
+      page=await sbRest('/rest/v1/rpc/kino_friend_episodes',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({p_friend:user.id,p_after:next}),signal:controller.signal
+      });
+    } finally {clearTimeout(timeout)}
+    if (!allowed()) return [];
+    if (!Array.isArray(page?.items) || (page.next!==null &&
+        (typeof page.next!=='string' || !page.next || !page.items.length || cursors.has(page.next)))) {
+      throw new Error('Página de capítulos incompleta.');
+    }
+    for (const card of page.items) {
+      if (!card?.id || card.type!=='s' || typeof card.title!=='string' || !card.title.trim() ||
+          !Array.isArray(card.episodeRatings) || !Array.isArray(card.seasonSizes) ||
+          !card.seasonSizes.every(v=>Number.isSafeInteger(v) && v>=0) ||
+          card.seasonSizes.reduce((sum,v)=>sum+v,0)>100000) continue;
+      const cover=typeof card.cover==='string' && /^(?:https:\/\/|data:image\/(?:jpeg|png|webp|gif|avif);base64,)/i.test(card.cover) ? card.cover : '';
+      const item={id:String(card.id),type:'s',title:card.title,dir:card.dir,year:card.year,
+        genre:card.genre,cast:card.cast,tmdbId:card.tmdbId,cover,seasonSizes:card.seasonSizes};
+      for (const ep of card.episodeRatings) {
+        if (!Number.isInteger(ep?.season) || ep.season<1 || ep.season>item.seasonSizes.length ||
+            !Number.isInteger(ep.number) || ep.number<1 || ep.number>item.seasonSizes[ep.season-1] ||
+            !Number.isFinite(ep.score) || ep.score<0 || ep.score>10) continue;
+        const time=Number.isSafeInteger(ep.ratedAt) && ep.ratedAt>0 && ep.ratedAt<=8640000000000000 ? ep.ratedAt : 0;
+        const row={user,item,episode:{season:ep.season,number:ep.number,score:ep.score},time};
+        const key=storyKey(row);
+        if (!results.has(key) || results.get(key).time<time) results.set(key,row);
+      }
+    }
+    next=page.next;
+    cursors.add(next);
+  } while (next!==null);
+  return [...results.values()];
+}
+
+
 async function fetchNews(state, loadId) {
   const view=news;
   const current=()=>view && view===news && tab==='news' && view.viewer===curUser?.id &&
@@ -1493,7 +1549,7 @@ async function fetchNews(state, loadId) {
     paintNews();
   }
   const collected=[];
-  let failed=0, cursor=0;
+  let failed=0, cursor=0, episodeFailed=0, needsEpisodes=false;
   async function readNext() {
     while (current() && cursor<ids.length) {
       const id=ids[cursor++];
@@ -1515,19 +1571,31 @@ async function fetchNews(state, loadId) {
       } catch {
         if (allowed()) failed++;
       }
+      if (!allowed() || needsEpisodes) continue;
+      try {
+        const episodes=await fetchFriendEpisodes(user,allowed);
+        if (allowed()) for (const ep of episodes) collected.push(ep);
+      } catch (err) {
+        if (!allowed()) continue;
+        if (missingSocialRpc(err)) needsEpisodes=true;
+        else episodeFailed++;
+      }
     }
   }
   await Promise.all(Array.from({length:Math.min(4,ids.length)},readNext));
   if (!current()) return;
   if (!cloudSession) return finishNewsError('La sesión ha caducado. Vuelve a iniciar sesión.');
   view.items=collected.filter(row=>getFollowRelation(row.user.id)==='accepted')
-    .sort((a,b)=>b.time-a.time || a.user.id.localeCompare(b.user.id) || String(b.item.id).localeCompare(String(a.item.id)));
+    .sort((a,b)=>b.time-a.time || a.user.id.localeCompare(b.user.id) || String(b.item.id).localeCompare(String(a.item.id)) ||
+      (b.episode?.season||0)-(a.episode?.season||0) || (b.episode?.number||0)-(a.episode?.number||0));
   view.failed=failed;
+  view.episodeWarning=needsEpisodes ? 'La consulta de capítulos todavía no está activada en Supabase.' :
+    episodeFailed ? 'No se pudieron cargar todos los capítulos.' : '';
   view.loading=false;
   view.error=failed && !view.items.length ? 'No se han podido consultar todas las valoraciones. Vuelve a intentarlo.' : '';
   if (newsDialog) {
-    const row=view.items.find(r=>r.user.id===newsDialog.user.id && r.item.type===newsDialog.item.type && r.item.id===newsDialog.item.id);
-    if (!row || statScore(row.item)!==statScore(newsDialog.item) || row.item.rev!==newsDialog.item.rev || !isSameTitle(row.item,newsDialog.item)) closeFriendItemModal();
+    const row=view.items.find(r=>storyKey(r)===storyKey(newsDialog));
+    if (!row || newsRating(row)!==newsRating(newsDialog) || row.item.rev!==newsDialog.item.rev || !isSameTitle(row.item,newsDialog.item)) closeFriendItemModal();
     else newsDialog=row;
   }
   paintNews();
@@ -1564,10 +1632,10 @@ function newsSaveButton(row,i) {
 function newsCard(row,i) {
   const {item,user,time}=row;
   const clock=time?new Date(time):null;
-  const kind=item.type==='s'?'Serie':'Película';
-  const rating=fm(statScore(item));
-  const meta=[kind,item.year,item.dir].filter(Boolean).join(' · ');
-  return `<article class="news-post" data-kind="${item.type}" data-story="${i}">
+  const kind=row.episode ? episodeName(row.episode) : item.type==='s'?'Serie':'Película';
+  const rating=fm(newsRating(row));
+  const meta=row.episode ? kind : [kind,item.year,item.dir].filter(Boolean).join(' · ');
+  return `<article class="news-post" data-kind="${row.episode?'episode':item.type}" data-story="${i}">
     <div class="news-by">
       <button type="button" class="news-author" onclick="openNewsProfile(${i})" aria-label="Ver perfil de @${E(user.handle)}">
         <i class="u-av" style="background:${userGrad(user)}">${userInitial(user)}</i>
@@ -1590,11 +1658,13 @@ function newsCard(row,i) {
 
 function newsContent() {
   const {loading,error,items,limit,failed}=news;
+  const warning=news.episodeWarning ? `<p class="news-partial" role="status">${E(news.episodeWarning)} <button onclick="openNews(news)">Reintentar</button></p>` : '';
   if (error) return `<div class="k-news-empty"><p role="status">${E(error)}</p><button class="sm" onclick="openNews(news)">Reintentar</button></div>`;
   if (loading && !items.length) return '<p class="k-news-empty" role="status">Cargando novedades…</p>';
+  if (!items.length && warning) return warning;
   if (!items.length) return getAcceptedFollowingIds().length
-    ? '<p class="k-news-empty">Tus seguidos aún no han valorado películas ni series.</p>'
-    : '<div class="k-news-empty"><p>Sigue a otros cinéfilos para ver sus películas y series.</p><button class="sm" onclick="openAccountTab()">Buscar cinéfilos</button></div>';
+    ? '<p class="k-news-empty">Tus seguidos aún no han valorado películas, series ni capítulos.</p>'
+    : '<div class="k-news-empty"><p>Sigue a otros cinéfilos para ver sus valoraciones.</p><button class="sm" onclick="openAccountTab()">Buscar cinéfilos</button></div>';
   const today=new Date(),yesterday=new Date();
   yesterday.setDate(today.getDate()-1);
   let last='';
@@ -1604,8 +1674,8 @@ function newsContent() {
     last=day;
     return heading+newsCard(row,i);
   }).join('');
-  return (failed?'<p role="status" class="news-partial">Faltan valoraciones de algunos perfiles. <button onclick="openNews(news)">Reintentar</button></p>':'')+cards+
-    (items.length>limit?'<button class="news-more" type="button" onclick="moreNews()">Ver más títulos</button>':'');
+  return warning+(failed?'<p role="status" class="news-partial">Faltan valoraciones de algunos perfiles. <button onclick="openNews(news)">Reintentar</button></p>':'')+cards+
+    (items.length>limit?'<button class="news-more" type="button" onclick="moreNews()">Ver más novedades</button>':'');
 }
 
 function moreNews() {
@@ -1631,7 +1701,6 @@ function renderNews() {
       <h1 id="news-title" tabindex="-1">Novedades</h1>
       <button type="button" class="soc-ico-btn" id="news-refresh" aria-label="Actualizar novedades" onclick="openNews({origin:news.origin,limit:news.limit})">${accountIcons.sync}</button>
     </div>
-    <div class="news-caption">Películas y series que han visto tus seguidos</div>
     <div id="news-items"></div>
   </section>`;
 }
@@ -1680,7 +1749,7 @@ async function saveNewsTitle(row) {
       btn.className='soc-btn muted';
     }
     const box=$('#fpi-my-box');
-    if (box) box.innerHTML=buildMyScoreHtml(newsDialog.item,statScore(newsDialog.item),newsDialog.user);
+    if (box) box.innerHTML=newsDialog.episode ? episodeCompare(newsDialog) : buildMyScoreHtml(newsDialog.item,statScore(newsDialog.item),newsDialog.user);
   }
 }
 
@@ -2010,7 +2079,7 @@ function showSharedMovie(item,view,pending,row=null) {
   currentFriendItem = item;
   newsDialog = row;
 
-  const fScore = pending ? null : sc(item);
+  const fScore = pending ? null : row?.episode ? row.episode.score : sc(item);
   let cmp = getMyCompareMeta(item);
   let hasFinishedMine = cmp.mine && isFinished(cmp.mine);
   let addBtnHtml = '';
@@ -2037,12 +2106,13 @@ function showSharedMovie(item,view,pending,row=null) {
         <div class="fpi-info">
           <h2>${E(item.title)}</h2>
           <p class="su">${E(metaParts)}</p>
+          ${row?.episode ? `<div class="news-ep-detail">${episodeName(row.episode)}</div>` : ''}
           ${item.dir ? `<p class="su" style="margin-top:6px"><b>Dir.:</b> ${E(item.dir)}</p>` : ''}
           ${item.cast ? `<p class="su" style="margin-top:4px;font-size:12px">${E(item.cast)}</p>` : ''}
         </div>
       </div>
       <section class="wp-box" aria-label="Dónde ver"></section>
-      ${pending ? '' : `<div id="fpi-my-box" class="fp-score-box">${buildMyScoreHtml(item, fScore, view.user)}</div>
+      ${pending ? '' : `<div id="fpi-my-box" class="fp-score-box">${row?.episode?episodeCompare(row):buildMyScoreHtml(item, fScore, view.user)}</div>
       <div id="fpi-reviews" class="frv-list"></div>`}
       <div style="margin-top:14px">${addBtnHtml}</div>
       <button type="button" class="btn alt" style="width:100%;margin-top:8px" onclick="closeFriendItemModal()">Cerrar</button>
@@ -2050,7 +2120,7 @@ function showSharedMovie(item,view,pending,row=null) {
   `;
   document.body.appendChild(ov);
   showWatch(ov.querySelector('.wp-box'), item);
-  if (!pending) showItemReviews(ov.querySelector('#fpi-reviews'), item, view, !hasFinishedMine);
+  if (!pending && !row?.episode) showItemReviews(ov.querySelector('#fpi-reviews'), item, view, !hasFinishedMine);
 }
 
 // Mostrar las dos primeras reseñas. Si todavía no has visto el título,
@@ -3974,6 +4044,28 @@ function ISTY() {
       .kd-season-grade{margin-left:9px;font-weight:650;min-width:2.1em;text-align:right}
       @media(max-width:360px){#kd-seasons summary,.kd-season-empty{font-size:14px}#kd-seasons small{font-size:12px}}
 
+      #kd-seasons .kr-season,#kd-seasons li{display:block}
+      #kd-seasons .kr-season{padding:0 12px 4px}
+      #kd-seasons .kr-tap{width:100%;min-height:45px;padding:0;display:flex;align-items:center;justify-content:space-between;border:0;color:var(--t);background:none;cursor:pointer;text-align:left;font:inherit;font-size:14px}
+      #kd-seasons .kr-tap[hidden]{display:none}
+      #kd-seasons .kr-season .kr-tap{font-weight:600}
+      #kd-seasons .kr-tap:active{opacity:.62}
+      #kd-seasons .kr-score{font-variant-numeric:tabular-nums;font-weight:650;display:inline-flex;align-items:center}
+      #kd-seasons .kr-score svg{width:14px;height:14px;margin-left:8px;color:var(--m)}
+      #kd-seasons .kr-muted{font-weight:500;color:var(--b);font-size:13px}
+      #kd-seasons ol:empty{display:none}
+      #kr-form{padding:12px 0 10px;display:block;width:100%;scroll-margin-block:22px}
+      #m #kr-form label{margin:0 0 10px;color:var(--t);font-size:14px;font-weight:600}
+      #kr-form .kr-fields{display:grid;grid-template-columns:minmax(62px,1fr) auto auto;gap:6px;align-items:center}
+      #m #kr-form button,#m #kr-form input{border:0;border-radius:10px;font:inherit;font-weight:600;font-size:14px;cursor:pointer;min-height:44px;background:var(--l);color:var(--t);padding:0 10px;margin:0}
+      #m #kr-form input{font-size:19px;width:100%;min-width:0;text-align:center;padding:0 3px;cursor:text}
+      #m #kr-form .kr-ok{background:var(--a);color:var(--on)}
+      #m #kr-form .kr-clear{font-size:13px;background:none;color:var(--b);padding:0;min-height:40px}
+      #kr-feedback:not(:empty){font-size:13px;line-height:1.35;color:var(--b);margin:8px 0 0}
+      @media(max-width:370px){#m #kr-form button{font-size:13px;padding:0 7px}}
+      #news .news-episode{font-size:13px;color:var(--b);font-weight:550;margin-top:5px}
+      .news-ep-detail{font-size:15px;margin-top:6px;color:var(--t);font-weight:600}
+
       .kd-review p{margin:9px 0 0;font-size:16px;line-height:1.48;color:var(--t);white-space:pre-wrap;overflow-wrap:anywhere}
       .kd-media-links:not(:empty){margin:0 0 15px}
       #m .kd-media-links>*{margin:4px 0}
@@ -4672,6 +4764,7 @@ document.addEventListener('keydown',e=>{
   else if (titleSheet && !e.defaultPrevented && !savingEditor) {
     if ($('#vw .kd-dismiss')) dismissMoviePoster();
     else if ($('#vw img')) { $('#vw').replaceChildren(); $('#pv')?.focus({preventScroll:true}); }
+    else if ($('#kr-form')) closeQuickGrade();
     else if (readingTitle()) cl();
     else if (!$('#poster-picker') && !$('#gm') && !$('#tm') && $('#pm')?.style.display!=='block'
       && !e.target.closest('input,textarea,select,[contenteditable]')) cancelSavedTitle();
@@ -7876,9 +7969,9 @@ async function openPosterPicker() {
 
 // ===== Fin integración TMDB + Tráiler =====
 
-// Las series que se están viendo conservan el acceso directo a la puntuación.
+// La ficha de cualquier serie guardada permite puntuar sin abrir el editor general.
 function opensInReader(item) {
-  return item.type==='m' || (item.type==='s' && item.st!=='w');
+  return item.type==='m' || item.type==='s';
 }
 
 // Normalizar únicamente la copia de trabajo de las fichas antiguas.
@@ -7893,31 +7986,147 @@ function prepareSeriesDraft(item) {
   }
 }
 
+// v92. Las notas se editan de una en una sobre la ficha en pantalla.
 function seasonReader(item) {
-  const seasons=item.seasons;
-  const count=seasons.reduce((sum,s)=>sum+s.eps.length,0);
-  if (!count && !seasons.some(s=>s.m!=null) && seasons.length<2) return '';
+  const count=item.seasons.reduce((sum,s)=>sum+s.eps.length,0);
+  if (!item.seasons.length) return '';
   const total=count ? statNumber(count,'capítulo','capítulos') : '';
-  return `<header><h3>${statNumber(seasons.length,'temporada','temporadas')}</h3><span>${total}</span></header>`+
-    seasons.map((s,i)=>{
-      const value=seasons.length===1 ? EA(s) : SS(s);
-      const note=Number.isFinite(value)?`<b class="kd-season-grade" aria-label="Nota ${fm(value)}">${fm(value)}</b>`:'';
-      const size=s.eps.length;
-      const amount=size ? statNumber(size,'capítulo','capítulos') : 'Sin capítulos';
-      const summary=`<span>Temporada ${i+1}</span><small>${amount}</small>${note}`;
-      return size ? `<details class="kd-season" ontoggle="readEpisodes(this,${i})"><summary>${summary}</summary></details>`
-                  : `<div class="kd-season-empty">${summary}</div>`;
-    }).join('');
+  return `<header><h3>${statNumber(item.seasons.length,'temporada','temporadas')}</h3><span>${total}</span></header>`+
+    item.seasons.map((s,i)=>`<details class="kd-season" data-season="${i}" ontoggle="readEpisodes(this,${i})"><summary>${seasonHeadline(s,i)}</summary></details>`).join('');
+}
+function seasonHeadline(s,i) {
+  const value=SS(s);
+  const note=Number.isFinite(value)?`<b class="kd-season-grade" aria-label="Nota ${fm(value)}">${fm(value)}</b>`:'';
+  const size=s.eps.length;
+  const amount=size ? statNumber(size,'capítulo','capítulos') : 'Sin capítulos';
+  return `<span>Temporada ${i+1}</span><small>${amount}</small>${note}`;
+}
+function quickMark(season,j) {
+  return j<0 ? season.m : season.eps[j].s;
+}
+function gradeButton(s,i,j) {
+  const val=quickMark(s,j);
+  const label=j<0?'Nota de temporada':'Capítulo '+(j+1);
+  const average=j<0 && s.m==null && Number.isFinite(EA(s)) ? 'Media '+fm(EA(s)) : '';
+  const note=Number.isFinite(val)?fm(val):average||'Puntuar';
+  return `<button type="button" class="kr-tap" data-ep="${j}" aria-label="Temporada ${i+1}, ${label}, ${note}. Editar nota" onclick="openQuickGrade(this,${i},${j})"><span>${label}</span><span class="kr-score${Number.isFinite(val)?'':' kr-muted'}">${note}${accountIcons.edit}</span></button>`;
 }
 function readEpisodes(details,i) {
-  if (!readingTitle() || !details.isConnected || !details.open || details.querySelector('ol')) return;
-  const season=ed?.seasons?.[i];
-  if (!season) return;
-  const rows=season.eps.map((ep,j)=>{
-    const note=Number.isFinite(ep.s) ? `<b>${fm(ep.s)}</b>` : '<span aria-label="Sin nota">–</span>';
-    return `<li><span>Capítulo ${j+1}</span>${note}</li>`;
-  });
-  details.insertAdjacentHTML('beforeend',`<ol>${rows.join('')}</ol>`);
+  if (!details.isConnected || !readingTitle()) return;
+  if (!details.open) {
+    if (details.querySelector('#kr-form') && !savingEditor) closeQuickGrade(false);
+    return;
+  }
+  if (details.querySelector('ol')) return;
+  const s=ed?.seasons?.[i];
+  if (!s) return;
+  const rows=s.eps.map((ep,j)=>`<li>${gradeButton(s,i,j)}</li>`);
+  details.insertAdjacentHTML('beforeend',`<div class="kr-season">${gradeButton(s,i,-1)}</div><ol>${rows.join('')}</ol>`);
+}
+function closeQuickGrade(focus=true) {
+  const form=$('#kr-form');
+  if (!form) return;
+  const trigger=form.previousElementSibling;
+  form.remove();
+  trigger.hidden=false;
+  if (focus) trigger.focus({preventScroll:true});
+}
+function openQuickGrade(button,i,j) {
+  if (!readingTitle() || ed?.type!=='s' || savingEditor || !button.isConnected) return;
+  closeQuickGrade(false);
+  const series=ed, s=ed.seasons[i], initial=quickMark(s,j);
+  const hasMark=Number.isFinite(initial);
+  const label=j<0?'Nota de la temporada '+(i+1):'Temporada '+(i+1)+' · Capítulo '+(j+1);
+  const form=document.createElement('form');
+  form.id='kr-form';
+  form.noValidate=true;
+  const pending=series.st==='p'?'Al puntuar, la serie saldrá de Pendientes.':'';
+  form.innerHTML=`<label for="kr-grade">${label}</label>
+    <div class="kr-fields"><input id="kr-grade" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="0–10" aria-describedby="kr-feedback" value="${hasMark?fm(initial):''}">
+    <button class="kr-ok" type="submit">Guardar</button><button type="button" class="kr-back">Cancelar</button></div>
+    <div id="kr-feedback" role="status">${pending}</div>${hasMark?'<button class="kr-clear" type="button">Quitar nota</button>':''}`;
+  button.hidden=true;
+  button.after(form);
+  const input=form.querySelector('input'), feedback=form.querySelector('#kr-feedback');
+  const error=text=>{feedback.textContent=text;input.focus();input.select()};
+  form.querySelector('.kr-back').onclick=()=>{if(!savingEditor)closeQuickGrade()};
+  form.onkeydown=e=>{
+    if (e.key==='Escape') {
+      e.stopPropagation();e.preventDefault();
+      if (!savingEditor) closeQuickGrade();
+    }
+  };
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const raw=input.value.trim().replace(',','.');
+    if (!/^(?:\d{1,2}(?:\.\d{1,2})?|\.\d{1,2})$/.test(raw) || Number(raw)>10) return error('Escribe una nota de 0 a 10 con dos decimales como máximo.');
+    commit(Number(raw));
+  };
+  if (hasMark) form.querySelector('.kr-clear').onclick=()=>commit(null);
+  input.focus({preventScroll:true});input.select();
+  requestAnimationFrame(()=>{if(form.isConnected)form.scrollIntoView({block:'nearest'})});
+  async function commit(value) {
+    if (savingEditor || !form.isConnected || !readingTitle() || ed!==series) return;
+    if (value===initial) return closeQuickGrade();
+    const owner=titleSheet.owner;
+    const index=D.findIndex(x=>x.id===series.id && x.type==='s');
+    if (owner!==curUser?.id || index<0) return error('Cierra la ficha y vuelve a tu biblioteca.');
+    // Usar la copia más reciente. Nunca sobrescribir una edición remota de la misma nota.
+    const prev=D[index];
+    const draft=JSON.parse(JSON.stringify(prev));
+    prepareSeriesDraft(draft);
+    if (!isSameTitle(prev,series) || (prev.tmdbId && series.tmdbId && String(prev.tmdbId)!==String(series.tmdbId))) return error('La serie ha cambiado. Vuelve a abrir la ficha.');
+    if ((!draft.seasons.length || draft.seasons.every(x=>!x.eps.length && x.m==null)) && series.tmdbId) {
+      draft.seasons=JSON.parse(JSON.stringify(series.seasons));
+      draft.tmdbId=series.tmdbId;
+    }
+    const target=draft.seasons[i];
+    if (!target || (j>=0 && !target.eps[j]) || (quickMark(target,j)??null)!==(initial??null)) return error('La nota ha cambiado. Vuelve a abrir la ficha.');
+    if (j<0) target.m=value;
+    else target.eps[j].s=value;
+    const now=Date.now();
+    stampEpisodes(draft,prev,now);
+    if (draft.st==='p' && value!=null) draft.st='w';
+    draft.st=seriesStatus(draft);
+    const finished=!isFinished(prev) && isFinished(draft);
+    if (finished) draft.t=now;
+    if (statScore(draft)!==statScore(prev)) delete draft.ro;
+    const next=D.slice();next[index]=draft;
+    if (!await saveEditor(next,true)) {
+      if (form.isConnected) error('No se pudo guardar. Vuelve a intentarlo.');
+      return;
+    }
+    cw(draft);
+    if (ed===series && form.isConnected && readingTitle()) {
+      // Mantener el reproductor, el desplazamiento y todas las temporadas desplegadas.
+      series.seasons=JSON.parse(JSON.stringify(draft.seasons));series.st=draft.st;series.m=draft.m;series.t=draft.t;
+      const details=button.closest('details');
+      closeQuickGrade(false);
+      details.querySelector('summary').innerHTML=seasonHeadline(target,i);
+      const slot=button.parentElement;
+      slot.innerHTML=gradeButton(target,i,j);
+      if (j>=0) details.querySelector('.kr-season').innerHTML=gradeButton(target,i,-1);
+      $('#m .kd-facts').innerHTML=titleFacts(series);
+      slot.querySelector('button').focus({preventScroll:true});
+    }
+    R();
+    if (finished) {toast('Serie terminada · En Vistas');checkFriendReviewsAfterSave(draft)}
+    else if (prev.st==='p' && draft.st==='w') toast('Serie añadida a Viendo');
+    else toast(value==null?'Nota eliminada':'Nota guardada');
+  }
+}
+
+// La fecha pertenece al capítulo. Editar el título, la reseña o la temporada no la cambia.
+function stampEpisodes(item,prev,now=Date.now()) {
+  if (item.type!=='s') return;
+  const same=prev?.type==='s' && (prev.tmdbId && item.tmdbId ? String(prev.tmdbId)===String(item.tmdbId) : isSameTitle(prev,item));
+  item.seasons.forEach((season,i)=>season.eps.forEach((ep,j)=>{
+    const old=same ? prev.seasons?.[i]?.eps?.[j] : null;
+    if (ep.s==null) delete ep.ratedAt;
+    else if (old?.s==null || n(old.s)!==n(ep.s)) ep.ratedAt=now;
+    else if (old.ratedAt) ep.ratedAt=old.ratedAt;
+    else delete ep.ratedAt;
+  }));
 }
 
 
@@ -8038,19 +8247,22 @@ function dismissMoviePoster() {
 // El visor de portadas existente se cierra al tocar cualquier punto.
 $('#vw').addEventListener('click',dismissMoviePoster,true);
 
+function titleFacts(item) {
+  const status=item.st==='p'?'Pendiente':item.st==='w'?'Viendo':'Vista';
+  const mark=status==='Vista'?'<path d="m4 12 5 5L20 6"/>':status==='Viendo'?'<circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4Z"/>':'<path d="M6 3h12v18l-6-4-6 4Z"/>';
+  const rating=statScore(item);
+  const scoreLabel=item.type==='s' && item.m==null ? 'Nota media' : 'Tu nota';
+  const score=rating!=null?`<div class="kd-rating"><b>${fm(rating)}</b><span>${scoreLabel}</span></div>`:'';
+  const state=`<span class="kd-status">${shelfIcon(mark,19)}${status}</span>`;
+  return score+state;
+}
 function titleReadView(item) {
   const panel=$('#m');
   clearPaneTabs(panel);
   panel.classList.add('kd-reading');
   const meta=[item.type==='s'?'Serie':'',item.year,genreText(item)].filter(Boolean).join(' · ');
-  const status=item.st==='p'?'Pendiente':item.st==='w'?'Viendo':'Vista';
-  const mark=status==='Vista'?'<path d="m4 12 5 5L20 6"/>':status==='Viendo'?'<circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4Z"/>':'<path d="M6 3h12v18l-6-4-6 4Z"/>';
-  const rating=statScore(item);
   const review=String(item.rev||'').trim();
   const cover=item.cover?`<button type="button" id="kd-poster" onclick="openMoviePoster()" aria-label="Ampliar portada"><img alt="" src="${E(item.cover)}"></button>`:'';
-  const scoreLabel=item.type==='s' && item.m==null ? 'Nota media' : 'Tu nota';
-  const score=rating!=null?`<div class="kd-rating"><b>${fm(rating)}</b><span>${scoreLabel}</span></div>`:'';
-  const state=`<span class="kd-status">${shelfIcon(mark,19)}${status}</span>`;
   panel.innerHTML=`<article class="sh kd-sheet">
     <div class="kd-hero">
       <div class="cvr"></div>
@@ -8066,7 +8278,7 @@ function titleReadView(item) {
         <div class="kd-description">
           <h2>${E(item.title)}</h2>
           ${meta?`<p>${E(meta)}</p>`:''}
-          <div class="kd-facts">${score}${state}</div>
+          <div class="kd-facts" aria-live="polite">${titleFacts(item)}</div>
         </div>
       </div>
       <div class="kd-media-links"></div>
@@ -8792,7 +9004,7 @@ const tmOpen = (el, i) => {
 
 // Cerrar la ficha solo cuando IndexedDB haya confirmado la escritura.
 let savingEditor = false;
-async function saveEditor(next) {
+async function saveEditor(next,quick=false) {
   const owner=curUser, editor=ed, library=D;
   savingEditor=true;
   const panel=$('#m');
@@ -8800,6 +9012,7 @@ async function saveEditor(next) {
   try {
     if (!await save(next) || owner!==curUser || library!==D) return false;
     D=next;
+    if (quick) return true;
     // Volver a la ficha solo si sigue existiendo tras confirmar la escritura.
     const reopen = editor===ed && titleSheet?.editing && next.find(x=>x.id===titleSheet.id && opensInReader(x));
     if (editor===ed) cl();
@@ -8833,6 +9046,7 @@ async function sv() {
   const wasNew=!item.id;
   const i=wasNew ? -1 : D.findIndex(x=>x.id==item.id);
   const prev=D[i];
+  stampEpisodes(item,prev);
   const becameFinished=prev && (prev.st==='p' || prev.st==='w') && isFinished(item);
   const becameRated=prev && sc(prev)==null && sc(item)!=null;
   if (wasNew) {
@@ -8840,7 +9054,7 @@ async function sv() {
     item.t=Date.now();
   } else if (prev) {
     if ((prev.st==='p' || prev.st==='w') && item.st==='v') item.t=Date.now();
-    if (prev.score!==item.score) delete item.ro;
+    if (statScore(prev)!==statScore(item)) delete item.ro;
   }
   const next=D.slice();
   if (i<0) next.push(item);
