@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v94 · Mejora de diseño en "Perfiles" y "Novedades"';
+const VER = 'v95 · Mejora de diseño de "Fichas"';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -398,7 +398,10 @@ async function updateSyncQueue(uid, change, library = null) {
   });
 }
 
-function markCloudChange(q,uid,id,remove) {
+function markCloudChange(q,uid,id,remove,pendingOnly=false) {
+  // Mantener la condición de borrado también si el envío queda para más tarde.
+  if (q.pendingOnly) q.pendingOnly=q.pendingOnly.filter(x=>x!==id);
+  if (remove && pendingOnly) q.pendingOnly=[...(q.pendingOnly||[]),id];
   if (syncBusy?.uid === uid) syncBusy.sent.delete(id);
   q.dirty = q.dirty.filter(x => x !== id);
   q.deleted = q.deleted.filter(x => x !== id);
@@ -438,8 +441,10 @@ async function cloudUpsertBatch(uid, items) {
   }
 }
 
-async function cloudDeleteSingle(uid, itemId) {
-  await sbRest(`/rest/v1/kino_items?user_id=eq.${encodeURIComponent(uid)}&item_id=eq.${encodeURIComponent(String(itemId))}`, {
+async function cloudDeleteSingle(uid, itemId, pendingOnly=false) {
+  // Supabase evalúa estas condiciones en el propio DELETE. Si ya tiene nota, se conserva.
+  const guard=pendingOnly?'&data->>type=eq.m&data->>st=eq.p&data->>score=is.null':'';
+  await sbRest(`/rest/v1/kino_items?user_id=eq.${encodeURIComponent(uid)}&item_id=eq.${encodeURIComponent(String(itemId))}${guard}`, {
     method: 'DELETE',
     headers: { Prefer: 'return=minimal' }
   });
@@ -511,7 +516,7 @@ async function sendCloudChanges(uid) {
   try {
     for (let idStr of q.deleted) {
       if (!cloudSession || uid !== curUser?.id) return;
-      await cloudDeleteSingle(uid, idStr);
+      await cloudDeleteSingle(uid, idStr, q.pendingOnly?.includes(idStr));
     }
     if (!cloudSession || uid !== curUser?.id) return;
     let toUpsert = q.dirty
@@ -524,6 +529,7 @@ async function sendCloudChanges(uid) {
     await updateSyncQueue(uid, latest => {
       latest.dirty = latest.dirty.filter(id => !sent.has(id));
       latest.deleted = latest.deleted.filter(id => !sent.has(id));
+      if (latest.pendingOnly) latest.pendingOnly=latest.pendingOnly.filter(id=>!sent.has(id));
     });
     if (uid === curUser?.id) setSyncStatus('ok', formatNowTime());
   } finally {
@@ -553,11 +559,18 @@ const isSameTitle = (a, b) => {
   return true;
 };
 
-const findMyMatch = item => D.find(x =>
+const matchesSharedTitle = (x,item) =>
   x.tmdbId && item.tmdbId
     ? (x.type || 'm') === item.type && String(x.tmdbId) === String(item.tmdbId)
-    : isSameTitle(x, item)
-) || null;
+    : isSameTitle(x, item);
+const findMyMatch = item => {
+  const match=D.find(x=>matchesSharedTitle(x,item));
+  if (match && item.type==='m' && match.st==='p') {
+    // Si hay entradas antiguas duplicadas, la nota guardada tiene prioridad.
+    return D.find(x=>isFinished(x) && matchesSharedTitle(x,item) && statScore(x)!=null) || match;
+  }
+  return match || null;
+};
 
 const migDismissKey = uid => `kino_mig_dismissed_${uid}`;
 
@@ -626,6 +639,7 @@ async function syncPullCloud(silent = true) {
       return;
     }
     D = remote;
+    if (currentFriendItem && !addingPending) refreshMovieComparison(currentFriendItem);
     await dbPut(userDataKey(uid), D);
     cloudLoaded = true;
     if (localCandidates.length) {
@@ -1611,7 +1625,10 @@ async function fetchNews(state, loadId) {
   if (newsDialog) {
     const row=view.items.find(r=>storyKey(r)===storyKey(newsDialog));
     if (!row || newsRating(row)!==newsRating(newsDialog) || row.item.rev!==newsDialog.item.rev || !isSameTitle(row.item,newsDialog.item)) closeFriendItemModal();
-    else newsDialog=row;
+    else {
+      newsDialog=row;
+      refreshMovieComparison(row.item);
+    }
   }
   paintNews();
   if (view.scroll) {
@@ -1641,14 +1658,24 @@ const knCheck=shelfIcon('<path d="m4 12 5 5L20 6"/>',17);
 const knFlag='M5 4.5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v17l-7-4.1-7 4.1Z';
 const knAdd=shelfIcon(`<path d="${knFlag}"/><path d="M9 10h6m-3-3v6"/>`,23);
 const knSaved=shelfIcon(`<path d="${knFlag}" fill="currentColor"/><path d="m8.6 10 2.4 2.4 4.6-5" stroke="var(--on)" stroke-width="2"/>`,23);
+// Solo un marcador de película en Pendientes puede quitar un título.
+function removableMovie(item,mine) {
+  return item?.type==='m' && mine?.type==='m' && mine.st==='p' && mine.score==null &&
+    mine.id!=null && String(mine.id)!=='' && matchesSharedTitle(mine,item) &&
+    !D.some(x=>x!==mine && (String(x.id)===String(mine.id) || matchesSharedTitle(x,item)));
+}
 function marker(item,action,cls='',id='') {
   const {status,mine}=getMyCompareMeta(item);
   const added=status==='p', watching=status==='w';
-  const label=!mine?'Guardar en Pendientes':added?'En Pendientes':watching?'Viendo':'Vista';
+  const canUndo=added && removableMovie(item,mine);
+  const label=!mine?'Guardar en Pendientes':canUndo?'Quitar de Pendientes':added?'En Pendientes':watching?'Viendo':'Vista';
   const icon=!mine?knAdd:added?knSaved:watching?shelfIcon('<circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4Z"/>'):knCheck;
+  const toggle=item.type==='m' && (!mine || canUndo);
   return `<button type="button" class="k-mark ${cls}" ${id?'id="'+id+'"':''} data-status="${status}"
-    aria-label="${label} · ${E(item.title)}" ${mine?'disabled':'onclick="'+action+'"'}>${icon}</button>`;
+    ${toggle?'aria-pressed="'+canUndo+'"':''} ${canUndo?'data-undo-id="'+E(mine.id)+'"':''}
+    title="${label}" aria-label="${label} · ${E(item.title)}" ${mine&&!canUndo?'disabled':'onclick="'+action+'"'}>${icon}</button>`;
 }
+
 function bumpMarker(el) {
   if(el?.dataset.status==='p' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) el.classList.add('k-mark-in');
 }
@@ -1726,7 +1753,7 @@ function newsPerson(i) {
 function newsMark(i,detail=false) {
   const x=news.items[i].item, {status}=getMyCompareMeta(x);
   if (!['p','none'].includes(status)) return `<span class="kn-status">${knCheck}${status==='w'?'Viendo':'Vista'}</span>`;
-  return marker(x,'saveNewsTitle(newsRow('+i+'))','news-save',detail?'kn-detail-save':'');
+  return marker(x,'saveNewsTitle(newsRow('+i+'),this)','news-save',detail?'kn-detail-save':'');
 }
 function newsCard(g) {
   const x=news.items[g.card].item, many=g.members.length>1, episodes=g.chapters.length;
@@ -1951,25 +1978,28 @@ function backFromFriend() {
   scrollTo({top:sourceY,behavior:'auto'});
 }
 function updateSharedMarker(item,animate) {
+  if (refreshMovieComparison(item,animate)) return;
   const old=$('#fpi-add-btn');
   if (!old || currentFriendItem!==item) return;
-  old.outerHTML=marker(item,'addFriendItemToPending()','','fpi-add-btn');
+  old.outerHTML=marker(item,'addFriendItemToPending(null,this)','','fpi-add-btn');
   if (animate) bumpMarker($('#fpi-add-btn'));
   const box=$('#fpi-my-box');
   if (box) box.innerHTML=newsDialog?.episode ? episodeCompare(newsDialog) : buildMyScoreHtml(item,statScore(item),newsDialog?.user||friendView?.user);
 }
-async function saveNewsTitle(row) {
+async function saveNewsTitle(row,button=null) {
   const view=news;
   if (!row || !view || tab!=='news' || !cloudSession || view.viewer!==curUser?.id ||
       !view.items.includes(row) || getFollowRelation(row.user.id)!=='accepted') return;
-  const ok=await copyToPending(row.item);
+  const ok=await copyToPending(row.item,button);
   if (view!==news || tab!=='news') return;
   for (const slot of document.querySelectorAll('#news .kn-slot')) {
     const i=+slot.dataset.mark;
     if (!newsRow(i)) continue;
     const before=slot.querySelector('[data-status]')?.dataset.status;
+    const wasFocused=slot.contains(document.activeElement);
     slot.innerHTML=newsMark(i,!!view.detail);
     if(ok && before==='none') bumpMarker(slot.firstElementChild);
+    if (wasFocused) slot.firstElementChild?.focus({preventScroll:true});
   }
   updateSharedMarker(row.item,ok);
 }
@@ -2109,7 +2139,8 @@ async function loadFriendProfileItems(friendId, pending = false, watching = fals
     if (activeFriendList() === list && currentFriendItem) {
       const fresh = items.find(x => x.id === currentFriendItem.id);
       if (!fresh) closeFriendItemModal();
-      else if (fresh.rev !== currentFriendItem.rev || !isSameTitle(fresh,currentFriendItem)) openFriendItem(fresh.id);
+      else if (fresh.rev !== currentFriendItem.rev || !isSameTitle(fresh,currentFriendItem) ||
+        (fresh.type==='m' && (fresh.score!==currentFriendItem.score || fresh.t!==currentFriendItem.t))) openFriendItem(fresh.id);
     }
   } catch (e) {
     if (!current()) return;
@@ -2138,7 +2169,7 @@ function getMyCompareMeta(item) {
   if (!mine) return { status: 'none', mine: null, myScore: null, label: 'No está en tu lista', shortLabel: '', cls: '' };
   if (mine.st === 'p') return { status: 'p', mine, myScore: null, label: 'En tus Pendientes', shortLabel: 'Pendiente', cls: 'p' };
   if (mine.st === 'w') return { status: 'w', mine, myScore: null, label: 'La estás viendo', shortLabel: 'Viendo', cls: 'w' };
-  let ms = sc(mine);
+  let ms = statScore(mine);
   if (ms != null) return { status: 'rated', mine, myScore: ms, label: `Tú: ${fm(ms)}`, shortLabel: `Tú: ${fm(ms)}`, cls: 'r' };
   return { status: 'v', mine, myScore: null, label: 'Vista (sin nota)', shortLabel: 'Vista', cls: 'v' };
 }
@@ -2181,7 +2212,7 @@ function buildFriendCardsHtml() {
           <span class="ti">${E(x.title)}</span>
           <span class="su">${E([x.dir, x.year].filter(Boolean).join(' · '))}</span>
         </button>
-        ${marker(x,'addFriendItemToPending(this.parentElement.dataset.id)','fp-save')}
+        ${marker(x,'addFriendItemToPending(this.parentElement.dataset.id,this)','fp-save')}
       </article>`;
     }
     let cmpHtml = cmp.shortLabel ? `<span class="fp-cmp ${cmp.cls}">${E(cmp.shortLabel)}</span>` : '';
@@ -2304,7 +2335,7 @@ function watchingCards(items) {
         </span>
         ${canMark?'':`<span class="fp-arrow" aria-hidden="true">${knArrow}</span>`}
       </button>
-      ${canMark?marker(x,'addFriendItemToPending(this.parentElement.dataset.id)','fp-save'):''}
+      ${canMark?marker(x,'addFriendItemToPending(this.parentElement.dataset.id,this)','fp-save'):''}
     </article>`;
   }).join('')}</div>`;
 }
@@ -2340,6 +2371,84 @@ function openFriendItem(itemId) {
   showSharedMovie(item,friendView,pending || isFriendWatching());
 }
 
+// Ficha de película compartida. Las notas proceden de dos bibliotecas distintas.
+function movieComparison(item) {
+  const other=statScore(item);
+  const {mine,status}=getMyCompareMeta(item);
+  const personal=mine && isFinished(mine) ? statScore(mine) : null;
+  const grade=(label,score)=>`<div class="km-score"><span>${label}</span><b>${fm(score)}</b></div>`;
+  if (personal!=null) {
+    return `<div class="km-stack km-pair">${grade('Su nota',other)}${grade('Tu nota',personal)}</div>`;
+  }
+  const state=status==='p'?'Pendientes':status==='w'?'Viendo':mine?'Vista':'Sin guardar';
+  const action=!mine || status==='p' ? marker(item,'addFriendItemToPending(null,this)','','fpi-add-btn') : '';
+  return `<div class="km-stack km-single">
+    ${grade('Su nota',other)}
+    <div class="km-list">
+      <div><span>Tu lista</span><strong aria-live="polite">${state}</strong></div>
+      ${action}
+    </div>
+  </div>`;
+}
+function movieSocialSheet(item,user,row) {
+  const genres=genreText(item).split(',').map(g=>g.trim()).filter(Boolean);
+  const meta=[item.year,...genres].filter(Boolean).join(' · ');
+  const director=String(item.dir||'').trim();
+  const cast=String(item.cast||'').trim() || (Array.isArray(item.act)?item.act.map(a=>a?.n).filter(Boolean).join(', '):'');
+  const day=kinoDay(row?.time ?? activityTime(item));
+  const date=day?kinoNoon(day).toLocaleDateString('es-ES',{day:'numeric',month:'short',year:'numeric'}):'';
+  const initial=E(item.title.trim().slice(0,1));
+  return `<div class="del-box fp-mod km-sheet" role="dialog" aria-modal="true" aria-labelledby="km-title">
+    <div class="km-user">
+      <span class="u-av" aria-hidden="true" style="background:${userGrad(user)}">${userInitial(user)}</span>
+      <div class="km-who"><b>@${E(user.handle)}</b>${date?`<time datetime="${day}">${E(date)}</time>`:''}</div>
+      <button type="button" class="km-close" aria-label="Cerrar" onclick="closeFriendItemModal()">${shelfIcon('<path d="M5 5l14 14M19 5L5 19"/>',24)}</button>
+    </div>
+    <div class="km-hero">
+      <div class="km-art" aria-hidden="true"><span>${initial}</span>${item.cover?`<img src="${E(item.cover)}" alt="" onerror="this.remove()">`:''}</div>
+      <div id="fpi-my-box">${movieComparison(item)}</div>
+    </div>
+    <h2 id="km-title">${E(item.title)}</h2>
+    ${meta?`<p class="km-meta">${E(meta)}</p>`:''}
+    ${director||cast?`<div class="km-credits">
+      ${director?`<span>Dir. ${E(director)}</span>`:''}
+      ${cast?`<button type="button" class="km-cast" aria-controls="km-names" aria-expanded="false" onclick="toggleMovieCast(this)">Reparto ${shelfIcon('<path d="m6 9 6 6 6-6"/>',17)}</button>`:''}
+    </div>${cast?`<p id="km-names" hidden>${E(cast)}</p>`:''}`:''}
+    <section class="wp-box" aria-label="Dónde ver"></section>
+    <div id="fpi-reviews" class="frv-list"></div>
+  </div>`;
+}
+function toggleMovieCast(button) {
+  const names=$('#km-names');
+  if (!names) return;
+  names.hidden=!names.hidden;
+  button.setAttribute('aria-expanded',String(!names.hidden));
+}
+function refreshMovieComparison(item,animate=false) {
+  const box=$('#fpi-ov .km-sheet #fpi-my-box');
+  if (!box || !currentFriendItem || currentFriendItem.type!=='m') return false;
+  const focus=box.contains(document.activeElement);
+  box.innerHTML=movieComparison(currentFriendItem);
+  const button=box.querySelector('#fpi-add-btn');
+  if (animate && item===currentFriendItem) bumpMarker(button);
+  if (focus) (button || $('#fpi-ov .km-close'))?.focus({preventScroll:true});
+  return true;
+}
+function focusMovieSheet(ov) {
+  ov.returnTo=document.activeElement;
+  ov.addEventListener('keydown',e=>{
+    if (e.key!=='Tab') return;
+    const controls=[...ov.querySelectorAll('button:enabled,a[href],summary')].filter(el=>el.getClientRects().length);
+    const start=controls[0],end=controls[controls.length-1];
+    if (e.shiftKey && e.target===start || !e.shiftKey && e.target===end) {
+      e.preventDefault();
+      (e.shiftKey?end:start)?.focus();
+    }
+  });
+  document.documentElement.classList.add('km-lock');
+  ov.querySelector('.km-close').focus({preventScroll:true});
+}
+
 function showSharedMovie(item,view,pending,row=null) {
   closeFriendItemModal();
   currentFriendItem = item;
@@ -2348,14 +2457,16 @@ function showSharedMovie(item,view,pending,row=null) {
   const fScore = pending ? null : row?.episode ? row.episode.score : sc(item);
   let cmp = getMyCompareMeta(item);
   let hasFinishedMine = cmp.mine && isFinished(cmp.mine);
-  const addBtnHtml=marker(item,'addFriendItemToPending()','','fpi-add-btn');
+  const addBtnHtml=marker(item,'addFriendItemToPending(null,this)','','fpi-add-btn');
   let metaParts = [item.type === 's' ? 'Serie' : 'Película', item.year, genreText(item)].filter(Boolean).join(' · ');
 
   let ov = document.createElement('div');
   ov.id = 'fpi-ov';
   ov.className = 'del-ov';
   ov.onclick = e => { if (e.target === ov) closeFriendItemModal(); };
-  ov.innerHTML = `
+  const socialFilm=item.type==='m' && !pending && statScore(item)!=null;
+  if (socialFilm) ov.classList.add('km-overlay');
+  ov.innerHTML = socialFilm ? movieSocialSheet(item,view.user,row) : `
     <div class="del-box fp-mod" role="dialog" aria-modal="true">
       <div class="fpi-top">
         <div class="fpi-cov">${cov(item)}</div>
@@ -2378,6 +2489,7 @@ function showSharedMovie(item,view,pending,row=null) {
     </div>
   `;
   document.body.appendChild(ov);
+  if (socialFilm) focusMovieSheet(ov);
   showWatch(ov.querySelector('.wp-box'), item);
   if (!pending && !row?.episode) showItemReviews(ov.querySelector('#fpi-reviews'), item, view, !hasFinishedMine);
 }
@@ -2393,7 +2505,7 @@ function appendReviews(list, reviews, hideText) {
           <i class="u-av" style="background:${userGrad(r.user)}">${userInitial(r.user)}</i>
           <div class="acc-item-tx">
             <b>${E(r.user.name)}</b>
-            <small>@${E(r.user.handle)}${r.score != null ? ' · ' + fm(r.score) : ''}</small>
+            <small>@${E(r.user.handle)}${r.score != null && !list.closest('.km-sheet') ? ' · ' + fm(r.score) : ''}</small>
           </div>
         </div>
         ${hidden ? '<button type="button" class="soc-btn follow sm" aria-expanded="false" onclick="toggleReview(this)">Ver reseña</button>' : ''}
@@ -2452,11 +2564,13 @@ function closeFriendItemModal() {
   newsDialog = null;
   let ov = document.getElementById('fpi-ov');
   if (ov) ov.remove();
+  document.documentElement.classList.remove('km-lock');
+  if (ov?.returnTo?.isConnected) ov.returnTo.focus?.({preventScroll:true});
   currentFriendItem = null;
 }
 
-async function addFriendItemToPending(pendingId = null) {
-  if (tab==='news') return saveNewsTitle(newsDialog);
+async function addFriendItemToPending(pendingId = null,button=null) {
+  if (tab==='news') return saveNewsTitle(newsDialog,button);
   const view = friendView;
   if (!curUser || tab !== 'fp' || !view || !canReadFriendRatings(view.user.id)) return;
   const pending = sharedList(view.tab);
@@ -2465,24 +2579,66 @@ async function addFriendItemToPending(pendingId = null) {
   if (list.loading || list.err || (!pending && pendingId !== null)) return;
   const id = pendingId ?? currentFriendItem?.id;
   const item = list.items.find(x => String(x.id) === String(id));
-  if (!await copyToPending(item)) return;
+  const focused=button && button===document.activeElement && pendingId!=null;
+  if (!await copyToPending(item,button)) {
+    if (item && tab==='fp' && view===friendView && !addingPending) refreshMovieComparison(item);
+    return;
+  }
   if (tab !== 'fp' || view !== friendView) return;
   updateSharedMarker(item,true);
   if (friendView?.tab === 'stats') R();
   else {
     renderFriendGridOnly();
-    if (pending) bumpMarker([...document.querySelectorAll('.fp-pending,.fp-show')].find(el=>el.dataset.id===String(id))?.querySelector('.k-mark'));
+    if (pending) {
+      const updated=[...document.querySelectorAll('.fp-pending,.fp-show')].find(el=>el.dataset.id===String(id))?.querySelector('.k-mark');
+      bumpMarker(updated);
+      if (focused && !$('#fpi-ov')) updated?.focus({preventScroll:true});
+    }
   }
 }
 
 // Misma conversión y cola de sincronización desde el perfil, las estadísticas y Novedades.
 let addingPending=false;
-async function copyToPending(item) {
-  if (addingPending || !curUser || !item || findMyMatch(item)) return false;
+async function copyToPending(item,button=null) {
+  if (addingPending || savingEditor || !curUser || !item || (button && (!button.isConnected || button.disabled))) return false;
+  const mine=findMyMatch(item);
+  const undoId=button?.dataset.undoId;
+  // La acción se decide al crear el botón. Un botón antiguo nunca invierte su acción.
+  if (undoId!=null) {
+    if (!removableMovie(item,mine) || String(mine.id)!==undoId) return false;
+  } else if (mine) return false;
+  const focused=button && button===document.activeElement;
   addingPending=true;
-  try {return await storePendingTitle(item)}
-  finally {addingPending=false}
+  if (button) { button.disabled=true;button.setAttribute('aria-busy','true'); }
+  try {
+    if (undoId!=null) return await commitPendingChange(curUser.id,D,mine,true);
+    return await storePendingTitle(item);
+  } finally {
+    addingPending=false;
+    if (button) {
+      button.disabled=false;
+      button.removeAttribute('aria-busy');
+      if(focused && button.isConnected && document.activeElement===document.body) button.focus({preventScroll:true});
+    }
+  }
 }
+async function commitPendingChange(viewer,library,entry,remove) {
+  if (viewer!==curUser?.id || library!==D || (cloudSession && cloudSession.user?.id!==viewer)) return false;
+  const next=remove?library.filter(x=>x!==entry):library.concat(entry);
+  const remote=CLOUD_ENABLED && cloudSession?.access_token && cloudSession.user?.id===viewer;
+  if (remote) {
+    try {
+      await updateSyncQueue(viewer,q=>markCloudChange(q,viewer,String(entry.id),remove,remove),next);
+    } catch {toast(remove?'No se pudo quitar de Pendientes':'No se pudo guardar');return false}
+  } else if (!await save(next)) return false;
+  if (viewer!==curUser?.id || library!==D) return false;
+  D=next;
+  if (remote) flushCloudQueue().then(ok=>{
+    if (viewer===curUser?.id && (ok===false || syncState==='offline')) toast('Cambio guardado en este dispositivo. Falta sincronizar.');
+  });
+  return true;
+}
+
 async function storePendingTitle(item) {
   if (!item || findMyMatch(item)) return false;
   const viewer = curUser.id, library = D;
@@ -2520,21 +2676,7 @@ async function storePendingTitle(item) {
     t: Date.now()
   };
   if (!newItem.act) delete newItem.act;
-  // Solo mostrar el marcador guardado cuando IndexedDB haya confirmado la operación.
-  const next=library.concat(newItem);
-  const remote=CLOUD_ENABLED && cloudSession?.access_token && cloudSession.user?.id===viewer;
-  if (remote) {
-    try {
-      await updateSyncQueue(viewer,q=>markCloudChange(q,viewer,String(newItem.id),false),next);
-    } catch {toast('No se pudo guardar');return false}
-  } else if (!await save(next)) return false;
-  if (viewer!==curUser?.id || library!==D) return false;
-  D=next;
-  if (remote) flushCloudQueue().then(ok=>{
-    if (viewer===curUser?.id && (ok===false || syncState==='offline')) toast('Guardado en este dispositivo. Falta sincronizar.');
-  });
-  else cw(newItem);
-  return true;
+  return commitPendingChange(viewer,library,newItem,false);
 }
 
 async function findFriendReviewsForItem(item, skipId = null, isActive = () => true, onBatch = null) {
@@ -4172,6 +4314,67 @@ function ISTY() {
       .fp-cmp.inline{margin:0 0 0 6px;vertical-align:middle}
       .fp-cmp.r{background:linear-gradient(90deg,var(--a),var(--b));color:var(--on)}
       .fp-cmp.p,.fp-cmp.w,.fp-cmp.v,.fp-cmp.none{background:var(--l);color:var(--m)}
+      /* Ficha social de película */
+      html.km-lock,html.km-lock body{overflow:hidden}
+      #fpi-ov.km-overlay{
+        padding:max(12px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) max(12px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px));
+        overscroll-behavior:contain
+      }
+      #fpi-ov .km-sheet{width:100%;max-width:432px;max-height:100%;min-height:0;padding:0 clamp(16px,5vw,23px) 20px;
+        border-radius:23px;background:var(--c);color:var(--t);border-color:var(--l);font-size:15px;
+        overscroll-behavior:contain;overflow-wrap:anywhere;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+      .km-user,.km-list,.km-credits,.km-cast,.km-close{display:flex;align-items:center}
+      .km-user{position:sticky;z-index:2;top:0;gap:12px;padding:13px 0;border-bottom:1px solid var(--l);background:var(--c)}
+      .km-user .u-av{width:42px;height:42px;font-size:19px;box-shadow:none}
+      .km-who{flex:1;min-width:0}
+      .km-who b{font-size:17px;display:block;letter-spacing:-.025em;line-height:1.26}
+      .km-who time{display:block;color:var(--m);font-size:13px;margin-top:1px}
+      .km-close,.km-cast{color:var(--b);font:inherit;background:none;border:0;cursor:pointer;min-height:44px;padding:0}
+      .km-close{flex:none;justify-content:center;width:44px;margin-right:-10px}
+      .km-sheet button:focus-visible{outline:2px solid var(--t);outline-offset:1px}
+      .km-hero{margin:18px 0 15px;display:grid;grid-template-columns:42% minmax(0,1fr);gap:clamp(15px,5vw,25px);align-items:center}
+      .km-art{width:100%;aspect-ratio:2/3;position:relative;overflow:hidden;border-radius:13px;display:grid;place-items:center;
+        background:linear-gradient(155deg,var(--l),var(--bg));color:var(--m);font-size:40px;font-weight:700}
+      .km-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+      .km-stack{display:grid;min-width:0;align-items:center}
+      .km-score span,.km-list span{display:block;font-weight:540;line-height:1.25;color:var(--m);font-size:14px;letter-spacing:-.012em}
+      .km-score b{display:block;font-size:clamp(30px,8.7vw,38px);font-weight:680;letter-spacing:-.035em;font-variant-numeric:tabular-nums;line-height:1.1;margin-top:3px}
+      .km-single .km-score b{font-size:clamp(40px,12.4vw,55px);font-weight:710}
+      .km-stack>:first-child{border-bottom:1px solid var(--l);padding-bottom:clamp(12px,3.8vw,19px)}
+      .km-stack>:last-child{padding-top:clamp(12px,3.8vw,19px)}
+      .km-list{gap:6px;justify-content:space-between}
+      .km-list strong{display:block;font-size:clamp(14px,4vw,17px);font-weight:620;letter-spacing:-.027em;margin-top:3px;line-height:1.18}
+      .km-sheet #km-title{font-size:clamp(21px,5.9vw,26px);font-weight:730;line-height:1.13;letter-spacing:-.035em;margin:0;text-wrap:balance}
+      .km-meta,#km-names{font-size:15px;color:var(--m);margin:7px 0 0;line-height:1.4;letter-spacing:-.012em}
+      .km-credits{justify-content:space-between;min-height:44px;gap:8px;color:var(--b);font-size:14px;letter-spacing:-.015em}
+      .km-cast{margin-left:auto;gap:5px;font-weight:550;flex:none}
+      .km-cast[aria-expanded=true] svg{transform:rotate(180deg)}
+      #km-names{margin:0 0 13px;color:var(--b);font-size:14px}
+      .km-sheet .wp-box{margin:7px 0 0;padding:15px 0 0;border:0;border-top:1px solid var(--l);border-radius:0}
+      .km-sheet .wp-head{font-size:13px}
+      .km-sheet .wp-head strong{font-size:15px;letter-spacing:-.02em}
+      .km-sheet .wp-list{display:flex;flex-wrap:wrap;gap:9px}
+      .km-sheet .wp-service{flex:0 0 44px;width:44px;height:44px}
+      .km-sheet #fpi-reviews:not(:empty){border-top:1px solid var(--l);padding-top:13px;margin-top:17px}
+      .km-sheet .frv-item{padding:5px 0;border:0}
+      button.k-mark[aria-pressed=true],.fp-pending button.k-mark[aria-pressed=true]{border-color:transparent;background:var(--l);color:var(--t)}
+      button.k-mark[aria-busy=true]{cursor:wait;opacity:.62}
+      @media(max-width:365px){
+        #fpi-ov .km-sheet{padding-inline:14px}
+        .km-hero{grid-template-columns:40% minmax(0,1fr);gap:12px}
+        .km-list strong{font-size:13px}.km-score span,.km-list span{font-size:13px}
+        .km-credits,.km-meta,.km-sheet .wp-head strong{font-size:13px}
+        .km-sheet .wp-head{font-size:12px}
+        .km-user{padding-block:10px}
+      }
+      @media(max-height:460px){.km-user{position:static}.km-art{max-width:113px;justify-self:center}.km-hero{margin-top:12px}}
+      .km-sheet .wp-box .wp-retry{flex:none;white-space:nowrap;overflow-wrap:normal}
+      .km-sheet .wp-head a{flex:none;white-space:nowrap}
+      @supports not (aspect-ratio:2/3){
+        .km-art{display:block;height:0;padding-top:150%}
+        .km-art span{position:absolute;inset:0;display:grid;place-items:center}
+      }
+
       .del-box.fp-mod,.del-box.frv-mod{border-color:var(--l)}
       .fpi-top{display:flex;gap:14px;align-items:flex-start}
       .fpi-cov{width:92px;height:138px;border-radius:10px;overflow:hidden;flex:none;background:var(--l)}
