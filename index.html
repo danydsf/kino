@@ -70,7 +70,7 @@
       setTimeout(offerRetry, 10000);
       var main = document.createElement('script');
       var stamp = new URL(location.href).searchParams.get('kino_refresh');
-      main.src = 'app.js?v=91.3' + (stamp ? '&r=' + encodeURIComponent(stamp) : '');
+      main.src = 'app.js?v=93' + (stamp ? '&r=' + encodeURIComponent(stamp) : '');
       main.onerror = offerRetry;
       document.body.appendChild(main);
     })();
