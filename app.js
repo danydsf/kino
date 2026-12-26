@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v91.1 · Corrección de errores de series en "Novedades"';
+const VER = 'v92.1 · Progreso de series';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -8067,7 +8067,8 @@ function openQuickGrade(button,i,j) {
   requestAnimationFrame(()=>{if(form.isConnected)form.scrollIntoView({block:'nearest'})});
   async function commit(value) {
     if (savingEditor || !form.isConnected || !readingTitle() || ed!==series) return;
-    if (value===initial) return closeQuickGrade();
+    // También permite corregir una nota que la v92 guardó en Pendientes.
+    if (value===initial && !(series.st==='p' && j>=0 && value!=null)) return closeQuickGrade();
     const owner=titleSheet.owner;
     const index=D.findIndex(x=>x.id===series.id && x.type==='s');
     if (owner!==curUser?.id || index<0) return error('Cierra la ficha y vuelve a tu biblioteca.');
@@ -8086,7 +8087,8 @@ function openQuickGrade(button,i,j) {
     else target.eps[j].s=value;
     const now=Date.now();
     stampEpisodes(draft,prev,now);
-    if (draft.st==='p' && value!=null) draft.st='w';
+    // La nota manual de temporada ya podía iniciar el seguimiento desde la ficha.
+    if (j<0 && draft.st==='p' && value!=null) draft.st='w';
     draft.st=seriesStatus(draft);
     const finished=!isFinished(prev) && isFinished(draft);
     if (finished) draft.t=now;
@@ -8111,7 +8113,7 @@ function openQuickGrade(button,i,j) {
     }
     R();
     if (finished) {toast('Serie terminada · En Vistas');checkFriendReviewsAfterSave(draft)}
-    else if (prev.st==='p' && draft.st==='w') toast('Serie añadida a Viendo');
+    else if (prev.st==='p' && draft.st==='w') toast('Serie movida a «Viendo»');
     else toast(value==null?'Nota eliminada':'Nota guardada');
   }
 }
@@ -8441,25 +8443,27 @@ async function fillMissingSeasons(item) {
 }
 
 
-// La nota manual de una temporada puede existir aunque queden capítulos sin ver.
-// Conservamos la elección del usuario en el borrador por si borra una nota.
+// Tanto la ficha como el editor general calculan el destino antes de guardar.
+// Mantener intacta la elección original mientras se escribe permite borrar o cancelar.
+function hasEpisodeRating(ep) {
+  return Number.isFinite(ep?.s) && ep.s>=0 && ep.s<=10;
+}
 function seriesStatus(item) {
-  if (item.st !== 'w') return item.st ?? 'v';
-  const complete = item.seasons?.length > 0 && item.seasons.every(season =>
-    season?.eps?.length > 0 && season.eps.every(ep => {
-      const score = ep?.s;
-      return Number.isFinite(score) && score >= 0 && score <= 10;
-    })
-  );
+  if (item.st!=='p' && item.st!=='w') return item.st ?? 'v';
+  const seasons=item.seasons || [];
+  if (item.st==='p' && !seasons.some(s=>s?.eps?.some(hasEpisodeRating))) return 'p';
+  const complete=seasons.length>0 && seasons.every(s=>s?.eps?.length>0 && s.eps.every(hasEpisodeRating));
   return complete ? 'v' : 'w';
 }
 
 function syncSeriesStatus() {
-  const status = seriesStatus(ed);
-  $('#fs').value = status;
-  const hint = $('#series-status-hint');
-  const text = ed.st === 'w' && status === 'v' ? 'Serie terminada. Al guardar, pasará a «Vistas».' : '';
-  if (hint.textContent !== text) hint.textContent = text;
+  const status=seriesStatus(ed);
+  $('#fs').value=status;
+  const hint=$('#series-status-hint');
+  const text=status===ed.st ? '' :
+    ed.st==='p' && status==='w' ? 'Al guardar, la serie pasará a «Viendo».' :
+    (ed.st==='w' || ed.st==='p') && status==='v' ? 'Serie terminada. Al guardar, pasará a «Vistas».' : '';
+  if (hint.textContent!==text) hint.textContent=text;
 }
 
 const seasonProgress = s => {
@@ -9061,6 +9065,7 @@ async function sv() {
   else next[i]=item;
   if (!await saveEditor(next)) return;
   cw(item);
+  if (item.type==='s' && prev?.st==='p' && item.st==='w') toast('Serie movida a «Viendo»');
   if (wasNew || becameFinished || becameRated) checkFriendReviewsAfterSave(item);
 }
 
