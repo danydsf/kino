@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v91.2 · Corrección de errores';
+const VER = 'v91.3 ·Corrección de errores en "Novedades"';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -379,7 +379,7 @@ async function saveSyncQueue(uid, q) {
 }
 
 // Leer y escribir en una sola transacción evita perder cambios al guardar varias películas seguidas.
-async function updateSyncQueue(uid, change) {
+async function updateSyncQueue(uid, change, library = null) {
   const db = await dbp, key = syncQueueKey(uid);
   return new Promise((resolve, reject) => {
     const tx = db.transaction('kv','readwrite');
@@ -390,6 +390,7 @@ async function updateSyncQueue(uid, change) {
       const q = Array.isArray(current?.dirty) && Array.isArray(current?.deleted)
         ? current : {dirty:[], deleted:[]};
       change(q);
+      if (library) store.put(library, userDataKey(uid));
       store.put(q, key);
     };
     tx.oncomplete = () => resolve();
@@ -397,16 +398,18 @@ async function updateSyncQueue(uid, change) {
   });
 }
 
+function markCloudChange(q,uid,id,remove) {
+  if (syncBusy?.uid === uid) syncBusy.sent.delete(id);
+  q.dirty = q.dirty.filter(x => x !== id);
+  q.deleted = q.deleted.filter(x => x !== id);
+  (remove ? q.deleted : q.dirty).push(id);
+}
+
 async function queueCloudChange(itemId, remove) {
   if (!CLOUD_ENABLED || !cloudSession || !curUser) return;
   const uid = curUser.id, id = String(itemId);
   try {
-    await updateSyncQueue(uid, q => {
-      if (syncBusy?.uid === uid) syncBusy.sent.delete(id);
-      q.dirty = q.dirty.filter(x => x !== id);
-      q.deleted = q.deleted.filter(x => x !== id);
-      (remove ? q.deleted : q.dirty).push(id);
-    });
+    await updateSyncQueue(uid, q => markCloudChange(q,uid,id,remove));
     if (uid === curUser?.id) await flushCloudQueue();
   } catch (e) {
     if (uid === curUser?.id) setSyncStatus('error', e.message);
@@ -613,9 +616,15 @@ async function syncPullCloud(silent = true) {
   }
   setSyncStatus('syncing');
   try {
-    if ((await flushCloudQueue()) === false || uid !== curUser?.id) return;
+    // Una lectura iniciada antes de guardar una nota ya no representa la biblioteca.
+    const before = D;
+    if ((await flushCloudQueue()) === false || uid !== curUser?.id || !navigator.onLine) return;
     let remote = await cloudFetchAllItems(uid);
-    if (uid !== curUser?.id) return;
+    if (uid !== curUser?.id || !cloudSession) return;
+    if (D!==before || savingEditor) {
+      if (syncState==='syncing' && !syncBusy) setSyncStatus('idle');
+      return;
+    }
     D = remote;
     await dbPut(userDataKey(uid), D);
     cloudLoaded = true;
@@ -706,7 +715,10 @@ window.addEventListener('online', () => {
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && curUser && cloudSession) loadSocialData(true);
+  if (!document.hidden && curUser && cloudSession) {
+    if (cloudSession.access_token && navigator.onLine && (syncState==='error' || syncState==='offline')) flushCloudQueue();
+    loadSocialData(true);
+  }
 });
 
 async function hashPin(pin) {
@@ -1443,7 +1455,7 @@ function openNews(restore = null) {
   parkTrailerHost();
   friendView = null;
   news = {
-    origin, viewer:curUser.id, items:[], loading:true, failed:0, error:'',
+    origin, viewer:curUser.id, items:[], loading:true, failed:0, error:'', undated:!!restore?.undated,
     limit:restore?.limit || newsPage, scroll:restore?.scroll || 0
   };
   tab = 'news';
@@ -1588,6 +1600,7 @@ async function fetchNews(state, loadId) {
   view.items=collected.filter(row=>getFollowRelation(row.user.id)==='accepted')
     .sort((a,b)=>b.time-a.time || a.user.id.localeCompare(b.user.id) || String(b.item.id).localeCompare(String(a.item.id)) ||
       (b.episode?.season||0)-(a.episode?.season||0) || (b.episode?.number||0)-(a.episode?.number||0));
+  if (!view.items.some(isUndatedEpisode)) view.undated=false;
   view.failed=failed;
   view.episodeWarning=needsEpisodes ? 'La consulta de capítulos todavía no está activada en Supabase.' :
     episodeFailed ? 'No se pudieron cargar todos los capítulos.' : '';
@@ -1656,6 +1669,14 @@ function newsCard(row,i) {
   </article>`;
 }
 
+const isUndatedEpisode=row=>!!row.episode && !row.time;
+function toggleUndatedEpisodes() {
+  if (tab!=='news' || !news || news.loading) return;
+  news.undated=!news.undated;
+  paintNews();
+  $('#news-undated')?.focus({preventScroll:true});
+}
+
 function newsContent() {
   const {loading,error,items,limit,failed}=news;
   const warning=news.episodeWarning ? `<p class="news-partial" role="status">${E(news.episodeWarning)} <button onclick="openNews(news)">Reintentar</button></p>` : '';
@@ -1668,21 +1689,30 @@ function newsContent() {
   const today=new Date(),yesterday=new Date();
   yesterday.setDate(today.getDate()-1);
   let last='';
-  const cards=items.slice(0,limit).map((row,i)=>{
+  // Conservar los índices del listado completo al abrir fichas, perfiles y Pendientes.
+  const undated=[];
+  items.forEach((row,i)=>{if(isUndatedEpisode(row)) undated.push(i)});
+  const filtered=news.undated && undated.length>0;
+  const count=filtered ? undated.length : items.length;
+  const caption=undated.length===1 ? 'Ver 1 capítulo sin fecha' : 'Ver '+undated.length+' capítulos sin fecha';
+  const shortcut=undated.length && undated.length<items.length
+    ? `<button id="news-undated" type="button" aria-pressed="${filtered}" ${loading?'disabled':''} onclick="toggleUndatedEpisodes()"><span>${filtered?'Ver todas las novedades':caption}</span>${shelfIcon('<path d="m9 6 6 6-6 6"/>',16)}</button>` : '';
+  const cards=Array.from({length:Math.min(count,limit)},(_,pos)=>{
+    const i=filtered ? undated[pos] : pos, row=items[i];
     const day=newsDay(row.time,today,yesterday);
     const heading=day===last?'':`<h2 class="news-day">${day}</h2>`;
     last=day;
     return heading+newsCard(row,i);
   }).join('');
-  return warning+(failed?'<p role="status" class="news-partial">Faltan valoraciones de algunos perfiles. <button onclick="openNews(news)">Reintentar</button></p>':'')+cards+
-    (items.length>limit?'<button class="news-more" type="button" onclick="moreNews()">Ver más novedades</button>':'');
+  return warning+(failed?'<p role="status" class="news-partial">Faltan valoraciones de algunos perfiles. <button onclick="openNews(news)">Reintentar</button></p>':'')+shortcut+cards+
+    (count>limit?'<button class="news-more" type="button" onclick="moreNews()">Ver más novedades</button>':'');
 }
 
 function moreNews() {
   const first=news.limit;
   news.limit+=newsPage;
   paintNews();
-  $(`[data-story="${first}"] .news-author`)?.focus({preventScroll:true});
+  document.querySelectorAll('#news-items [data-story] .news-author')[first]?.focus({preventScroll:true});
 }
 function paintNews() {
   const feed=$('#news-items');
@@ -1699,7 +1729,7 @@ function renderNews() {
     <div class="ap-head">
       <button class="ap-back" type="button" aria-label="Volver a mi biblioteca" onclick="leaveNews()">${accountIcons.back}</button>
       <h1 id="news-title" tabindex="-1">Novedades</h1>
-      <button type="button" class="soc-ico-btn" id="news-refresh" aria-label="Actualizar novedades" onclick="openNews({origin:news.origin,limit:news.limit})">${accountIcons.sync}</button>
+      <button type="button" class="soc-ico-btn" id="news-refresh" aria-label="Actualizar novedades" onclick="openNews({origin:news.origin,limit:news.limit,undated:news.undated})">${accountIcons.sync}</button>
     </div>
     <div id="news-items"></div>
   </section>`;
@@ -1777,7 +1807,7 @@ async function openFriendProfile(u) {
   closeFilters();
   closeFriendItemModal();
   friendView = {
-    fromNews:tab==='news' && news ? {origin:news.origin,limit:news.limit,scroll:window.scrollY} : null,
+    fromNews:tab==='news' && news ? {origin:news.origin,limit:news.limit,undated:news.undated,scroll:window.scrollY} : null,
     ...friendListState(), user:u, tab:'items', pending:friendListState(), loading:canReadFriendRatings(u.id)
   };
   tab = 'fp';
@@ -3621,6 +3651,9 @@ function ISTY() {
       #news .ap-head{margin-bottom:0}
       #news-refresh{margin-left:auto;margin-right:-8px}
       #news-refresh svg{height:20px;width:20px}
+      #news-undated{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;padding:8px 0;margin-top:8px;gap:6px;border:0;border-bottom:1px solid var(--l);border-radius:0;background:none;color:var(--b);font:inherit;font-weight:550;font-size:14px;text-align:left}
+      #news-undated svg{flex-shrink:0}
+      #news-undated[aria-pressed=true] svg{transform:rotate(180deg)}
       .news-caption{color:var(--m);font-size:14px;letter-spacing:-.01em;margin:4px 0 24px}
       #news .news-day{font-size:15px;display:flex;align-items:center;gap:12px;letter-spacing:-.02em;color:var(--t);margin:24px 0 13px}
       #news .news-day::after{content:'';height:1px;background:var(--l);flex:1}
@@ -8094,11 +8127,10 @@ function openQuickGrade(button,i,j) {
     if (finished) draft.t=now;
     if (statScore(draft)!==statScore(prev)) delete draft.ro;
     const next=D.slice();next[index]=draft;
-    if (!await saveEditor(next,true)) {
+    if (!await saveEditor(next,true,draft)) {
       if (form.isConnected) error('No se pudo guardar. Vuelve a intentarlo.');
       return;
     }
-    cw(draft);
     if (ed===series && form.isConnected && readingTitle()) {
       // Mantener el reproductor, el desplazamiento y todas las temporadas desplegadas.
       series.seasons=JSON.parse(JSON.stringify(draft.seasons));series.st=draft.st;series.m=draft.m;series.t=draft.t;
@@ -9008,14 +9040,30 @@ const tmOpen = (el, i) => {
 
 // Cerrar la ficha solo cuando IndexedDB haya confirmado la escritura.
 let savingEditor = false;
-async function saveEditor(next,quick=false) {
+async function saveEditor(next,quick=false,series=null) {
   const owner=curUser, editor=ed, library=D;
   savingEditor=true;
   const panel=$('#m');
   panel.inert=true;
   try {
-    if (!await save(next) || owner!==curUser || library!==D) return false;
+    const upload=series && CLOUD_ENABLED && owner && cloudSession?.access_token && cloudSession.user?.id===owner.id;
+    if (upload) {
+      // Si se cierra la app tras confirmar, la misma transacción ya dejó la serie en la cola.
+      try {
+        await updateSyncQueue(owner.id, q=>markCloudChange(q,owner.id,String(series.id),false), next);
+      } catch {
+        toast('No se pudo guardar la serie');
+        return false;
+      }
+    } else if (!await save(next)) return false;
+    if (owner!==curUser || library!==D) return false;
     D=next;
+    if (upload) {
+      flushCloudQueue().then(ok=>{
+        if (owner===curUser && (ok===false || syncState==='offline'))
+          toast('Guardado en este dispositivo. Falta sincronizar.');
+      });
+    } else if (series) cw(series);
     if (quick) return true;
     // Volver a la ficha solo si sigue existiendo tras confirmar la escritura.
     const reopen = editor===ed && titleSheet?.editing && next.find(x=>x.id===titleSheet.id && opensInReader(x));
@@ -9063,8 +9111,8 @@ async function sv() {
   const next=D.slice();
   if (i<0) next.push(item);
   else next[i]=item;
-  if (!await saveEditor(next)) return;
-  cw(item);
+  if (!await saveEditor(next,false,item.type==='s'?item:null)) return;
+  if (item.type!=='s') cw(item);
   if (item.type==='s' && prev?.st==='p' && item.st==='w') toast('Serie movida a «Viendo»');
   if (wasNew || becameFinished || becameRated) checkFriendReviewsAfterSave(item);
 }
