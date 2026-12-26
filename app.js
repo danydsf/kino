@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v91.3 ·Corrección de errores en "Novedades"';
+const VER = 'v93 · Mejora de diseño y optimización en Novedades';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -621,7 +621,7 @@ async function syncPullCloud(silent = true) {
     if ((await flushCloudQueue()) === false || uid !== curUser?.id || !navigator.onLine) return;
     let remote = await cloudFetchAllItems(uid);
     if (uid !== curUser?.id || !cloudSession) return;
-    if (D!==before || savingEditor) {
+    if (D!==before || savingEditor || addingPending) {
       if (syncState==='syncing' && !syncBusy) setSyncStatus('idle');
       return;
     }
@@ -1455,7 +1455,8 @@ function openNews(restore = null) {
   parkTrailerHost();
   friendView = null;
   news = {
-    origin, viewer:curUser.id, items:[], loading:true, failed:0, error:'', undated:!!restore?.undated,
+    origin, viewer:curUser.id, items:[], loading:true, failed:0, error:'', kind:restore?.kind||'all',
+    day:restore?.day||'',detail:restore?.detail||'',backY:restore?.backY||0,
     limit:restore?.limit || newsPage, scroll:restore?.scroll || 0
   };
   tab = 'news';
@@ -1600,7 +1601,7 @@ async function fetchNews(state, loadId) {
   view.items=collected.filter(row=>getFollowRelation(row.user.id)==='accepted')
     .sort((a,b)=>b.time-a.time || a.user.id.localeCompare(b.user.id) || String(b.item.id).localeCompare(String(a.item.id)) ||
       (b.episode?.season||0)-(a.episode?.season||0) || (b.episode?.number||0)-(a.episode?.number||0));
-  if (!view.items.some(isUndatedEpisode)) view.undated=false;
+
   view.failed=failed;
   view.episodeWarning=needsEpisodes ? 'La consulta de capítulos todavía no está activada en Supabase.' :
     episodeFailed ? 'No se pudieron cargar todos los capítulos.' : '';
@@ -1624,130 +1625,319 @@ function newsRow(i) {
     getFollowRelation(row.user.id)==='accepted' ? row : null;
 }
 
-function newsDay(t,today,yesterday) {
-  if (!t) return 'Sin fecha';
-  const date=new Date(t);
-  if (date.toDateString()===today.toDateString()) return 'Hoy';
-  if (date.toDateString()===yesterday.toDateString()) return 'Ayer';
-  return date.toLocaleDateString('es-ES',{day:'numeric',month:'long',year:date.getFullYear()===today.getFullYear()?undefined:'numeric'});
+// Claves de día local. No usar la medianoche UTC para cambiar de día.
+function kinoDay(value) {
+  if (!value) return '';
+  const d=new Date(value);
+  return Number.isNaN(d.getTime()) ? '' : [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 }
-
-function newsSaveButton(row,i) {
-  const {item}=row;
-  const cmp=getMyCompareMeta(item);
-  const label=cmp.status==='none' ? 'Añadir a Pendientes' : cmp.status==='p' ? 'En Pendientes' :
-    cmp.status==='w' ? 'Viendo' : 'Ya vista';
-  const icon=cmp.mine ? '<path d="m5 12 4 4L19 6"/>' : '<path d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4Z"/><path d="M9.5 10h5M12 7.5v5"/>';
-  return `<button class="news-save" type="button" onclick="saveNewsTitle(newsRow(${i}))"
-    aria-label="${label} · ${E(item.title)}" ${cmp.mine?'disabled':''}>${shelfIcon(icon,16)}${label}</button>`;
+const kinoNoon=key=>new Date(key+'T12:00:00');
+const newsDateText=day=>day ? kinoNoon(day).toLocaleDateString('es-ES',{day:'numeric',month:'long',year:'numeric'}) : 'Fecha pendiente';
+const knArrow=shelfIcon('<path d="m9 5 7 7-7 7"/>',17);
+const knCalendar=shelfIcon('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 2v5m10-5v5M3 10h18"/>',23);
+const knFilm=shelfIcon('<rect x="2" y="4" width="20" height="14" rx="2.5"/><path d="M8 21h8"/>');
+const knCheck=shelfIcon('<path d="m4 12 5 5L20 6"/>',17);
+const knFlag='M5 4.5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v17l-7-4.1-7 4.1Z';
+const knAdd=shelfIcon(`<path d="${knFlag}"/><path d="M9 10h6m-3-3v6"/>`,23);
+const knSaved=shelfIcon(`<path d="${knFlag}" fill="currentColor"/><path d="m8.6 10 2.4 2.4 4.6-5" stroke="var(--on)" stroke-width="2"/>`,23);
+function marker(item,action,cls='',id='') {
+  const {status,mine}=getMyCompareMeta(item);
+  const added=status==='p', watching=status==='w';
+  const label=!mine?'Guardar en Pendientes':added?'En Pendientes':watching?'Viendo':'Vista';
+  const icon=!mine?knAdd:added?knSaved:watching?shelfIcon('<circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4Z"/>'):knCheck;
+  return `<button type="button" class="k-mark ${cls}" ${id?'id="'+id+'"':''} data-status="${status}"
+    aria-label="${label} · ${E(item.title)}" ${mine?'disabled':'onclick="'+action+'"'}>${icon}</button>`;
 }
-
-function newsCard(row,i) {
-  const {item,user,time}=row;
-  const clock=time?new Date(time):null;
-  const kind=row.episode ? episodeName(row.episode) : item.type==='s'?'Serie':'Película';
-  const rating=fm(newsRating(row));
-  const meta=row.episode ? kind : [kind,item.year,item.dir].filter(Boolean).join(' · ');
-  return `<article class="news-post" data-kind="${row.episode?'episode':item.type}" data-story="${i}">
-    <div class="news-by">
-      <button type="button" class="news-author" onclick="openNewsProfile(${i})" aria-label="Ver perfil de @${E(user.handle)}">
-        <i class="u-av" style="background:${userGrad(user)}">${userInitial(user)}</i>
-        <span>${E(user.name)}</span><small>@${E(user.handle)}</small>
-      </button>
-      ${clock?`<time datetime="${clock.toISOString()}">${clock.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})}</time>`:''}
-    </div>
-    <div class="news-body">
-      <button type="button" class="news-movie" onclick="openNewsTitle(${i})" aria-label="Ver ${E(item.title)}. ${kind}. Nota de @${E(user.handle)}: ${rating}">
-        <span class="news-art" aria-hidden="true"><span class="ph">${E(item.title.slice(0,1))}</span>${item.cover?`<img src="${E(item.cover)}" loading="lazy" decoding="async" alt="" onerror="this.remove()">`:''}</span>
-        <span class="news-film"><b>${E(item.title)}</b>${meta?`<small>${E(meta)}</small>`:''}</span>
-        <strong>${rating}</strong>
-      </button>
-      <div class="news-actions">${newsSaveButton(row,i)}
-        ${String(item.rev||'').trim()?`<button type="button" class="news-review" onclick="openNewsTitle(${i})" aria-label="Reseña de @${E(user.handle)} sobre ${E(item.title)}">${shelfIcon('<path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3V6a2 2 0 0 1 1-2Z"/><path d="M8 9h9m-9 4h6"/>',18)}<span>Reseña</span></button>`:''}
-      </div>
+function bumpMarker(el) {
+  if(el?.dataset.status==='p' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) el.classList.add('k-mark-in');
+}
+function newDayTitle(day) {
+  if (!day) return '<h2 class="news-day">Historial <span>Fecha pendiente</span></h2>';
+  const date=kinoNoon(day), now=new Date(), yesterday=new Date(now);
+  yesterday.setDate(yesterday.getDate()-1);
+  const label=day===kinoDay(now)?'Hoy':day===kinoDay(yesterday)?'Ayer':'';
+  const text=date.toLocaleDateString('es-ES',{day:'numeric',month:'long',year:date.getFullYear()===now.getFullYear()?undefined:'numeric'});
+  return `<h2 class="news-day">${label} <time datetime="${day}" class="${label?'sub':''}">${text}</time></h2>`;
+}
+// Agrupar antes de paginar. Un id local no identifica la misma serie entre dos bibliotecas.
+function newsGroups(items) {
+  const names=new Map(), buckets=new Map();
+  const byName=x=>JSON.stringify([normTitleOnly(x.title),String(x.year||'').trim()]);
+  for(const {item} of items) if(item.type==='s' && item.tmdbId) {
+    const k=byName(item), id=String(item.tmdbId);
+    if (!names.has(k)) names.set(k,id);
+    else if (names.get(k)!==id) names.set(k,null);
+  }
+  items.forEach((row,i)=>{
+    const {item,user,time,episode}=row, day=kinoDay(time);
+    const name=byName(item), id=item.tmdbId||names.get(name);
+    const identity=item.type==='s' ? (id?['tv',String(id)]:['name',name]) : ['film',user.id,item.id];
+    // Si falta la fecha no afirmar que dos personas han puntuado el mismo día.
+    const key=JSON.stringify([day,identity,day?null:user.id]);
+    let g=buckets.get(key);
+    if (!g) {
+      g={key,day,type:item.type,first:i,card:i,members:new Map(),chapters:new Map(),general:[],review:null};
+      buckets.set(key,g);
+    }
+    const card=items[g.card].item;
+    if ((!card.cover && item.cover) || (!card.tmdbId && item.tmdbId && (!card.cover || item.cover))) g.card=i;
+    if (!g.members.has(user.id)) g.members.set(user.id,i);
+    if (episode) {
+      const k=episode.season+'-'+episode.number;
+      if (!g.chapters.has(k)) g.chapters.set(k,{season:episode.season,number:episode.number,marks:new Map()});
+      const marks=g.chapters.get(k).marks;
+      if (!marks.has(user.id)) marks.set(user.id,i);
+    } else {
+      g.general.push(i);
+      if (g.review==null && String(item.rev||'').trim()) g.review=i;
+    }
+  });
+  return [...buckets.values()].map(g=>{
+    g.members=[...g.members.values()];
+    g.chapters=[...g.chapters.values()].sort((a,b)=>a.season-b.season || a.number-b.number);
+    return g;
+  });
+}
+function groupedNews() {
+  if (news.source!==news.items) {
+    news.groups=newsGroups(news.items);
+    news.source=news.items;
+  }
+  return news.groups;
+}
+function groupSubtitle(g) {
+  const list=g.chapters, x=news.items[g.card].item;
+  if (!list.length) return [g.type==='m'?'Película':'Serie',x.year].filter(Boolean).join(' · ');
+  if (list.length===1) return episodeName(list[0]);
+  const count=new Set(list.map(ep=>ep.season)).size;
+  return (count===1?'Temporada '+list[0].season:count+' temporadas')+' · '+list.length+' capítulos';
+}
+function newsFace(user) {
+  return `<span class="kn-face" aria-hidden="true" style="background:${userGrad(user)}">${userInitial(user)}</span>`;
+}
+function newsPoster(x) {
+  return `<span class="kn-poster" aria-hidden="true"><span>${E(x.title.slice(0,1))}</span>${x.cover?`<img loading="lazy" decoding="async" src="${E(x.cover)}" alt="" onerror="this.remove()">`:''}</span>`;
+}
+function newsPerson(i) {
+  const {user}=news.items[i];
+  return `<button type="button" class="kn-person" aria-label="Ver perfil de @${E(user.handle)}" onclick="openNewsProfile(${i})">${newsFace(user)}<span>${E(user.name)}</span></button>`;
+}
+function newsMark(i,detail=false) {
+  const x=news.items[i].item, {status}=getMyCompareMeta(x);
+  if (!['p','none'].includes(status)) return `<span class="kn-status">${knCheck}${status==='w'?'Viendo':'Vista'}</span>`;
+  return marker(x,'saveNewsTitle(newsRow('+i+'))','news-save',detail?'kn-detail-save':'');
+}
+function newsCard(g) {
+  const x=news.items[g.card].item, many=g.members.length>1, episodes=g.chapters.length;
+  const detail=!!episodes || many, go=detail?`openNewsGroup(${g.first})`:`openNewsTitle(${g.card})`;
+  const users=many?`<button type="button" class="kn-people" onclick="${go}"><span>${g.members.slice(0,4).map(i=>newsFace(news.items[i].user)).join('')}</span>${g.members.length} amigos</button>`:newsPerson(g.first);
+  const answer=many?'Comparar notas':episodes===1?'Ver nota':'Ver notas';
+  const review=g.review!=null?`<button class="kn-action kn-review" onclick="openNewsTitle(${g.review})">Reseña ${knArrow}</button>`:'';
+  return `<article class="news-post" data-story="${g.first}" data-kind="${episodes?'episode':g.type}">
+    <button class="kn-cover" type="button" aria-label="Abrir ${E(x.title)}" onclick="${go}">${newsPoster(x)}</button>
+    <div class="kn-info">
+      <button type="button" class="news-movie" onclick="${go}"><b>${E(x.title)}</b><small>${E(groupSubtitle(g))}</small></button>
+      <div class="kn-line">${users}${detail?'':`<strong>${fm(newsRating(news.items[g.first]))}</strong>`}</div>
+      <div class="kn-line kn-actions">${detail?`<button class="kn-action" onclick="${go}">${answer} ${knArrow}</button>`:review}
+        <span class="kn-slot" data-mark="${g.card}">${newsMark(g.card)}</span></div>
     </div>
   </article>`;
 }
-
-const isUndatedEpisode=row=>!!row.episode && !row.time;
-function toggleUndatedEpisodes() {
-  if (tab!=='news' || !news || news.loading) return;
-  news.undated=!news.undated;
+function newsGrade(i) {
+  if(i==null) return '<span class="kn-dash" aria-label="Sin valorar">—</span>';
+  const row=news.items[i];
+  return `<button class="kn-note" onclick="openNewsTitle(${i})" aria-label="${E(row.user.name)} · ${row.episode?episodeName(row.episode):'Valoración'} · ${fm(newsRating(row))}">${fm(newsRating(row))}</button>`;
+}
+function newsComparison(indices) {
+  const horizontal=indices.length>1 && indices.length<=4;
+  return `<div class="kn-ratings ${horizontal?'horizontal':''}" style="--num:${indices.length}">${indices.map(i=>
+    `<div>${newsPerson(i)}${newsGrade(i)}</div>`).join('')}</div>`;
+}
+function newsBreakdown(g) {
+  const chapters=g.chapters, total=g.members.length;
+  if (!chapters.length) return newsComparison(g.general);
+  if (total===1) {
+    let last=0;
+    return `<div class="kn-solo">${newsPerson(g.first)}<span>${chapters.length===1?'1 capítulo':chapters.length+' capítulos'}</span></div>`+chapters.map(ep=>{
+      const head=ep.season===last?'':`<h3>Temporada ${ep.season}</h3>`;
+      last=ep.season;
+      const i=ep.marks.values().next().value;
+      return head+`<button class="kn-episode" onclick="openNewsTitle(${i})"><span>Capítulo ${ep.number}</span><b>${fm(newsRating(news.items[i]))}</b></button>`;
+    }).join('');
+  }
+  if(chapters.length===1) {
+    const ids=[...chapters[0].marks.values()];
+    return `<h2>${ids.length===1?'1 valoración':ids.length+' valoraciones'}</h2>`+newsComparison(ids);
+  }
+  const people=g.members.filter(i=>chapters.some(ep=>ep.marks.has(news.items[i].user.id)));
+  let season=0;
+  return `<div class="kn-table" tabindex="0" role="region" aria-label="Comparativa por capítulo"><table>
+     <thead><tr><th scope="col">Capítulos</th>${people.map(i=>`<th scope="col">${newsPerson(i)}</th>`).join('')}</tr></thead>
+     <tbody>${chapters.map(ep=>{
+       const head=season===ep.season?'':`<tr><th class="kn-season" colspan="${people.length+1}">Temporada ${ep.season}</th></tr>`;
+       season=ep.season;
+       return head+`<tr><th scope="row">Cap. ${ep.number}</th>${people.map(i=>`<td>${newsGrade(ep.marks.get(news.items[i].user.id))}</td>`).join('')}</tr>`;
+     }).join('')}</tbody></table></div>`;
+}
+function newsDetail(g) {
+  const card=news.items[g.card].item;
+  const other=g.general.filter(i=>!g.chapters.some(ep=>ep.marks.has(news.items[i].user.id)));
+  return `<div class="kn-detail"><div class="kn-top">
+    <button type="button" class="kn-back" onclick="closeNewsGroup()">${accountIcons.back}Novedades</button>
+    <span class="kn-slot" data-mark="${g.card}">${newsMark(g.card,true)}</span></div>
+    <div class="kn-hero">${newsPoster(card)}<div><h1 tabindex="-1" id="news-title">${E(card.title)}</h1>
+      <p>${E(groupSubtitle(g)).replace(' · ','<br>')}</p><time>${newsDateText(g.day)}</time></div></div>
+    ${newsBreakdown(g)}
+    ${g.chapters.length && other.length?'<h3>Valoraciones de la serie</h3>'+newsComparison(other):''}
+    ${g.general.filter(i=>String(news.items[i].item.rev||'').trim()).map(i=>`<button class="kn-link" onclick="openNewsTitle(${i})">Reseña de @${E(news.items[i].user.handle)} ${knArrow}</button>`).join('')}
+    <button type="button" class="kn-link" onclick="openNewsTitle(${g.card},true)">${knFilm}Ver ficha de la serie ${knArrow}</button>
+    </div>`;
+}
+function openNewsGroup(first) {
+  if (!newsRow(first)) return;
+  const g=groupedNews().find(g=>g.first===first);
+  if (!g) return;
+  news.backY=scrollY;
+  news.detail=g.key;
   paintNews();
-  $('#news-undated')?.focus({preventScroll:true});
+  scrollTo(0,0);
+  $('#news-title')?.focus({preventScroll:true});
+}
+function closeNewsGroup() {
+  if (!news) return;
+  const group=groupedNews().find(g=>g.key===news.detail);
+  news.detail='';
+  paintNews();
+  scrollTo(0,news.backY||0);
+  if (group) $(`[data-story="${group.first}"] .kn-action`)?.focus({preventScroll:true});
 }
 
+function newsCalendar() {
+  const box=$('#kn-picker');
+  if(!box || !news?.month) return;
+  const month=kinoNoon(news.month+'-01'), y=month.getFullYear(),m=month.getMonth();
+  const first=(month.getDay()+6)%7, end=new Date(y,m+1,0).getDate();
+  const title=month.toLocaleDateString('es-ES',{month:'long',year:'numeric'}).replace(' de ',' ');
+  const days=new Set(groupedNews().filter(g=>news.kind==='all'||news.kind===g.type).map(g=>g.day));
+  const selected=news.day||kinoDay(new Date());
+  let cells='<span></span>'.repeat(first);
+  for(let d=1;d<=end;d++){
+    const key=kinoDay(new Date(y,m,d,12)), active=days.has(key);
+    cells+=`<button type="button" aria-label="${newsDateText(key)}${active?'':', sin actividad'}" data-day="${key}" aria-pressed="${key===selected&&active}" ${active?'':'disabled'} onclick="chooseNewsDay(this.dataset.day)">${d}</button>`;
+  }
+  box.innerHTML=`<div class="kn-month"><button aria-label="Mes anterior" onclick="turnNewsMonth(-1)">${accountIcons.back}</button><b aria-live="polite">${title}</b><button aria-label="Mes siguiente" onclick="turnNewsMonth(1)" ${news.month>=kinoDay(new Date()).slice(0,7)?'disabled':''}>${knArrow}</button></div>
+  <div class="kn-days">${[...'LMXJVSD'].map(v=>'<span>'+v+'</span>').join('')}${cells}</div>
+  ${news.day?'<button class="kn-all" onclick="chooseNewsDay()">Ver todas las fechas</button>':''}`;
+}
+function turnNewsMonth(step) {
+  const d=kinoNoon(news.month+'-01');
+  d.setMonth(d.getMonth()+step);
+  if(d.getFullYear()<1000) return;
+  news.month=kinoDay(d).slice(0,7);
+  newsCalendar();
+  const btn=$('#kn-picker .kn-month '+(step<0?'button:first-child':'button:last-child'));
+  (btn?.disabled?$('#kn-picker .kn-month button'):btn)?.focus({preventScroll:true});
+}
+function closeNewsCalendar(focus=false) {
+  const picker=$('#kn-picker');
+  if(!picker || picker.hidden) return;
+  picker.hidden=true;
+  const btn=$('#kn-calendar');
+  btn.setAttribute('aria-expanded','false');
+  if (focus) btn.focus({preventScroll:true});
+}
+function toggleNewsCalendar() {
+  const picker=$('#kn-picker');
+  if (!picker.hidden) return closeNewsCalendar(true);
+  news.month=(news.day||kinoDay(new Date())).slice(0,7);
+  newsCalendar();
+  picker.hidden=false;
+  $('#kn-calendar').setAttribute('aria-expanded','true');
+  (picker.querySelector('[aria-pressed=true]')||picker.querySelector('button'))?.focus({preventScroll:true});
+}
+document.addEventListener('pointerdown',e=>{
+  if (tab==='news' && !e.target.closest('#kn-picker,#kn-calendar')) closeNewsCalendar();
+});
+document.addEventListener('focusin',e=>{
+  if (tab==='news' && !e.target.closest('#kn-picker,#kn-calendar')) closeNewsCalendar();
+});
+function chooseNewsDay(key='') {
+  news.day=key;
+  news.limit=newsPage;
+  paintNews();
+  $('#kn-calendar')?.focus({preventScroll:true});
+}
+function newsFilter(kind) {
+  news.kind=kind;
+  news.limit=newsPage;
+  paintNews();
+  $('#news [data-filter="'+kind+'"]')?.focus({preventScroll:true});
+}
+function newsState() {
+  const {origin,limit,kind,day,detail,backY}=news;
+  return {origin,limit,kind,day,detail,backY};
+}
 function newsContent() {
-  const {loading,error,items,limit,failed}=news;
-  const warning=news.episodeWarning ? `<p class="news-partial" role="status">${E(news.episodeWarning)} <button onclick="openNews(news)">Reintentar</button></p>` : '';
-  if (error) return `<div class="k-news-empty"><p role="status">${E(error)}</p><button class="sm" onclick="openNews(news)">Reintentar</button></div>`;
-  if (loading && !items.length) return '<p class="k-news-empty" role="status">Cargando novedades…</p>';
-  if (!items.length && warning) return warning;
-  if (!items.length) return getAcceptedFollowingIds().length
-    ? '<p class="k-news-empty">Tus seguidos aún no han valorado películas, series ni capítulos.</p>'
-    : '<div class="k-news-empty"><p>Sigue a otros cinéfilos para ver sus valoraciones.</p><button class="sm" onclick="openAccountTab()">Buscar cinéfilos</button></div>';
-  const today=new Date(),yesterday=new Date();
-  yesterday.setDate(today.getDate()-1);
-  let last='';
-  // Conservar los índices del listado completo al abrir fichas, perfiles y Pendientes.
-  const undated=[];
-  items.forEach((row,i)=>{if(isUndatedEpisode(row)) undated.push(i)});
-  const filtered=news.undated && undated.length>0;
-  const count=filtered ? undated.length : items.length;
-  const caption=undated.length===1 ? 'Ver 1 capítulo sin fecha' : 'Ver '+undated.length+' capítulos sin fecha';
-  const shortcut=undated.length && undated.length<items.length
-    ? `<button id="news-undated" type="button" aria-pressed="${filtered}" ${loading?'disabled':''} onclick="toggleUndatedEpisodes()"><span>${filtered?'Ver todas las novedades':caption}</span>${shelfIcon('<path d="m9 6 6 6-6 6"/>',16)}</button>` : '';
-  const cards=Array.from({length:Math.min(count,limit)},(_,pos)=>{
-    const i=filtered ? undated[pos] : pos, row=items[i];
-    const day=newsDay(row.time,today,yesterday);
-    const heading=day===last?'':`<h2 class="news-day">${day}</h2>`;
-    last=day;
-    return heading+newsCard(row,i);
+  const {error,loading,items,episodeWarning,failed,day,kind,limit}=news;
+  const retry=`<button type="button" onclick="openNews(newsState())">Reintentar</button>`;
+  if (error) return `<p class="kn-empty" role="status">${E(error)} ${retry}</p>`;
+  if (loading && !items.length) return '<p class="kn-empty" role="status">Cargando novedades…</p>';
+  const issues=[episodeWarning,failed?'Faltan valoraciones de algunos perfiles.':''].filter(Boolean).join(' ');
+  const warning=issues?`<p class="kn-empty" role="status">${E(issues)} ${retry}</p>`:'';
+  if (!items.length) return warning || (getAcceptedFollowingIds().length?
+    '<p class="kn-empty">Tus seguidos aún no han publicado valoraciones.</p>':
+    '<p class="kn-empty">Sigue a otros cinéfilos para ver sus valoraciones. <button onclick="openAccountTab()">Buscar cinéfilos</button></p>');
+  const list=groupedNews().filter(g=>(kind==='all'||kind===g.type) && (!day || g.day===day));
+  let last=null;
+  const rows=list.slice(0,limit).map(g=>{
+    const title=g.day===last?'':newDayTitle(g.day);
+    last=g.day;
+    return title+newsCard(g);
   }).join('');
-  return warning+(failed?'<p role="status" class="news-partial">Faltan valoraciones de algunos perfiles. <button onclick="openNews(news)">Reintentar</button></p>':'')+shortcut+cards+
-    (count>limit?'<button class="news-more" type="button" onclick="moreNews()">Ver más novedades</button>':'');
+  return warning+(rows || '<p class="kn-empty">No hay valoraciones con estos filtros.</p>')+
+    (list.length>limit?'<button class="news-more" onclick="moreNews()">Ver más novedades</button>':'');
 }
-
 function moreNews() {
   const first=news.limit;
   news.limit+=newsPage;
   paintNews();
-  document.querySelectorAll('#news-items [data-story] .news-author')[first]?.focus({preventScroll:true});
+  document.querySelectorAll('#news .news-movie')[first]?.focus({preventScroll:true});
 }
 function paintNews() {
-  const feed=$('#news-items');
-  if (tab!=='news' || !news || !feed) return;
-  const refresh=$('#news-refresh');
-  refresh.disabled=news.loading;
-  refresh.classList.toggle('spin',news.loading);
+  const feed=$('#news');
+  if(tab!=='news' || !news || !feed || news.viewer!==curUser?.id) return;
   feed.setAttribute('aria-busy',String(news.loading));
-  feed.innerHTML=newsContent();
+  if(news.detail) {
+    const group=groupedNews().find(g=>g.key===news.detail);
+    if(group) {feed.innerHTML=newsDetail(group);return;}
+    if(!news.loading) news.detail='';
+  }
+  feed.innerHTML=`<div class="kn-top">
+    <button class="kn-icon kn-return" aria-label="Volver a mi biblioteca" onclick="leaveNews()">${accountIcons.back}</button>
+    <h1 id="news-title" tabindex="-1">Novedades</h1>
+    <button id="news-refresh" class="kn-icon ${news.loading?'spin':''}" aria-label="Actualizar novedades" onclick="openNews(newsState())" ${news.loading?'disabled':''}>${accountIcons.sync}</button>
+  </div>
+  <div class="kn-tabs" role="group" aria-label="Tipo de título">
+    ${[['all','Todo'],['m','Películas'],['s','Series']].map(([key,title])=>`<button class="kn-tab" data-filter="${key}" aria-pressed="${news.kind===key}" onclick="newsFilter(this.dataset.filter)">${title}</button>`).join('')}
+    <button id="kn-calendar" class="kn-icon" aria-label="Elegir fecha" aria-expanded="false" aria-controls="kn-picker" onclick="toggleNewsCalendar()">${knCalendar}</button>
+    <div id="kn-picker" role="dialog" aria-label="Calendario de actividad" hidden></div>
+  </div>
+  ${news.day?`<button class="kn-clear" aria-label="Quitar filtro de fecha" onclick="chooseNewsDay('')">${newsDateText(news.day)} ${shelfIcon('<path d="m6 6 12 12M6 18 18 6"/>',16)}</button>`:''}
+  <div id="news-items">${newsContent()}</div>`;
 }
-
 function renderNews() {
-  return `<section class="ap" id="news" aria-labelledby="news-title">
-    <div class="ap-head">
-      <button class="ap-back" type="button" aria-label="Volver a mi biblioteca" onclick="leaveNews()">${accountIcons.back}</button>
-      <h1 id="news-title" tabindex="-1">Novedades</h1>
-      <button type="button" class="soc-ico-btn" id="news-refresh" aria-label="Actualizar novedades" onclick="openNews({origin:news.origin,limit:news.limit,undated:news.undated})">${accountIcons.sync}</button>
-    </div>
-    <div id="news-items"></div>
-  </section>`;
+  return '<section class="ap" id="news" aria-labelledby="news-title"></section>';
 }
-
-
 let newsDialog=null;
-function openNewsTitle(i) {
+function openNewsTitle(i,info=false) {
   const row=newsRow(i);
   if (!row) return;
-  showSharedMovie(row.item,{user:row.user,items:[row.item]},false,row);
+  showSharedMovie(row.item,{user:row.user,items:[row.item]},info,row);
 }
-
 function openNewsProfile(i) {
   const row=newsRow(i);
-  if (row) openFriendProfile(row.user);
+  if(row) openFriendProfile(row.user);
 }
-
 function backFromFriend() {
   const restore=friendView?.fromNews;
   if (restore) return openNews(restore);
@@ -1755,32 +1945,28 @@ function backFromFriend() {
   tab='u';
   R();
 }
-
+function updateSharedMarker(item,animate) {
+  const old=$('#fpi-add-btn');
+  if (!old || currentFriendItem!==item) return;
+  old.outerHTML=marker(item,'addFriendItemToPending()','','fpi-add-btn');
+  if (animate) bumpMarker($('#fpi-add-btn'));
+  const box=$('#fpi-my-box');
+  if (box) box.innerHTML=newsDialog?.episode ? episodeCompare(newsDialog) : buildMyScoreHtml(item,statScore(item),newsDialog?.user||friendView?.user);
+}
 async function saveNewsTitle(row) {
   const view=news;
   if (!row || !view || tab!=='news' || !cloudSession || view.viewer!==curUser?.id ||
       !view.items.includes(row) || getFollowRelation(row.user.id)!=='accepted') return;
-  if (await copyToPending(row.item)) {
-    if (view!==news || tab!=='news') return;
-    toast('Añadida a tus Pendientes');
-  }
+  const ok=await copyToPending(row.item);
   if (view!==news || tab!=='news') return;
-  // Actualizar todas las fichas del mismo título, incluso si lo vieron varios amigos.
-  for (const post of document.querySelectorAll('#news-items [data-story]')) {
-    const i=+post.dataset.story;
-    const entry=newsRow(i);
-    if (entry) post.querySelector('.news-save').outerHTML=newsSaveButton(entry,i);
+  for (const slot of document.querySelectorAll('#news .kn-slot')) {
+    const i=+slot.dataset.mark;
+    if (!newsRow(i)) continue;
+    const before=slot.querySelector('[data-status]')?.dataset.status;
+    slot.innerHTML=newsMark(i,!!view.detail);
+    if(ok && before==='none') bumpMarker(slot.firstElementChild);
   }
-  if (newsDialog && findMyMatch(newsDialog.item)) {
-    const btn=$('#fpi-add-btn');
-    if (btn) {
-      btn.textContent='Ya en tus Pendientes';
-      btn.disabled=true;
-      btn.className='soc-btn muted';
-    }
-    const box=$('#fpi-my-box');
-    if (box) box.innerHTML=newsDialog.episode ? episodeCompare(newsDialog) : buildMyScoreHtml(newsDialog.item,statScore(newsDialog.item),newsDialog.user);
-  }
+  updateSharedMarker(row.item,ok);
 }
 
 
@@ -1807,7 +1993,7 @@ async function openFriendProfile(u) {
   closeFilters();
   closeFriendItemModal();
   friendView = {
-    fromNews:tab==='news' && news ? {origin:news.origin,limit:news.limit,undated:news.undated,scroll:window.scrollY} : null,
+    fromNews:tab==='news' && news ? {...newsState(),scroll:window.scrollY} : null,
     ...friendListState(), user:u, tab:'items', pending:friendListState(), loading:canReadFriendRatings(u.id)
   };
   tab = 'fp';
@@ -1964,18 +2150,13 @@ function buildFriendCardsHtml() {
   return `<div class="g">${L.map(x => {
     let cmp = getMyCompareMeta(x);
     if (pending) {
-      const saved = cmp.status === 'p', watching = cmp.status === 'w';
-      const action = !cmp.mine ? '+ Guardar' : saved ? '✓ Guardada' : watching ? 'Viendo' : 'Ya vista';
-      const description = !cmp.mine ? 'Guardar en mis Pendientes' : saved ? 'En mis Pendientes'
-        : watching ? 'Ya la estás viendo' : 'En mis Vistas';
       return `<article class="cd fp-pending" data-id="${E(x.id)}">
         <button type="button" class="fp-open" onclick="openFriendItem(this.parentElement.dataset.id)">
           <span class="cv">${cov(x)}${x.type === 's' ? '<i class="tg">Serie</i>' : ''}</span>
           <span class="ti">${E(x.title)}</span>
           <span class="su">${E([x.dir, x.year].filter(Boolean).join(' · '))}</span>
         </button>
-        <button type="button" class="soc-btn fp-save ${cmp.mine ? 'muted' : 'follow'}" ${cmp.mine ? 'disabled' : ''}
-          aria-label="${E(description)} · ${E(x.title)}" onclick="addFriendItemToPending(this.parentElement.dataset.id)">${action}</button>
+        ${marker(x,'addFriendItemToPending(this.parentElement.dataset.id)','fp-save')}
       </article>`;
     }
     let cmpHtml = cmp.shortLabel ? `<span class="fp-cmp ${cmp.cls}">${E(cmp.shortLabel)}</span>` : '';
@@ -2112,17 +2293,7 @@ function showSharedMovie(item,view,pending,row=null) {
   const fScore = pending ? null : row?.episode ? row.episode.score : sc(item);
   let cmp = getMyCompareMeta(item);
   let hasFinishedMine = cmp.mine && isFinished(cmp.mine);
-  let addBtnHtml = '';
-  if (cmp.status === 'none') {
-    addBtnHtml = `<button type="button" id="fpi-add-btn" class="soc-btn follow" style="width:100%;height:44px" onclick="addFriendItemToPending()">Añadir a mis Pendientes</button>`;
-  } else if (cmp.status === 'p') {
-    addBtnHtml = `<button type="button" id="fpi-add-btn" class="soc-btn muted" style="width:100%;height:44px" disabled>Ya en tus Pendientes</button>`;
-  } else if (cmp.status === 'w') {
-    addBtnHtml = `<button type="button" id="fpi-add-btn" class="soc-btn muted" style="width:100%;height:44px" disabled>Ya la estás viendo</button>`;
-  } else {
-    addBtnHtml = `<button type="button" id="fpi-add-btn" class="soc-btn muted" style="width:100%;height:44px" disabled>Ya en tus Vistas</button>`;
-  }
-
+  const addBtnHtml=marker(item,'addFriendItemToPending()','','fpi-add-btn');
   let metaParts = [item.type === 's' ? 'Serie' : 'Película', item.year, genreText(item)].filter(Boolean).join(' · ');
 
   let ov = document.createElement('div');
@@ -2136,15 +2307,17 @@ function showSharedMovie(item,view,pending,row=null) {
         <div class="fpi-info">
           <h2>${E(item.title)}</h2>
           <p class="su">${E(metaParts)}</p>
-          ${row?.episode ? `<div class="news-ep-detail">${episodeName(row.episode)}</div>` : ''}
+          ${row && !pending ? `<p class="su" style="margin-top:5px">${newsDateText(kinoDay(row.time))}</p>` : ''}
+          ${row?.episode && !pending ? `<div class="news-ep-detail">${episodeName(row.episode)}</div>` : ''}
           ${item.dir ? `<p class="su" style="margin-top:6px"><b>Dir.:</b> ${E(item.dir)}</p>` : ''}
           ${item.cast ? `<p class="su" style="margin-top:4px;font-size:12px">${E(item.cast)}</p>` : ''}
         </div>
+        ${addBtnHtml}
       </div>
       <section class="wp-box" aria-label="Dónde ver"></section>
       ${pending ? '' : `<div id="fpi-my-box" class="fp-score-box">${row?.episode?episodeCompare(row):buildMyScoreHtml(item, fScore, view.user)}</div>
       <div id="fpi-reviews" class="frv-list"></div>`}
-      <div style="margin-top:14px">${addBtnHtml}</div>
+
       <button type="button" class="btn alt" style="width:100%;margin-top:8px" onclick="closeFriendItemModal()">Cerrar</button>
     </div>
   `;
@@ -2235,27 +2408,26 @@ async function addFriendItemToPending(pendingId = null) {
   const list = activeFriendList();
   if (list.loading || list.err || (!pending && pendingId !== null)) return;
   const id = pendingId ?? currentFriendItem?.id;
-  const item = list.items.find(x => x.id === id);
+  const item = list.items.find(x => String(x.id) === String(id));
   if (!await copyToPending(item)) return;
   if (tab !== 'fp' || view !== friendView) return;
-  toast('Añadida a tus Pendientes');
-
-  const btn = document.getElementById('fpi-add-btn');
-  if (btn && currentFriendItem?.id === item.id && list === activeFriendList()) {
-    btn.disabled = true;
-    btn.className = 'soc-btn muted';
-    btn.style.width = '100%';
-    btn.style.height = '44px';
-    btn.textContent = 'Ya en tus Pendientes';
-    const cmpSlot = document.getElementById('fpi-my-box');
-    if (cmpSlot) cmpSlot.innerHTML = buildMyScoreHtml(item, sc(item));
-  }
+  updateSharedMarker(item,true);
   if (friendView?.tab === 'stats') R();
-  else renderFriendGridOnly();
+  else {
+    renderFriendGridOnly();
+    if (pending) bumpMarker([...document.querySelectorAll('.fp-pending')].find(el=>el.dataset.id===String(id))?.querySelector('.k-mark'));
+  }
 }
 
 // Misma conversión y cola de sincronización desde el perfil, las estadísticas y Novedades.
+let addingPending=false;
 async function copyToPending(item) {
+  if (addingPending || !curUser || !item || findMyMatch(item)) return false;
+  addingPending=true;
+  try {return await storePendingTitle(item)}
+  finally {addingPending=false}
+}
+async function storePendingTitle(item) {
   if (!item || findMyMatch(item)) return false;
   const viewer = curUser.id, library = D;
   let localId = Date.now();
@@ -2292,15 +2464,20 @@ async function copyToPending(item) {
     t: Date.now()
   };
   if (!newItem.act) delete newItem.act;
-  D.push(newItem);
-  const saved = await save();
-  if (viewer !== curUser?.id || library !== D) return false;
-  if (!saved) {
-    const index = D.indexOf(newItem);
-    if (index >= 0) D.splice(index, 1);
-    return false;
-  }
-  cw(newItem);
+  // Solo mostrar el marcador guardado cuando IndexedDB haya confirmado la operación.
+  const next=library.concat(newItem);
+  const remote=CLOUD_ENABLED && cloudSession?.access_token && cloudSession.user?.id===viewer;
+  if (remote) {
+    try {
+      await updateSyncQueue(viewer,q=>markCloudChange(q,viewer,String(newItem.id),false),next);
+    } catch {toast('No se pudo guardar');return false}
+  } else if (!await save(next)) return false;
+  if (viewer!==curUser?.id || library!==D) return false;
+  D=next;
+  if (remote) flushCloudQueue().then(ok=>{
+    if (viewer===curUser?.id && (ok===false || syncState==='offline')) toast('Guardado en este dispositivo. Falta sincronizar.');
+  });
+  else cw(newItem);
   return true;
 }
 
@@ -3647,73 +3824,112 @@ function ISTY() {
       #h-top #news-open{display:flex;align-items:center;justify-content:center;flex:none;gap:6px;min-height:38px;border:1px solid var(--l);border-radius:24px;padding:0 12px;color:var(--t);background:var(--c);font:inherit;font-weight:600;font-size:13px;margin-left:auto;cursor:pointer}
       #h-top #news-open:active{background:var(--l)}
       #h-top #news-open+#u-pill{margin-left:0!important;flex:0 1 auto!important;min-width:40px;max-width:175px}
-      #news{padding-bottom:10px}
-      #news .ap-head{margin-bottom:0}
-      #news-refresh{margin-left:auto;margin-right:-8px}
-      #news-refresh svg{height:20px;width:20px}
-      #news-undated{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;padding:8px 0;margin-top:8px;gap:6px;border:0;border-bottom:1px solid var(--l);border-radius:0;background:none;color:var(--b);font:inherit;font-weight:550;font-size:14px;text-align:left}
-      #news-undated svg{flex-shrink:0}
-      #news-undated[aria-pressed=true] svg{transform:rotate(180deg)}
-      .news-caption{color:var(--m);font-size:14px;letter-spacing:-.01em;margin:4px 0 24px}
-      #news .news-day{font-size:15px;display:flex;align-items:center;gap:12px;letter-spacing:-.02em;color:var(--t);margin:24px 0 13px}
-      #news .news-day::after{content:'';height:1px;background:var(--l);flex:1}
-      .news-post{background:var(--c);border:1px solid var(--l);border-radius:18px;padding:14px;margin-bottom:12px}
-      .news-by,.news-author,.news-actions,.news-save,.news-review{display:flex;align-items:center}
-      .news-by{gap:10px;justify-content:space-between;margin-bottom:12px}
-      .news-by time,.news-author small{color:var(--m);font-size:13px;font-weight:400}
-      .news-by time{font-variant-numeric:tabular-nums}
-      .news-author,.news-movie,.news-actions button{min-width:0;background:none;color:var(--t);padding:0;border:0;text-align:left;font:inherit}
-      .news-author>*+*{margin-left:8px}
-      .news-author{font-size:14px;font-weight:650;letter-spacing:-.015em;min-height:40px;margin:-4px 0}
-      .news-author .u-av{width:32px;height:32px;font-size:14px;box-shadow:none}
-      .news-author :is(span,small){text-overflow:ellipsis;overflow:hidden;white-space:nowrap;min-width:0}
-      .news-author small{flex-shrink:2}
-      .news-body{--pic:clamp(78px,23vw,95px);--gap:14px;position:relative;min-height:calc(var(--pic)*1.5)}
-      .news-movie{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:9px;align-items:start;width:100%;padding:2px 0 0 calc(var(--pic) + var(--gap));min-height:calc(var(--pic)*1.5 - 50px)}
-      .news-art{position:absolute;top:0;left:0;width:var(--pic);height:calc(var(--pic)*1.5);background:var(--l);border-radius:11px;overflow:hidden}
-      .news-art img,.news-art .ph{position:absolute;top:0;left:0;display:block;width:100%;height:100%;object-fit:cover}
-      .news-art .ph{background:linear-gradient(145deg,#505057,#222226);display:grid;place-items:center;font-size:26px;font-weight:700;color:white}
-      .news-film{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
-      .news-film b{font-size:clamp(18px,4.6vw,22px);font-weight:730;letter-spacing:-.035em;line-height:1.16}
-      .news-film small{margin-top:5px;color:var(--m);font-size:13px;line-height:1.35}
-      .news-movie strong{font-size:clamp(23px,6.6vw,30px);font-weight:650;line-height:1;letter-spacing:-.045em;white-space:nowrap}
-      .news-actions .news-review{margin-left:6px}
-      .news-actions{row-gap:8px;margin:10px 0 0 calc(var(--pic) + var(--gap));flex-wrap:wrap}
-      .news-actions button svg{margin-right:4px}
-      .news-actions button,.news-more{display:flex;justify-content:center;align-items:center;min-height:40px;border-radius:11px;font-size:13px;letter-spacing:-.02em;font-weight:600}
-      .news-actions .news-save{background:var(--a);color:var(--on);padding:0 12px}
-      #news .news-save:disabled,.news-actions .news-review{background:var(--l);color:var(--b);opacity:1}
-      .news-actions .news-review{min-width:40px;padding:0 12px;color:var(--t)}
-      .news-actions .news-save:focus-visible{outline-color:var(--on);outline-offset:-4px}
-      .news-actions button:enabled:active,.news-author:active,.news-movie:active{opacity:.7}
-      .news-more{background:var(--c);color:var(--t);border:1px solid var(--l);width:100%;margin-top:16px;min-height:46px;font-size:14px}
-      .k-news-empty{color:var(--m);font-size:15px;text-align:center;padding:35px 10px}
-      .k-news-empty .sm{font:inherit;min-height:42px}
-      .news-partial{font-size:14px;color:var(--m)}
-      .news-partial button{font:inherit;color:var(--t);text-decoration:underline;background:none;border:0}
-      @media(max-width:480px){
-        #h-top{gap:7px}
-        #h-top #news-open{padding:0 10px;font-size:13px}
-        .news-actions .news-review{padding:0}
-        .news-actions .news-review svg{margin-right:0}
-        .news-review span{display:none}
-        .news-actions .news-save{padding:0 8px;flex:auto;font-size:13px}
-      }
-      @media(max-width:440px){
-        #h-top #u-pill span{display:none}
-        #h-top #news-open+#u-pill{width:38px;min-width:38px;justify-content:center;padding:0}
-      }
-      @media(max-width:380px){
-        .news-post{padding:12px}
-        .news-body{--gap:11px}
-        .news-actions .news-review{margin-left:5px}
-        .news-actions .news-save{font-size:12px;padding:0 6px}
-      }
-      @media(max-width:355px){
-        .news-body{--pic:70px}
-        .news-actions .news-save:enabled svg{display:none}
-        .news-actions .news-save{padding:0 3px}
-        .news-actions .news-review{min-width:34px}
+      #news{padding-bottom:20px;letter-spacing:-.02em;color:var(--t);--kn-gap:clamp(12px,4vw,20px)}
+      #news button:not(.k-mark){background:none;border:0;color:inherit;font:inherit;padding:0;min-width:0;margin:0;letter-spacing:inherit;line-height:1.25}
+      #news button:not(.k-mark):enabled:active{opacity:.63}
+      #news .kn-top,#news .kn-tabs,#news .kn-line,#news .kn-link,#news .kn-solo,#news .kn-episode,#news .kn-month{display:flex;align-items:center}
+      #news .kn-top{min-height:48px;gap:4px}
+      #news h1,#news h2,#news h3{line-height:1.14;letter-spacing:-.038em;outline:none;margin:0}
+      #news h1{font-size:clamp(25px,7vw,31px);font-weight:760}
+      #news button.kn-icon,#news button.kn-back{display:inline-flex;align-items:center;justify-content:center;min-height:44px;width:44px;flex-shrink:0}
+      #news .kn-top .kn-return{margin-left:-13px}
+      #news #news-refresh,#news #kn-calendar{margin-left:auto;margin-right:-7px}
+      #news-refresh svg{width:24px;height:24px}
+      #news-refresh.spin svg{animation:socSpin .9s linear infinite}
+      #news .kn-tabs{position:relative;gap:clamp(12px,6vw,32px);border-bottom:1px solid var(--l);margin-top:10px}
+      #news button.kn-tab{font-size:clamp(15px,4.35vw,18px);font-weight:520;min-height:46px;color:var(--m);position:relative}
+      #news .kn-tab[aria-pressed=true]{color:var(--t);font-weight:690}
+      #news .kn-tab[aria-pressed=true]::after{content:'';position:absolute;bottom:-1px;height:3px;border-radius:4px;left:0;right:0;background:currentColor}
+      #news .news-day{display:flex;align-items:baseline;gap:10px;font-size:21px;margin:21px 0 1px;flex-wrap:wrap}
+      #news .news-day .sub,#news .news-day span{font-size:15px;letter-spacing:-.01em;color:var(--b);font-weight:460}
+      #news .news-post{display:grid;grid-template-columns:clamp(88px,29vw,126px) minmax(0,1fr);gap:var(--kn-gap);padding:15px 0;border-bottom:1px solid var(--l)}
+      #news .kn-cover{display:block;align-self:start;border-radius:12px}
+      .kn-poster{display:block;position:relative;overflow:hidden;background:var(--l);padding-top:150%;border-radius:11px;width:100%}
+      .kn-poster img,.kn-poster>span{display:grid;position:absolute;inset:0;object-fit:cover;width:100%;height:100%;place-content:center;color:var(--m);font-size:36px;font-weight:700}
+      #news .kn-info{min-width:0;display:flex;flex-direction:column;justify-content:space-between;gap:5px}
+      #news .news-movie{text-align:left;overflow-wrap:anywhere;width:100%;min-height:44px}
+      #news .news-movie b{display:block;font-weight:735;font-size:clamp(19px,5.55vw,24px);line-height:1.1;letter-spacing:-.035em}
+      #news .news-movie small{display:block;margin-top:5px;color:var(--b);font-size:clamp(13px,3.8vw,15px);line-height:1.28}
+      .kn-line,.kn-solo,.kn-episode,.kn-month{justify-content:space-between;gap:6px;min-width:0}
+      #news button.kn-person,#news button.kn-people,#news button.kn-action,.kn-status{display:inline-flex;align-items:center;gap:8px;min-height:44px;max-width:100%;font-size:15px}
+      #news .kn-person>span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .kn-face{display:inline-flex;align-items:center;justify-content:center;flex:none;width:30px;height:30px;border-radius:50%;font-weight:650;font-size:15px;color:white}
+      #news .kn-people>span{display:flex}
+      #news .kn-people .kn-face+.kn-face{margin-left:-6px;box-shadow:-1px 0 var(--bg)}
+      #news button.kn-people{color:var(--b);font-size:14px}
+      .kn-line strong{font-size:24px;letter-spacing:-.035em}
+      #news button.kn-action{font-weight:610;gap:4px;text-align:left}
+      #news .kn-action svg{flex-shrink:0}
+      .kn-slot{display:flex;margin-left:auto;flex-shrink:0}
+      .kn-status{color:var(--b);gap:3px;font-size:14px}
+      button.k-mark,.ap button.k-mark:disabled,.fp-pending button.k-mark{display:inline-flex;align-items:center;justify-content:center;background:var(--c);border:1px solid var(--m);border-radius:50%;padding:0;width:44px;height:44px;flex:0 0 44px;color:var(--t);opacity:1;cursor:pointer;touch-action:manipulation;transition:background .16s,transform .15s;border-color:color-mix(in srgb,var(--m) 66%,transparent)}
+      button.k-mark:disabled,.ap button.k-mark:disabled,.fp-pending button.k-mark:disabled{background:var(--l);border-color:transparent;opacity:1;cursor:default}
+      button.k-mark:focus-visible{outline:2px solid var(--t);outline-offset:2px}
+      button.k-mark:enabled:active{transform:scale(.91)}
+      @keyframes kBookmark{0%{transform:scale(.74)}50%{transform:scale(1.13)}75%{transform:scale(.97)}100%{transform:scale(1)}}
+      @media(prefers-reduced-motion:no-preference){.k-mark-in{animation:kBookmark .32s ease-out}}
+      @media(prefers-reduced-motion:reduce){button.k-mark{transition:none}button.k-mark:enabled:active{transform:none}}
+      .fp-pending button.k-mark{align-self:flex-end;margin-top:auto}
+      .fpi-info{overflow-wrap:anywhere}
+      .fp-mod .k-mark{margin-left:auto}
+      .fpi-top{flex-wrap:nowrap}
+      @media(max-width:390px){.fp-mod .fpi-top{gap:9px}.fp-mod .fpi-cov{width:68px;height:102px}.fp-mod .fpi-info h2{font-size:17px}}
+      #news button.kn-back{margin-left:-7px;width:auto;gap:3px;font-size:17px;font-weight:560}
+      .kn-hero{display:grid;grid-template-columns:41% minmax(0,1fr);gap:var(--kn-gap);align-items:center;margin:20px 0 26px;overflow-wrap:anywhere}
+      #news .kn-hero h1{font-size:clamp(24px,6.45vw,32px)}
+      .kn-hero p{margin:10px 0 16px;font-size:18px;color:var(--b);line-height:1.38}
+      .kn-hero time{font-size:15px;color:var(--b);line-height:1.35}
+      #news .kn-detail h2{font-size:21px;margin:22px 0 14px}
+      #news .kn-detail h3{font-size:16px;margin:20px 0 10px;color:var(--b)}
+      .kn-ratings{border-top:1px solid var(--l)}
+      .kn-ratings.horizontal{display:grid;grid-template-columns:repeat(var(--num),minmax(0,1fr));gap:6px;padding:17px 0}
+      .kn-ratings>div{display:flex;align-items:center;justify-content:space-between;padding:7px 0;min-width:0}
+      .kn-ratings:not(.horizontal)>div+div{border-top:1px solid var(--l)}
+      .kn-ratings.horizontal>div{flex-direction:column;gap:2px}
+      #news .horizontal button.kn-person,#news .kn-table button.kn-person{flex-direction:column;max-width:100%;gap:6px;align-items:center;font-size:15px}
+      #news .horizontal .kn-person span:last-child,#news .kn-table .kn-person span:last-child{max-width:100%}
+      .horizontal .kn-face{width:clamp(38px,11vw,49px);height:clamp(38px,11vw,49px);font-size:20px}
+      #news button.kn-note{min-width:44px;min-height:46px;font-weight:670;font-variant-numeric:tabular-nums;font-size:23px}
+      #news .horizontal button.kn-note{font-size:clamp(22px,6.5vw,29px)}
+      #news button.kn-link,#news button.kn-episode{width:100%;min-height:57px;gap:12px;border-top:1px solid var(--l);font-weight:520;text-align:left}
+      .kn-link svg:last-child{margin-left:auto}
+      .kn-link svg{flex-shrink:0}
+      .kn-solo>span{color:var(--b)}
+      #news .kn-solo button.kn-person{font-weight:660;font-size:19px}
+      .kn-episode b{font-size:21px}
+      .kn-table{overflow-x:auto;margin-bottom:10px}
+      .kn-table table{border-collapse:separate;border-spacing:0;text-align:center;width:100%;font-variant-numeric:tabular-nums}
+      .kn-table :is(td,th){border-bottom:1px solid var(--l);min-width:62px;padding:6px 2px}
+      .kn-table th:first-child{position:sticky;left:0;background:var(--bg);text-align:left;min-width:72px;font-size:14px;z-index:1}
+      .kn-table th.kn-season{color:var(--m);padding:13px 0}
+      #news .kn-table button.kn-person{width:65px;font-size:13px}
+      #news .kn-table button.kn-note{font-size:18px}
+      .kn-dash{color:var(--m)}
+      #news button.news-more{min-height:46px;margin:18px 0 0;background:var(--c);font-weight:570;border-radius:12px;width:100%;border:1px solid var(--l)}
+      .kn-empty{font-size:15px;color:var(--m);line-height:1.5;text-align:center;padding:22px 4px}
+      #news .kn-empty button{font-weight:620;color:var(--t);min-height:44px}
+      #kn-picker{position:absolute;top:calc(100% + 6px);right:0;z-index:9;border:1px solid var(--l);width:min(100%,372px);padding:10px 10px 14px;background:var(--c);border-radius:20px;box-shadow:0 12px 35px #0003}
+      .kn-month b{font-size:19px;text-transform:capitalize;letter-spacing:-.03em}
+      #news .kn-month button{width:44px;min-height:44px;display:grid;place-items:center}
+      .kn-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));align-items:center;justify-items:center;row-gap:2px}
+      .kn-days span{color:var(--m);font-size:13px;line-height:32px}
+      #news .kn-days button{height:clamp(34px,10.4vw,42px);width:100%;max-width:42px;font-size:16px;font-weight:690}
+      #news .kn-days button:disabled{color:var(--m);font-weight:410;opacity:.76}
+      #news .kn-days button[aria-pressed=true]{background:var(--t);color:var(--bg);border-radius:50%}
+      #news button.kn-clear,#news button.kn-all{font-size:14px;color:var(--b);margin:8px 0 0;min-height:40px;display:flex;align-items:center;justify-content:center;gap:6px}
+      #news button.kn-all{width:100%;border-top:1px solid var(--l)}
+      #news button.kn-clear{padding:0 12px;background:var(--l);border-radius:16px}
+      #m #kr-form label.kn-date{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:10px 0;flex-wrap:wrap;font-size:14px;font-weight:500;color:var(--b)}
+      #m #kr-form .kn-date input{width:auto;min-width:0;max-width:100%;height:44px;font-size:16px;color:var(--t);background:var(--bg);border:1px solid var(--l);border-radius:10px;padding:4px 8px}
+      @media(max-width:480px){#h-top{gap:7px}#h-top #news-open{padding:0 10px;font-size:13px}}
+      @media(max-width:440px){#h-top #u-pill span{display:none}#h-top #news-open+#u-pill{width:38px;min-width:38px;justify-content:center;padding:0}}
+      @media(max-width:365px){
+        #news .news-post{grid-template-columns:27% minmax(0,1fr);gap:11px}
+        #news .kn-info{gap:1px}
+        #news button.kn-people{font-size:13px;gap:5px}
+        #news .kn-people .kn-face{width:25px;height:25px;font-size:13px}
+        #news button.kn-action{font-size:14px;gap:1px}
+        .kn-hero p{font-size:16px}.kn-hero time{font-size:14px}
       }
 
       /* Perfil y Ajustes. Se mantienen los colores del tema seleccionado. */
@@ -3841,7 +4057,7 @@ function ISTY() {
       .fp-open{display:block;width:100%;padding:0;border:none;background:none;text-align:left;color:inherit;font:inherit;cursor:pointer}
       .fp-open span{display:block;overflow-wrap:anywhere}
       .fp-open .su{color:var(--m);margin-top:2px}
-      .fp-pending .fp-save{width:100%;margin-top:auto;min-height:40px;padding:0 6px;border-radius:12px}
+
       .fp-cmp{display:inline-flex;align-items:center;margin-top:4px;padding:2px 7px;border-radius:99px;font-size:11px;font-weight:600;background:var(--l);color:var(--t);line-height:1.3}
       .fp-cmp.inline{margin:0 0 0 6px;vertical-align:middle}
       .fp-cmp.r{background:linear-gradient(90deg,var(--a),var(--b));color:var(--on)}
@@ -4794,6 +5010,8 @@ document.addEventListener('keydown',e=>{
   else if ($('#soc-ov')) closeSocConfirmModal();
   else if ($('#bk-ov')) closeBackupModal();
   else if ($('#del-ov')) closeDeleteModal();
+  else if (tab==='news' && $('#kn-picker') && !$('#kn-picker').hidden) closeNewsCalendar(true);
+  else if (tab==='news' && news?.detail) closeNewsGroup();
   else if (titleSheet && !e.defaultPrevented && !savingEditor) {
     if ($('#vw .kd-dismiss')) dismissMoviePoster();
     else if ($('#vw img')) { $('#vw').replaceChildren(); $('#pv')?.focus({preventScroll:true}); }
@@ -8074,10 +8292,13 @@ function openQuickGrade(button,i,j) {
   form.id='kr-form';
   form.noValidate=true;
   const pending=series.st==='p'?'Al puntuar, la serie saldrá de Pendientes.':'';
+  const originalDay=j>=0 && hasMark ? kinoDay(Number(s.eps[j].ratedAt)):'';
+  const today=kinoDay(Date.now());
   form.innerHTML=`<label for="kr-grade">${label}</label>
     <div class="kr-fields"><input id="kr-grade" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="0–10" aria-describedby="kr-feedback" value="${hasMark?fm(initial):''}">
     <button class="kr-ok" type="submit">Guardar</button><button type="button" class="kr-back">Cancelar</button></div>
-    <div id="kr-feedback" role="status">${pending}</div>${hasMark?'<button class="kr-clear" type="button">Quitar nota</button>':''}`;
+    ${j<0?'':`<label class="kn-date">Fecha de la nota <input type="date" id="kr-date" min="1974-01-01" max="${today}" value="${hasMark?originalDay:today}"></label>`}
+    <div id="kr-feedback" role="status">${pending||((j>=0 && hasMark && !originalDay)?'Puedes indicar cuándo puntuaste el capítulo.':'')}</div>${hasMark?'<button class="kr-clear" type="button">Quitar nota</button>':''}`;
   button.hidden=true;
   button.after(form);
   const input=form.querySelector('input'), feedback=form.querySelector('#kr-feedback');
@@ -8101,7 +8322,11 @@ function openQuickGrade(button,i,j) {
   async function commit(value) {
     if (savingEditor || !form.isConnected || !readingTitle() || ed!==series) return;
     // También permite corregir una nota que la v92 guardó en Pendientes.
-    if (value===initial && !(series.st==='p' && j>=0 && value!=null)) return closeQuickGrade();
+    const dateField=form.querySelector('#kr-date');
+    const chosen=dateField?.value||'';
+    const customDay=j>=0 && value!=null && chosen && chosen!==(hasMark?originalDay:today);
+    if (value!=null && dateField && !dateField.validity.valid) return error('Revisa la fecha de la nota.');
+    if (value===initial && !customDay && !(series.st==='p' && j>=0 && value!=null)) return closeQuickGrade();
     const owner=titleSheet.owner;
     const index=D.findIndex(x=>x.id===series.id && x.type==='s');
     if (owner!==curUser?.id || index<0) return error('Cierra la ficha y vuelve a tu biblioteca.');
@@ -8116,10 +8341,15 @@ function openQuickGrade(button,i,j) {
     }
     const target=draft.seasons[i];
     if (!target || (j>=0 && !target.eps[j]) || (quickMark(target,j)??null)!==(initial??null)) return error('La nota ha cambiado. Vuelve a abrir la ficha.');
+    if (j>=0 && (target.eps[j].ratedAt??null)!==(s.eps[j].ratedAt??null)) return error('La fecha ha cambiado. Vuelve a abrir la ficha.');
     if (j<0) target.m=value;
     else target.eps[j].s=value;
     const now=Date.now();
     stampEpisodes(draft,prev,now);
+    if (value!=null && j>=0 && chosen && (customDay || hasMark && originalDay)) {
+      if (customDay) target.eps[j].ratedAt=chosen===today?now:kinoNoon(chosen).getTime();
+      else target.eps[j].ratedAt=s.eps[j].ratedAt;
+    }
     // La nota manual de temporada ya podía iniciar el seguimiento desde la ficha.
     if (j<0 && draft.st==='p' && value!=null) draft.st='w';
     draft.st=seriesStatus(draft);
@@ -8157,7 +8387,7 @@ function stampEpisodes(item,prev,now=Date.now()) {
   item.seasons.forEach((season,i)=>season.eps.forEach((ep,j)=>{
     const old=same ? prev.seasons?.[i]?.eps?.[j] : null;
     if (ep.s==null) delete ep.ratedAt;
-    else if (old?.s==null || n(old.s)!==n(ep.s)) ep.ratedAt=now;
+    else if (old?.s==null || (!old.ratedAt && n(old.s)!==n(ep.s))) ep.ratedAt=now;
     else if (old.ratedAt) ep.ratedAt=old.ratedAt;
     else delete ep.ratedAt;
   }));
