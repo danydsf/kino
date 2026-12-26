@@ -15,35 +15,65 @@
   <link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
-  <div class="lgw" id="lg" role="link" tabindex="0" aria-label="Kino, ir al inicio" onclick="home()" onkeydown="if(event.key=='Enter')home()">
-    <img class="lg k" alt="" src="assets/logo-dark.png">
-    <img class="lg w" alt="" src="assets/logo-light.png">
-  </div>
-
-  <header id="h">
-    <input id="s" type="search" placeholder="Buscar título, director, actor…" oninput="q=this.value.toLowerCase();R()">
-      <div class="row2" style="margin-bottom:10px">
-      <select id="gs" onchange="gf=this.value;R()"></select>
-      <div id="ys" class="yw"></div>
+  <header id="h" style="display:none">
+    <div id="h-top">
+      <button type="button" class="lgw" id="lg" aria-label="Kino, ir al inicio" onclick="home()">
+        <img class="lg k" alt="" src="assets/logo-dark.png">
+        <img class="lg w" alt="" src="assets/logo-light.png">
+      </button>
+      <button type="button" id="u-pill" class="u-pill" aria-label="Abrir perfil" onclick="openAccountTab()"></button>
     </div>
-    <div class="row">
-      <div id="ch"></div>
-      <select id="so" onchange="sort=this.value;R()">
-        <option value="new">Recientes</option>
-        <option value="top">Mejor nota</option>
-        <option value="az">A–Z</option>
-        <option value="yr">Año</option>
-      </select>
-    </div>
+    <div id="own-tools" class="k-tools"></div>
   </header>
 
-  <main id="v"></main>
-  <button id="fab" onclick="op()">+</button>
-  <nav id="nv"></nav>
+  <main id="v">
+    <section id="k-start" class="em" role="status" aria-live="polite">
+      <p id="k-start-text">Abriendo Kino…</p>
+      <button id="k-retry" type="button" class="sm" hidden>Volver a cargar</button>
+    </section>
+  </main>
+  <nav id="nv" aria-label="Navegación principal" style="display:none"></nav>
+  <dialog id="k-filters" aria-labelledby="k-filter-title">
+    <form id="k-filter-form">
+      <div class="k-panel-title">
+        <h2 id="k-filter-title">Filtros</h2>
+        <button type="button" class="k-close" aria-label="Cerrar sin aplicar" onclick="closeFilters()">×</button>
+      </div>
+      <label>Género<select id="gs"></select></label>
+      <label>Año o década<select id="k-year"></select></label>
+      <label>Plataforma<select id="k-platform"></select></label>
+      <p class="su">Disponibilidad en España · JustWatch</p>
+      <div class="k-panel-actions">
+        <button type="button" onclick="clearShelfFilters()">Limpiar filtros</button>
+        <button type="submit">Aplicar</button>
+      </div>
+    </form>
+  </dialog>
   <div id="m"></div>
   <div id="vw" onclick="this.innerHTML=''"></div>
   <div id="to"></div>
-
-  <script src="app.js?v=91"></script>
+  <script>
+    // Este aviso funciona aunque app.js no llegue a ejecutarse.
+    (function () {
+      var card = document.getElementById('k-start');
+      var retry = document.getElementById('k-retry');
+      function offerRetry() {
+        if (!card.isConnected) return;
+        document.getElementById('k-start-text').textContent = 'Kino tarda en abrirse. Comprueba la conexión y vuelve a cargar la página.';
+        retry.hidden = false;
+      }
+      retry.onclick = function () {
+        var url = new URL(location.href);
+        url.searchParams.set('kino_refresh', Date.now());
+        location.replace(url.href);
+      };
+      setTimeout(offerRetry, 10000);
+      var main = document.createElement('script');
+      var stamp = new URL(location.href).searchParams.get('kino_refresh');
+      main.src = 'app.js?v=91.1' + (stamp ? '&r=' + encodeURIComponent(stamp) : '');
+      main.onerror = offerRetry;
+      document.body.appendChild(main);
+    })();
+  </script>
 </body>
 </html>
