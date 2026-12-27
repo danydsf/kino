@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v95 · Mejora de diseño de "Fichas"';
+const VER = 'v95.1 · Mejora de diseño en "Capítulos"';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -398,10 +398,17 @@ async function updateSyncQueue(uid, change, library = null) {
   });
 }
 
-function markCloudChange(q,uid,id,remove,pendingOnly=false) {
+function markCloudChange(q,uid,id,remove,pendingEntry=null) {
   // Mantener la condición de borrado también si el envío queda para más tarde.
   if (q.pendingOnly) q.pendingOnly=q.pendingOnly.filter(x=>x!==id);
-  if (remove && pendingOnly) q.pendingOnly=[...(q.pendingOnly||[]),id];
+  if (q.pendingSeries) q.pendingSeries=q.pendingSeries.filter(x=>x.id!==id);
+  if (remove && pendingEntry) {
+    q.pendingOnly=[...(q.pendingOnly||[]),id];
+    if (pendingEntry.type==='s') {
+      const {title,year,tmdbId}=pendingEntry;
+      q.pendingSeries=[...(q.pendingSeries||[]),{id,type:'s',title,year,tmdbId}];
+    }
+  }
   if (syncBusy?.uid === uid) syncBusy.sent.delete(id);
   q.dirty = q.dirty.filter(x => x !== id);
   q.deleted = q.deleted.filter(x => x !== id);
@@ -441,13 +448,21 @@ async function cloudUpsertBatch(uid, items) {
   }
 }
 
-async function cloudDeleteSingle(uid, itemId, pendingOnly=false) {
-  // Supabase evalúa estas condiciones en el propio DELETE. Si ya tiene nota, se conserva.
-  const guard=pendingOnly?'&data->>type=eq.m&data->>st=eq.p&data->>score=is.null':'';
-  await sbRest(`/rest/v1/kino_items?user_id=eq.${encodeURIComponent(uid)}&item_id=eq.${encodeURIComponent(String(itemId))}${guard}`, {
-    method: 'DELETE',
-    headers: { Prefer: 'return=minimal' }
-  });
+async function cloudDeleteSingle(uid,itemId,pendingOnly=false,series=null) {
+  const path=`/rest/v1/kino_items?user_id=eq.${encodeURIComponent(uid)}&item_id=eq.${encodeURIComponent(String(itemId))}`;
+  let guard='';
+  if (series) {
+    // Comprobar capítulos incluso en datos antiguos que todavía figuran como pendientes.
+    // Si cambia entre la lectura y el borrado, la versión deja de coincidir.
+    const rows=await sbRest(path+'&select=data,updated_at&limit=1');
+    if (!Array.isArray(rows)) throw new Error('No se pudo comprobar el progreso de la serie.');
+    const saved=rows[0];
+    if (!saved || uid!==curUser?.id || uid!==cloudSession?.user?.id ||
+        !saved.updated_at || !emptyPendingSeries(saved.data) || !matchesSharedTitle(saved.data,series)) return;
+    guard='&data->>type=eq.s&data->>st=eq.p&data->>score=is.null&data->>m=is.null&updated_at=eq.'+
+      encodeURIComponent(saved.updated_at);
+  } else if (pendingOnly) guard='&data->>type=eq.m&data->>st=eq.p&data->>score=is.null';
+  await sbRest(path+guard,{method:'DELETE',headers:{Prefer:'return=minimal'}});
 }
 
 async function cloudFetchAllItems(uid) {
@@ -516,7 +531,7 @@ async function sendCloudChanges(uid) {
   try {
     for (let idStr of q.deleted) {
       if (!cloudSession || uid !== curUser?.id) return;
-      await cloudDeleteSingle(uid, idStr, q.pendingOnly?.includes(idStr));
+      await cloudDeleteSingle(uid,idStr,q.pendingOnly?.includes(idStr),q.pendingSeries?.find(x=>x.id===idStr));
     }
     if (!cloudSession || uid !== curUser?.id) return;
     let toUpsert = q.dirty
@@ -530,6 +545,7 @@ async function sendCloudChanges(uid) {
       latest.dirty = latest.dirty.filter(id => !sent.has(id));
       latest.deleted = latest.deleted.filter(id => !sent.has(id));
       if (latest.pendingOnly) latest.pendingOnly=latest.pendingOnly.filter(id=>!sent.has(id));
+      if (latest.pendingSeries) latest.pendingSeries=latest.pendingSeries.filter(x=>!sent.has(x.id));
     });
     if (uid === curUser?.id) setSyncStatus('ok', formatNowTime());
   } finally {
@@ -639,7 +655,7 @@ async function syncPullCloud(silent = true) {
       return;
     }
     D = remote;
-    if (currentFriendItem && !addingPending) refreshMovieComparison(currentFriendItem);
+    if (currentFriendItem && !addingPending) refreshSharedComparison(currentFriendItem);
     await dbPut(userDataKey(uid), D);
     cloudLoaded = true;
     if (localCandidates.length) {
@@ -1509,14 +1525,6 @@ function activityTime(item) {
 const episodeName=ep=>`Temporada ${ep.season} · Capítulo ${ep.number}`;
 const newsRating=row=>row.episode ? row.episode.score : statScore(row.item);
 const storyKey=row=>JSON.stringify([row.user.id,row.item.type,String(row.item.id),row.episode?.season,row.episode?.number]);
-function episodeCompare(row) {
-  const {item,episode,user}=row;
-  const mine=findMyMatch(item);
-  const own=mine?.seasons?.[episode.season-1]?.eps?.[episode.number-1]?.s;
-  const label=own!=null && n(own)!=null ? `<b>${fm(n(own))}</b>` : '<span class="fp-cmp inline">Sin puntuar</span>';
-  return `<div class="fp-sc-col"><small>@${E(user.handle)}</small><b>${fm(episode.score)}</b></div>
-    <div class="fp-sc-col"><small>Tú</small>${label}</div>`;
-}
 async function fetchFriendEpisodes(user,allowed) {
   const results=new Map(), cursors=new Set();
   let next=null;
@@ -1624,10 +1632,11 @@ async function fetchNews(state, loadId) {
   view.error=failed && !view.items.length ? 'No se han podido consultar todas las valoraciones. Vuelve a intentarlo.' : '';
   if (newsDialog) {
     const row=view.items.find(r=>storyKey(r)===storyKey(newsDialog));
-    if (!row || newsRating(row)!==newsRating(newsDialog) || row.item.rev!==newsDialog.item.rev || !isSameTitle(row.item,newsDialog.item)) closeFriendItemModal();
+    if (!row || row.time!==newsDialog.time || newsRating(row)!==newsRating(newsDialog) || row.item.rev!==newsDialog.item.rev || !isSameTitle(row.item,newsDialog.item)) closeFriendItemModal();
     else {
       newsDialog=row;
-      refreshMovieComparison(row.item);
+      currentFriendItem=row.item;
+      refreshSharedComparison(row.item);
     }
   }
   paintNews();
@@ -1658,19 +1667,27 @@ const knCheck=shelfIcon('<path d="m4 12 5 5L20 6"/>',17);
 const knFlag='M5 4.5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v17l-7-4.1-7 4.1Z';
 const knAdd=shelfIcon(`<path d="${knFlag}"/><path d="M9 10h6m-3-3v6"/>`,23);
 const knSaved=shelfIcon(`<path d="${knFlag}" fill="currentColor"/><path d="m8.6 10 2.4 2.4 4.6-5" stroke="var(--on)" stroke-width="2"/>`,23);
-// Solo un marcador de película en Pendientes puede quitar un título.
-function removableMovie(item,mine) {
-  return item?.type==='m' && mine?.type==='m' && mine.st==='p' && mine.score==null &&
-    mine.id!=null && String(mine.id)!=='' && matchesSharedTitle(mine,item) &&
+// Quitar de Pendientes nunca debe borrar una serie con progreso, incluso si es un registro antiguo.
+function emptyPendingSeries(item) {
+  return item?.type==='s' && item.st==='p' && item.m==null && item.score==null &&
+    !String(item.rev||'').trim() && (item.seasons==null || (Array.isArray(item.seasons) &&
+    item.seasons.every(s=>s && s.m==null && Array.isArray(s.eps) &&
+      s.eps.every(ep=>ep && ep.s==null && !ep.ratedAt))));
+}
+function removablePending(item,mine) {
+  if (!mine || mine.st!=='p' || mine.score!=null || mine.id==null || String(mine.id)==='') return false;
+  const eligible=(item?.type==='m' && mine.type==='m') ||
+    (item?.type==='s' && tab==='news' && emptyPendingSeries(mine));
+  return eligible && matchesSharedTitle(mine,item) &&
     !D.some(x=>x!==mine && (String(x.id)===String(mine.id) || matchesSharedTitle(x,item)));
 }
 function marker(item,action,cls='',id='') {
   const {status,mine}=getMyCompareMeta(item);
   const added=status==='p', watching=status==='w';
-  const canUndo=added && removableMovie(item,mine);
+  const canUndo=added && removablePending(item,mine);
   const label=!mine?'Guardar en Pendientes':canUndo?'Quitar de Pendientes':added?'En Pendientes':watching?'Viendo':'Vista';
   const icon=!mine?knAdd:added?knSaved:watching?shelfIcon('<circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4Z"/>'):knCheck;
-  const toggle=item.type==='m' && (!mine || canUndo);
+  const toggle=(item.type==='m' || tab==='news') && (!mine || canUndo);
   return `<button type="button" class="k-mark ${cls}" ${id?'id="'+id+'"':''} data-status="${status}"
     ${toggle?'aria-pressed="'+canUndo+'"':''} ${canUndo?'data-undo-id="'+E(mine.id)+'"':''}
     title="${label}" aria-label="${label} · ${E(item.title)}" ${mine&&!canUndo?'disabled':'onclick="'+action+'"'}>${icon}</button>`;
@@ -1978,13 +1995,13 @@ function backFromFriend() {
   scrollTo({top:sourceY,behavior:'auto'});
 }
 function updateSharedMarker(item,animate) {
-  if (refreshMovieComparison(item,animate)) return;
+  if (refreshSharedComparison(item,animate)) return;
   const old=$('#fpi-add-btn');
   if (!old || currentFriendItem!==item) return;
   old.outerHTML=marker(item,'addFriendItemToPending(null,this)','','fpi-add-btn');
   if (animate) bumpMarker($('#fpi-add-btn'));
   const box=$('#fpi-my-box');
-  if (box) box.innerHTML=newsDialog?.episode ? episodeCompare(newsDialog) : buildMyScoreHtml(item,statScore(item),newsDialog?.user||friendView?.user);
+  if (box) box.innerHTML=buildMyScoreHtml(item,statScore(item),friendView?.user);
 }
 async function saveNewsTitle(row,button=null) {
   const view=news;
@@ -2371,70 +2388,85 @@ function openFriendItem(itemId) {
   showSharedMovie(item,friendView,pending || isFriendWatching());
 }
 
-// Ficha de película compartida. Las notas proceden de dos bibliotecas distintas.
-function movieComparison(item) {
-  const other=statScore(item);
-  const {mine,status}=getMyCompareMeta(item);
-  const personal=mine && isFinished(mine) ? statScore(mine) : null;
+// Cada capítulo se compara solo con su homólogo de la biblioteca de quien abre la ficha.
+function personalEpisodeScore(mine,ep) {
+  const raw=mine?.seasons?.[ep.season-1]?.eps?.[ep.number-1]?.s;
+  if (typeof raw!=='number' && typeof raw!=='string' || String(raw).trim()==='') return null;
+  const score=Number(String(raw).replace(',','.'));
+  return Number.isFinite(score) && score>=0 && score<=10 ? score : null;
+}
+
+function sharedComparison(item,row,info=false) {
+  const {mine,status,myScore}=getMyCompareMeta(item);
+  const episode=info?null:row?.episode;
+  const other=info?null:episode?episode.score:statScore(item);
+  const personal=episode?personalEpisodeScore(mine,episode):myScore;
   const grade=(label,score)=>`<div class="km-score"><span>${label}</span><b>${fm(score)}</b></div>`;
-  if (personal!=null) {
+  if (other!=null && personal!=null) {
     return `<div class="km-stack km-pair">${grade('Su nota',other)}${grade('Tu nota',personal)}</div>`;
   }
   const state=status==='p'?'Pendientes':status==='w'?'Viendo':mine?'Vista':'Sin guardar';
   const action=!mine || status==='p' ? marker(item,'addFriendItemToPending(null,this)','','fpi-add-btn') : '';
+  const count=item.seasonSizes?.length || item.seasons?.length;
+  const top=other!=null ? grade('Su nota',other)
+    : count ? `<div class="km-score"><span>${count===1?"Temporada":"Temporadas"}</span><b>${count}</b></div>`
+    : '<div class="km-format">Serie</div>';
   return `<div class="km-stack km-single">
-    ${grade('Su nota',other)}
+    ${top}
     <div class="km-list">
       <div><span>Tu lista</span><strong aria-live="polite">${state}</strong></div>
       ${action}
     </div>
   </div>`;
 }
-function movieSocialSheet(item,user,row) {
+function sharedSocialSheet(item,user,row,info=false) {
+  const episode=info?null:row?.episode;
   const genres=genreText(item).split(',').map(g=>g.trim()).filter(Boolean);
-  const meta=[item.year,...genres].filter(Boolean).join(' · ');
+  const meta=[item.type==='s'?'Serie':'',item.year,...genres].filter(Boolean).join(' · ');
   const director=String(item.dir||'').trim();
   const cast=String(item.cast||'').trim() || (Array.isArray(item.act)?item.act.map(a=>a?.n).filter(Boolean).join(', '):'');
   const day=kinoDay(row?.time ?? activityTime(item));
   const date=day?kinoNoon(day).toLocaleDateString('es-ES',{day:'numeric',month:'short',year:'numeric'}):'';
   const initial=E(item.title.trim().slice(0,1));
-  return `<div class="del-box fp-mod km-sheet" role="dialog" aria-modal="true" aria-labelledby="km-title">
+  return `<div class="del-box fp-mod km-sheet" role="dialog" aria-modal="true" aria-labelledby="km-title"${episode?' aria-describedby="km-episode"':''}${info?' data-info="true"':''}>
     <div class="km-user">
-      <span class="u-av" aria-hidden="true" style="background:${userGrad(user)}">${userInitial(user)}</span>
-      <div class="km-who"><b>@${E(user.handle)}</b>${date?`<time datetime="${day}">${E(date)}</time>`:''}</div>
+      ${info?`<span class="km-tv" aria-hidden="true">${knFilm}</span>`:`<span class="u-av" aria-hidden="true" style="background:${userGrad(user)}">${userInitial(user)}</span>`}
+      <div class="km-who"><b>${info?'Ficha de la serie':'@'+E(user.handle)}</b>${date?`<time datetime="${day}">${E(date)}</time>`:row?'<span>Fecha pendiente</span>':''}</div>
       <button type="button" class="km-close" aria-label="Cerrar" onclick="closeFriendItemModal()">${shelfIcon('<path d="M5 5l14 14M19 5L5 19"/>',24)}</button>
     </div>
     <div class="km-hero">
       <div class="km-art" aria-hidden="true"><span>${initial}</span>${item.cover?`<img src="${E(item.cover)}" alt="" onerror="this.remove()">`:''}</div>
-      <div id="fpi-my-box">${movieComparison(item)}</div>
+      <div id="fpi-my-box">${sharedComparison(item,row,info)}</div>
     </div>
     <h2 id="km-title">${E(item.title)}</h2>
+    ${episode?`<p id="km-episode">${E(episodeName(episode))}</p>`:''}
     ${meta?`<p class="km-meta">${E(meta)}</p>`:''}
     ${director||cast?`<div class="km-credits">
       ${director?`<span>Dir. ${E(director)}</span>`:''}
-      ${cast?`<button type="button" class="km-cast" aria-controls="km-names" aria-expanded="false" onclick="toggleMovieCast(this)">Reparto ${shelfIcon('<path d="m6 9 6 6 6-6"/>',17)}</button>`:''}
+      ${cast?`<button type="button" class="km-cast" aria-controls="km-names" aria-expanded="false" onclick="toggleSharedCast(this)">Reparto ${shelfIcon('<path d="m6 9 6 6 6-6"/>',17)}</button>`:''}
     </div>${cast?`<p id="km-names" hidden>${E(cast)}</p>`:''}`:''}
     <section class="wp-box" aria-label="Dónde ver"></section>
-    <div id="fpi-reviews" class="frv-list"></div>
+    ${episode || info?'':'<div id="fpi-reviews" class="frv-list"></div>'}
   </div>`;
 }
-function toggleMovieCast(button) {
+function toggleSharedCast(button) {
   const names=$('#km-names');
   if (!names) return;
   names.hidden=!names.hidden;
   button.setAttribute('aria-expanded',String(!names.hidden));
 }
-function refreshMovieComparison(item,animate=false) {
+function refreshSharedComparison(item,animate=false) {
   const box=$('#fpi-ov .km-sheet #fpi-my-box');
-  if (!box || !currentFriendItem || currentFriendItem.type!=='m') return false;
+  if (!box || !currentFriendItem) return false;
   const focus=box.contains(document.activeElement);
-  box.innerHTML=movieComparison(currentFriendItem);
+  const info=box.closest('.km-sheet').dataset.info==='true';
+  box.innerHTML=sharedComparison(currentFriendItem,newsDialog,info);
   const button=box.querySelector('#fpi-add-btn');
   if (animate && item===currentFriendItem) bumpMarker(button);
   if (focus) (button || $('#fpi-ov .km-close'))?.focus({preventScroll:true});
   return true;
 }
-function focusMovieSheet(ov) {
+function focusSharedSheet(ov) {
   ov.returnTo=document.activeElement;
   ov.addEventListener('keydown',e=>{
     if (e.key!=='Tab') return;
@@ -2454,27 +2486,26 @@ function showSharedMovie(item,view,pending,row=null) {
   currentFriendItem = item;
   newsDialog = row;
 
-  const fScore = pending ? null : row?.episode ? row.episode.score : sc(item);
-  let cmp = getMyCompareMeta(item);
-  let hasFinishedMine = cmp.mine && isFinished(cmp.mine);
-  const addBtnHtml=marker(item,'addFriendItemToPending(null,this)','','fpi-add-btn');
-  let metaParts = [item.type === 's' ? 'Serie' : 'Película', item.year, genreText(item)].filter(Boolean).join(' · ');
 
   let ov = document.createElement('div');
   ov.id = 'fpi-ov';
   ov.className = 'del-ov';
   ov.onclick = e => { if (e.target === ov) closeFriendItemModal(); };
-  const socialFilm=item.type==='m' && !pending && statScore(item)!=null;
-  if (socialFilm) ov.classList.add('km-overlay');
-  ov.innerHTML = socialFilm ? movieSocialSheet(item,view.user,row) : `
+  const shared=!!row || (item.type==='m' && !pending && statScore(item)!=null);
+  if (shared) {
+    ov.classList.add('km-overlay');
+    ov.innerHTML=sharedSocialSheet(item,view.user,row,pending);
+  } else {
+    const fScore=pending?null:statScore(item);
+    const addBtnHtml=marker(item,'addFriendItemToPending(null,this)','','fpi-add-btn');
+    const metaParts=[item.type==='s'?'Serie':'Película',item.year,genreText(item)].filter(Boolean).join(' · ');
+    ov.innerHTML=`
     <div class="del-box fp-mod" role="dialog" aria-modal="true">
       <div class="fpi-top">
         <div class="fpi-cov">${cov(item)}</div>
         <div class="fpi-info">
           <h2>${E(item.title)}</h2>
           <p class="su">${E(metaParts)}</p>
-          ${row && !pending ? `<p class="su" style="margin-top:5px">${newsDateText(kinoDay(row.time))}</p>` : ''}
-          ${row?.episode && !pending ? `<div class="news-ep-detail">${episodeName(row.episode)}</div>` : ''}
           ${item.dir ? `<p class="su" style="margin-top:6px"><b>Dir.:</b> ${E(item.dir)}</p>` : ''}
           ${item.cast ? `<p class="su" style="margin-top:4px;font-size:12px">${E(item.cast)}</p>` : ''}
         </div>
@@ -2482,16 +2513,20 @@ function showSharedMovie(item,view,pending,row=null) {
       </div>
       <section class="wp-box" aria-label="Dónde ver"></section>
       ${isFriendWatching() && item.st==='w'?`<div class="fp-viewing">Progreso de @${E(view.user.handle)}${friendProgress(item)}</div>`:''}
-      ${pending ? '' : `<div id="fpi-my-box" class="fp-score-box">${row?.episode?episodeCompare(row):buildMyScoreHtml(item, fScore, view.user)}</div>
+      ${pending ? '' : `<div id="fpi-my-box" class="fp-score-box">${buildMyScoreHtml(item, fScore, view.user)}</div>
       <div id="fpi-reviews" class="frv-list"></div>`}
 
       <button type="button" class="btn alt" style="width:100%;margin-top:8px" onclick="closeFriendItemModal()">Cerrar</button>
     </div>
   `;
+  }
   document.body.appendChild(ov);
-  if (socialFilm) focusMovieSheet(ov);
-  showWatch(ov.querySelector('.wp-box'), item);
-  if (!pending && !row?.episode) showItemReviews(ov.querySelector('#fpi-reviews'), item, view, !hasFinishedMine);
+  if (shared) focusSharedSheet(ov);
+  showWatch(ov.querySelector('.wp-box'),item);
+  if (!pending && !row?.episode) {
+    const mine=findMyMatch(item);
+    showItemReviews(ov.querySelector('#fpi-reviews'),item,view,!mine || !isFinished(mine));
+  }
 }
 
 // Mostrar las dos primeras reseñas. Si todavía no has visto el título,
@@ -2581,7 +2616,7 @@ async function addFriendItemToPending(pendingId = null,button=null) {
   const item = list.items.find(x => String(x.id) === String(id));
   const focused=button && button===document.activeElement && pendingId!=null;
   if (!await copyToPending(item,button)) {
-    if (item && tab==='fp' && view===friendView && !addingPending) refreshMovieComparison(item);
+    if (item && tab==='fp' && view===friendView && !addingPending) refreshSharedComparison(item);
     return;
   }
   if (tab !== 'fp' || view !== friendView) return;
@@ -2605,7 +2640,7 @@ async function copyToPending(item,button=null) {
   const undoId=button?.dataset.undoId;
   // La acción se decide al crear el botón. Un botón antiguo nunca invierte su acción.
   if (undoId!=null) {
-    if (!removableMovie(item,mine) || String(mine.id)!==undoId) return false;
+    if (!removablePending(item,mine) || String(mine.id)!==undoId) return false;
   } else if (mine) return false;
   const focused=button && button===document.activeElement;
   addingPending=true;
@@ -2628,7 +2663,7 @@ async function commitPendingChange(viewer,library,entry,remove) {
   const remote=CLOUD_ENABLED && cloudSession?.access_token && cloudSession.user?.id===viewer;
   if (remote) {
     try {
-      await updateSyncQueue(viewer,q=>markCloudChange(q,viewer,String(entry.id),remove,remove),next);
+      await updateSyncQueue(viewer,q=>markCloudChange(q,viewer,String(entry.id),remove,remove?entry:null),next);
     } catch {toast(remove?'No se pudo quitar de Pendientes':'No se pudo guardar');return false}
   } else if (!await save(next)) return false;
   if (viewer!==curUser?.id || library!==D) return false;
@@ -4314,7 +4349,11 @@ function ISTY() {
       .fp-cmp.inline{margin:0 0 0 6px;vertical-align:middle}
       .fp-cmp.r{background:linear-gradient(90deg,var(--a),var(--b));color:var(--on)}
       .fp-cmp.p,.fp-cmp.w,.fp-cmp.v,.fp-cmp.none{background:var(--l);color:var(--m)}
-      /* Ficha social de película */
+      /* Ficha compartida de película, serie o capítulo */
+      .km-tv{display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:var(--l)}
+      .km-format{font-size:clamp(21px,6vw,27px);font-weight:660;letter-spacing:-.03em}
+      .km-sheet #km-episode{margin:6px 0 0;color:var(--t);font-size:clamp(15px,4.2vw,17px);font-weight:590;line-height:1.3;letter-spacing:-.015em}
+      .km-sheet #km-episode+.km-meta{margin-top:5px}
       html.km-lock,html.km-lock body{overflow:hidden}
       #fpi-ov.km-overlay{
         padding:max(12px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) max(12px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px));
@@ -4328,7 +4367,7 @@ function ISTY() {
       .km-user .u-av{width:42px;height:42px;font-size:19px;box-shadow:none}
       .km-who{flex:1;min-width:0}
       .km-who b{font-size:17px;display:block;letter-spacing:-.025em;line-height:1.26}
-      .km-who time{display:block;color:var(--m);font-size:13px;margin-top:1px}
+      .km-who time,.km-who>span{display:block;color:var(--m);font-size:13px;margin-top:1px}
       .km-close,.km-cast{color:var(--b);font:inherit;background:none;border:0;cursor:pointer;min-height:44px;padding:0}
       .km-close{flex:none;justify-content:center;width:44px;margin-right:-10px}
       .km-sheet button:focus-visible{outline:2px solid var(--t);outline-offset:1px}
@@ -4626,7 +4665,6 @@ function ISTY() {
       #kr-feedback:not(:empty){font-size:13px;line-height:1.35;color:var(--b);margin:8px 0 0}
       @media(max-width:370px){#m #kr-form button{font-size:13px;padding:0 7px}}
       #news .news-episode{font-size:13px;color:var(--b);font-weight:550;margin-top:5px}
-      .news-ep-detail{font-size:15px;margin-top:6px;color:var(--t);font-weight:600}
 
       .kd-review p{margin:9px 0 0;font-size:16px;line-height:1.48;color:var(--t);white-space:pre-wrap;overflow-wrap:anywhere}
       .kd-media-links:not(:empty){margin:0 0 15px}
