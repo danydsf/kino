@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v95.1 · Mejora de diseño en "Capítulos"';
+const VER = 'v95.2 · Opción de compartir';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -2432,6 +2432,7 @@ function sharedSocialSheet(item,user,row,info=false) {
     <div class="km-user">
       ${info?`<span class="km-tv" aria-hidden="true">${knFilm}</span>`:`<span class="u-av" aria-hidden="true" style="background:${userGrad(user)}">${userInitial(user)}</span>`}
       <div class="km-who"><b>${info?'Ficha de la serie':'@'+E(user.handle)}</b>${date?`<time datetime="${day}">${E(date)}</time>`:row?'<span>Fecha pendiente</span>':''}</div>
+      ${kinoShare.button('currentFriendItem')}
       <button type="button" class="km-close" aria-label="Cerrar" onclick="closeFriendItemModal()">${shelfIcon('<path d="M5 5l14 14M19 5L5 19"/>',24)}</button>
     </div>
     <div class="km-hero">
@@ -2516,7 +2517,7 @@ function showSharedMovie(item,view,pending,row=null) {
       ${pending ? '' : `<div id="fpi-my-box" class="fp-score-box">${buildMyScoreHtml(item, fScore, view.user)}</div>
       <div id="fpi-reviews" class="frv-list"></div>`}
 
-      <button type="button" class="btn alt" style="width:100%;margin-top:8px" onclick="closeFriendItemModal()">Cerrar</button>
+      <div class="ks-inline">${kinoShare.button('currentFriendItem')}<button type="button" class="btn alt" style="flex:1" onclick="closeFriendItemModal()">Cerrar</button></div>
     </div>
   `;
   }
@@ -2842,6 +2843,7 @@ async function activateUser(user, skipPull = false) {
   if (CLOUD_ENABLED && cloudSession) {
     loadSocialData(true);
   }
+  kinoShare.resume();
 }
 
 async function logoutUser() {
@@ -4560,6 +4562,83 @@ function ISTY() {
 
       .tr-store{display:flex;justify-content:flex-end;margin:-5px 0 8px}
       .tr-store img{height:30px;width:auto;display:block}
+/* v97.1 · Compartir */
+.kd-actions .ks-trigger{margin-left:auto;margin-right:8px}
+#m .kd-actions .ks-trigger,.km-sheet .ks-trigger,.fp-mod .ks-trigger,.feature-head .ks-trigger{
+  display:inline-grid;place-items:center;min-height:44px;min-width:44px;padding:0;border:1px solid #0001;
+  background:#fff;color:#16161a;box-shadow:0 2px 9px #0002;cursor:pointer;flex:none;border-radius:50%;pointer-events:auto}
+.kd-actions .ks-trigger:last-child{margin-right:0}
+.fp-mod .ks-inline{display:flex;justify-content:space-between;align-items:center;margin-top:8px;gap:12px}
+#ks-sheet{--ks-panel:var(--c);--ks-soft:var(--l);--ks-p:clamp(16px,4.7vw,24px);
+  position:fixed;inset:auto 0 0;margin:0 auto;width:min(100%,476px);max-width:100%;
+  max-height:calc(100vh - 16px);max-height:calc(100dvh - max(14px,env(safe-area-inset-top,0px)));
+  background:var(--ks-panel);color:var(--t);border:1px solid #8883;border-bottom:none;
+  border-radius:27px 27px 0 0;box-shadow:0 14px 80px #0004;overscroll-behavior:contain;
+  padding:0 var(--ks-p) calc(18px + env(safe-area-inset-bottom,0px));overflow:auto;
+  font:16px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+#ks-sheet::backdrop{background:rgba(0,0,0,.62)}
+#ks-sheet [hidden]{display:none!important}
+#ks-sheet :is(a,button),#ks-save{cursor:pointer;font:inherit;border:0;text-decoration:none;
+  color:inherit;background:none;padding:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#ks-sheet :is(a,button):focus-visible,#ks-save:focus-visible{outline:2px solid #7299ed;outline-offset:1px}
+#ks-sheet :is(a,button):active,#ks-save:active{opacity:.74}
+#ks-sheet button:disabled,#ks-save:disabled{opacity:.55;cursor:default}
+#ks-sheet :is(h2,h3,p){margin:0;color:inherit}
+#ks-sheet h2{font-size:clamp(20px,5.6vw,24px);letter-spacing:-.04em;font-weight:720;flex:1}
+#ks-sheet .ks-head{display:flex;gap:10px;align-items:center;padding:19px 0 10px;position:sticky;top:0;background:var(--ks-panel);z-index:1}
+#ks-sheet .ks-head:before{content:"";position:absolute;top:8px;left:calc(50% - 19px);width:38px;height:4px;background:#8887;border-radius:9px}
+#ks-sheet .ks-circle{display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:50%;background:var(--ks-soft)}
+#ks-sheet .ks-film{display:flex;align-items:center;gap:14px;padding:2px 0 18px;overflow-wrap:anywhere}
+#ks-sheet .ks-film>div{flex:1;min-width:0}
+#ks-sheet .ks-film img{width:50px;height:75px;flex:none;object-fit:cover;border-radius:7px;box-shadow:0 0 0 1px #8883}
+#ks-sheet .ks-film b{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:18px;line-height:1.16;letter-spacing:-.025em}
+#ks-sheet small{display:block;color:var(--m);margin-top:5px;font-size:14px}
+#ks-sheet .ks-row,#ks-sheet .ks-cta,#ks-save{
+  display:flex;align-items:center;width:100%;gap:12px;padding:13px 15px;min-height:50px;
+  background:var(--ks-soft);border-radius:16px;text-align:left;font-weight:550;justify-content:space-between}
+#ks-sheet .ks-targets{display:flex;align-items:center;justify-content:space-evenly;gap:8px;
+  padding:21px 0 5px;border-top:1px solid #8884}
+#ks-sheet .ks-ico{width:clamp(48px,15vw,60px);min-width:44px;aspect-ratio:1;border-radius:28%;color:white;
+  display:grid;place-items:center;box-shadow:inset 0 0 0 1px #8882;transition:transform .15s ease}
+#ks-sheet .ks-wa{background:linear-gradient(#48df65,#0daf3a)}
+#ks-sheet .ks-insta{background:radial-gradient(circle at 20% 108%,#ffd677 12%,#f4493e 35%,transparent 59%),linear-gradient(25deg,#f50058 25%,#bb00af 63%,#444ce2)}
+#ks-sheet .ks-x{background:#050506}
+#ks-sheet .ks-link{background:var(--ks-soft);color:var(--t)}
+#ks-sheet .ks-link svg{width:26px;height:26px}
+@media(prefers-reduced-motion:no-preference){#ks-sheet .ks-ico:active{transform:scale(.94)}}
+#ks-sheet .ks-note,#ks-sheet .ks-feedback,#ks-public-note{font-size:13px;margin:12px 0 0;line-height:1.4;color:var(--m);text-align:center;text-wrap:pretty}
+#ks-sheet .ks-feedback{color:var(--t);font-weight:550}
+#ks-sheet .ks-feedback:empty,#ks-public-note:empty{display:none}
+#ks-sheet .ks-preview{display:block;position:relative;width:min(100%,236px,26vh);width:min(100%,254px,26dvh);min-width:120px;aspect-ratio:9/16;
+  border-radius:15px;box-shadow:0 4px 16px #0003;overflow:hidden;margin:2px auto 13px;background:#0c0d12;color:#fff}
+#ks-sheet .ks-preview img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain}
+#ks-sheet .ks-preview span{position:absolute;inset:0;display:grid;place-items:center;font-size:14px;background:#0006}
+#ks-sheet .ks-styles{display:flex;gap:4px;background:var(--ks-soft);padding:4px;border-radius:24px}
+#ks-sheet .ks-styles button{flex:1;min-height:38px;border-radius:20px;font-size:15px}
+#ks-sheet .ks-styles [aria-pressed=true]{background:var(--ks-panel);box-shadow:0 1px 5px #0002;font-weight:630}
+#ks-sheet .ks-cta,#ks-save{background:var(--a);color:var(--on);margin-top:13px;justify-content:center;text-align:center;font-weight:650}
+#ks-sheet .ks-tools{display:flex;align-items:center;gap:6px;margin-top:9px}
+#ks-sheet .ks-tools :is(button,a){flex:1;display:flex;justify-content:center;align-items:center;gap:6px;min-height:44px;background:var(--ks-soft);border-radius:13px;font-size:14px}
+#ks-sheet .ks-tools svg{flex:none}
+#ks-sheet .ks-raw{margin-top:10px;font-size:16px}
+#ks-save{margin:0;border-radius:14px}
+#ks-public-note{margin-top:7px}
+#ks-sheet .ks-row+.ks-row{margin-top:9px}
+html.ks-lock{overflow:hidden}
+@media(min-width:650px){#ks-sheet{inset:0;margin:auto;border-radius:26px;border:1px solid #8883;max-height:94dvh}#ks-sheet .ks-head:before{display:none}}
+@media(max-height:700px){#ks-sheet .ks-preview{width:min(38vh,170px)}#ks-sheet .ks-head{padding-block:13px 7px}}
+@media(prefers-reduced-motion:no-preference){#ks-sheet[open]{animation:ks-enter .21s ease-out}@keyframes ks-enter{from{transform:translateY(25px);opacity:0}}}
+#ks-sheet .ks-stage{display:flex;align-items:center;gap:6px;justify-content:center}
+#ks-sheet .ks-stage .ks-circle{flex:none}
+#ks-sheet .ks-stage:not(.ks-adjust) button{visibility:hidden}
+#ks-sheet .ks-preview{flex:none;max-width:calc(100% - 104px);margin-inline:0}
+#ks-sheet .ks-preview canvas{position:absolute;inset:0;width:100%;height:100%}
+#ks-sheet .ks-preview.ks-pan{touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#ks-sheet .ks-preview.ks-pan:active{cursor:grabbing}
+#ks-sheet .ks-tools a:not([href]){opacity:.55}
+#m .kd-facts{overflow-wrap:anywhere}
+@media(max-width:370px){.feature-head .hd .ks-trigger{min-width:36px;min-height:36px}.feature-head .hd .ks-trigger svg{width:19px}}
+
       /* v90. Ficha de lectura de la biblioteca personal. */
       html.kd-lock{overflow:hidden;overscroll-behavior:none}
       #m.kd-modal:not(:empty),#vw:not(:empty){top:0;left:0;right:0;bottom:0}
@@ -5731,6 +5810,7 @@ function refreshShelfResults() {
 }
 
 function R() {
+  kinoShare.refresh();
   if (tab!=='news' || !curUser) {
     news=null;
     if (newsDialog) closeFriendItemModal();
@@ -8004,6 +8084,8 @@ async function identifyLegacyItem(item) {
 
 // Una ficha elegida en TMDB conserva su tipo. Otra búsqueda puede sustituirla.
 function syncEditorType() {
+  const share=$('#m .feature-head .ks-trigger');
+  if (share) share.disabled=!!tmdbSelection || titlePending(ed);
   const loading = tmdbSelection?.item === ed;
   const type = loading ? tmdbSelection.type : ed.type;
   for (const button of document.querySelectorAll('#m .media-type button')) {
@@ -8018,6 +8100,8 @@ function syncEditorType() {
 }
 
 function tmdbSearch(val) {
+  const share=$('#m .feature-head .ks-trigger');
+  if(share) share.disabled=titlePending(ed);
   clearTimeout(tmdbTimer);
   if (tmdbSelection) {
     tmdbSelection = null;
@@ -8782,7 +8866,7 @@ function releaseTitleSheet() {
 }
 
 function editSavedTitle() {
-  if (!readingTitle() || !ed || titleSheet.owner!==curUser?.id || savingEditor) return;
+  if (!readingTitle() || titleSheet.shared || !ed || titleSheet.owner!==curUser?.id || savingEditor) return;
   titleSheet.editing=true;
   const panel=$('#m');
   panel.classList.remove('kd-reading');
@@ -8882,7 +8966,7 @@ function titleFacts(item) {
   const state=`<span class="kd-status">${shelfIcon(mark,19)}${status}</span>`;
   return score+state;
 }
-function titleReadView(item) {
+function titleReadView(item,shared=false) {
   const panel=$('#m');
   clearPaneTabs(panel);
   panel.classList.add('kd-reading');
@@ -8894,7 +8978,8 @@ function titleReadView(item) {
       <div class="cvr"></div>
       <div class="kd-actions">
         <button type="button" id="kd-close" class="kd-round" onclick="cl()" aria-label="Cerrar ficha">${shelfIcon('<path d="M6 6l12 12M6 18 18 6"/>',22)}</button>
-        <button type="button" id="kd-edit" class="kd-round" onclick="editSavedTitle()">${accountIcons.edit}Editar</button>
+        ${kinoShare.button()}
+        ${shared?'':`<button type="button" id="kd-edit" class="kd-round" onclick="editSavedTitle()">${accountIcons.edit}Editar</button>`}
       </div>
       <button type="button" id="tr-sound" class="kd-round" hidden></button>
     </div>
@@ -8904,14 +8989,15 @@ function titleReadView(item) {
         <div class="kd-description">
           <h2>${E(item.title)}</h2>
           ${meta?`<p>${E(meta)}</p>`:''}
-          <div class="kd-facts" aria-live="polite">${titleFacts(item)}</div>
+          <div class="kd-facts" aria-live="polite">${shared ? E(item.dir) : titleFacts(item)}</div>
         </div>
       </div>
+      ${shared?`<button id="ks-save" type="button" onclick="kinoShare.savePublic()" aria-describedby="ks-public-note">Añadir a Pendientes</button><p id="ks-public-note" role="status"></p>`:''}
       <div class="kd-media-links"></div>
       <section class="wp-box kd-section" aria-label="Dónde ver"></section>
-      ${item.type==='s'?`<section class="kd-section" id="kd-seasons" aria-label="Temporadas y capítulos">${seasonReader(item)}</section>`:''}
+      ${!shared && item.type==='s'?`<section class="kd-section" id="kd-seasons" aria-label="Temporadas y capítulos">${seasonReader(item)}</section>`:''}
       ${moviePeopleMarkup(item)}
-      ${review?`<section class="kd-section kd-review"><h3>Tu reseña</h3><p>${E(review)}</p></section>`:''}
+      ${!shared && review?`<section class="kd-section kd-review"><h3>Tu reseña</h3><p>${E(review)}</p></section>`:''}
     </div>
   </article>`;
   const poster=$('#kd-poster');
@@ -9262,7 +9348,7 @@ ${x.id ? '' : `<div class="media-type" role="group" aria-label="Tipo de título"
   <button type="button" class="chip${x.type==='s'?' on':''}" data-type="s" data-view="s">Serie</button>
 </div>`}
 <div class="feature-head">
-<div class="hd"><button type="button" id="tr-sound" hidden></button>${titleSheet?.editing ? '<button type="button" id="kd-cancel" class="kd-cancel" onclick="cancelSavedTitle()">Cancelar</button>' : '<button type="button" aria-label="Cerrar ficha" class="x" onclick="cl()">✕</button>'}</div>
+<div class="hd">${!x.id && catalogKey(x) ? kinoShare.button() : ''}<button type="button" id="tr-sound" hidden></button>${titleSheet?.editing ? '<button type="button" id="kd-cancel" class="kd-cancel" onclick="cancelSavedTitle()">Cancelar</button>' : '<button type="button" aria-label="Cerrar ficha" class="x" onclick="cl()">✕</button>'}</div>
 <div class="feature-info tmdb-w"><textarea id="ft" class="ttl" rows="1" placeholder="Título" oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px';tmdbSearch(this.value)" onkeydown="if(event.key=='Enter'){event.preventDefault();$('#tmdb-dd').style.display='none';this.blur()}else if(event.key=='Escape'){$('#tmdb-dd').style.display='none'}">${E(x.title)}</textarea><div id="tmdb-dd" class="tmdb-dd"></div></div>
 <input id="feature-score" class="feature-score" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" spellcheck="false" placeholder="Puntuar" aria-label="Tu nota de 0 a 10">
 <div class="cvr"><div class="pw">
@@ -9338,7 +9424,7 @@ const ty = t => {
   setEditorType(t);
   E2();
 };
-const cl = () => { dismissMoviePoster(); releaseTitleSheet(); clearPaneTabs($('#m')); clearTimeout(tmdbTimer); tmdbSelection = null; titleObserver?.disconnect(); parkTrailerHost(); tmClose(); gmClose(); $('#m').innerHTML = ''; ed = null; tge = null; };
+const cl = () => { kinoShare.finish(); dismissMoviePoster(); releaseTitleSheet(); clearPaneTabs($('#m')); clearTimeout(tmdbTimer); tmdbSelection = null; titleObserver?.disconnect(); parkTrailerHost(); tmClose(); gmClose(); $('#m').innerHTML = ''; ed = null; tge = null; };
 
 const LK = { a: 'ca', d: 'dr', g: 'gr' };
 const TG = k => ed[LK[k]].map((a, i) => {
@@ -9879,6 +9965,539 @@ const home = () => {
   v.addEventListener('contextmenu', e => { if (e.target.closest('.rt')) e.preventDefault(); });
 })();
 
+// v97.1 · Se comparte la identidad de catálogo, nunca la entrada de la biblioteca.
+const kinoShare = (() => {
+  const icon = (path,size=22) => shelfIcon('<path d="'+path+'"/>',size);
+  const out=icon('M7 8H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2h-2M12 14V2M8 6l4-4 4 4');
+  const link=icon('M10 14a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M14 10a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2',20);
+  const instagram=shelfIcon('<rect x="2.2" y="2.2" width="19.6" height="19.6" rx="5.6"/><circle cx="12" cy="12" r="4.65"/><circle cx="18" cy="6.1" r="1.25" fill="currentColor" stroke="none"/>',32);
+  const whatsapp=shelfIcon('<path d="M4.1 17.1 2.8 22l5-1.3a9.6 9.6 0 1 0-3.7-3.6Z"/><path d="M8 6.8c.65-.15 1.2-.1 1.4.36l1 2.45c.14.46-.18.77-.92 1.52.9 1.65 2.2 2.8 3.93 3.45.65-.68 1-1.46 1.36-1.46.38-.12 2.76 1.08 2.91 1.31.22.64-.03 1.89-1.22 2.48-1.57.82-3.46.1-5.41-1.04-2.2-1.28-4.2-3.78-4.52-5.72-.33-1.73.69-3.14 1.47-3.35Z" fill="currentColor" stroke="none"/>',34);
+  const xMark=shelfIcon('<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 2h6l5.3 7L19.5 2h2.3l-7.5 8.5L22.5 22h-6.2l-5.8-8-7 8H1.2l8.2-9.4ZM5 3.5 17 20.4h2.65L7.5 3.5Z"/>',27);
+  const more=shelfIcon([5,12,19].map(x=>'<circle cx="'+x+'" cy="12" r="1.65" fill="currentColor" stroke="none"/>').join(''),26);
+  const check=icon('m4 12 5 5L20 6');
+  const bridge=location.hostname==='demo'?null:window.webkit?.messageHandlers?.kinoShare;
+  const beta=typeof KINO_BETA!=='undefined';
+  const demo=beta ? betaDemo : typeof isDemo!=='undefined' && isDemo;
+  const configured=document.querySelector('meta[name="kino-share-base"]')?.content.trim();
+  const base=() => {
+    // Solo una URL pública explícita o la carpeta de la instalación pública.
+    if (configured && /^https:\/\//i.test(configured)) {
+      try {
+        const url=new URL(configured);
+        if (!url.username && !url.password) return new URL(url.pathname,url.origin);
+      } catch {}
+    }
+    return beta || location.protocol==='kino:' ? new URL('https://danydsf.github.io/Kino/') : new URL('.',location.href);
+  };
+  function address(item,local=false) {
+    if (!catalogKey(item)) return '';
+    const url=local ? new URL('.',location.href) : base();
+    url.searchParams.set(tmdbKind(item),String(item.tmdbId));
+    return url.href;
+  }
+  function button(source='ed') {
+    return '<button type="button" class="kd-round ks-trigger" aria-label="Compartir" aria-haspopup="dialog" onclick="kinoShare.open('+source+')">'+out+'</button>';
+  }
+  const action=(key,caption,cls='ks-row')=>'<button type="button" data-ks="'+key+'" class="'+cls+'">'+caption+'</button>';
+  const anchor=(url,caption,cls='')=>'<a rel="noopener noreferrer" target="_blank" href="'+E(url)+'" class="'+cls+'">'+caption+'</a>';
+  // Mantener el nombre accesible sin dibujar texto junto al logotipo.
+  const symbol=(key,name,svg,cls='ks-circle',href='')=>{
+    const tag=href?'a':'button';
+    const attrs=href?'href="'+E(href)+'" target="_blank" rel="noopener noreferrer"':'type="button"';
+    return '<'+tag+' '+attrs+' data-ks="'+key+'" aria-label="'+E(name)+'" class="'+cls+'">'+svg+'</'+tag+'>';
+  };
+  const heading=(name,back=false,extra='')=>'<div class="ks-head">'+(back?action('back',icon('m15 5-7 7 7 7'),'ks-circle'):'')+
+    '<h2 id="ks-heading">'+name+'</h2>'+extra+action('close',icon('M6 6l12 12M18 6 6 18',19),'ks-circle')+'</div>';
+  const feedback='<div role="status" aria-live="polite" class="ks-feedback"></div><input class="ks-raw" aria-label="Enlace para copiar" readonly hidden>';
+  const filePath=path=>typeof path==='string' && /^\/[\w-]+\.(?:jpe?g|png|webp)$/i.test(path) ? path : '';
+  const coverPath=url=>filePath(String(url||'').match(/^https?:\/\/image\.tmdb\.org\/t\/p\/(?:w\d+|original)(\/[^?#]+)/i)?.[1]);
+  const clean=str=>String(str||'').trim().replace(/\s+/g,' ').slice(0,240);
+  function card(item) {
+    const path=coverPath(item.cover);
+    return {
+      title:clean(item.title), year:/^\d{4}$/.test(item.year)?String(item.year):'',
+      dir:clean(item.dir), type:item.type, tmdbId:item.tmdbId, trBackdrop:filePath(item.trBackdrop),
+      cover:path ? posterUrl(path,'w780') : demo && !catalogKey(item) && /^data:image\/svg\+xml;/.test(item.cover) ? item.cover : ''
+    };
+  }
+  let sheet=null;
+  async function open(item) {
+    if (!item || sheet || tmdbSelection || (item===ed && !readingTitle() && titlePending(item))) return;
+    const dialog=document.createElement('dialog');
+    sheet=dialog;
+    dialog.id='ks-sheet';
+    dialog.setAttribute('aria-labelledby','ks-heading');
+    const trigger=document.activeElement;
+    let info=card(item), url=address(info), mode='menu', run=0, objectURL='', pic=null, assets=null;
+    let position=.5,gesture=null,frame=0;
+    const get=selector=>dialog.querySelector(selector);
+    const tell=message=>{if(get('.ks-feedback')) get('.ks-feedback').textContent=message};
+    const release=()=>{
+      gesture=null;
+      cancelAnimationFrame(frame);
+      ++run;
+      if(objectURL) URL.revokeObjectURL(objectURL);
+      objectURL=''; pic=null;
+    };
+    function paint(markup) {
+      dialog.innerHTML=markup;
+      get('[data-ks=close]').setAttribute('aria-label','Cerrar');
+      get('[data-ks=back]')?.setAttribute('aria-label','Volver a Compartir');
+      dialog.scrollTop=0;
+      if(dialog.open) (get('[data-ks=back]')||get('[data-ks=close]')).focus({preventScroll:true});
+    }
+    function menu() {
+      release();
+      mode='menu';
+      const text=info.title+(info.year?' ('+info.year+')':'')+' · Kino';
+      // Los títulos de ejemplo y las fichas antiguas sin ID también se recomiendan por texto.
+      const wa='https://wa.me/?text='+encodeURIComponent(url ? text+'\n'+url : text);
+      const x='https://twitter.com/intent/tweet?text='+encodeURIComponent(text)+(url?'&url='+encodeURIComponent(url):'');
+      const credit=[info.year,info.dir].filter(Boolean).join(' · ');
+      const art=info.cover?'<img alt="" src="'+E(info.cover)+'" onerror="this.remove()">':'';
+      const native=url && (bridge||navigator.share) ? symbol('more','Más opciones para compartir',more) : '';
+      const test=beta && url ? symbol('test','Probar ficha en la beta',
+        shelfIcon('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>')) : '';
+      paint(heading('Compartir',false,native)+
+        '<div class="ks-film">'+art+'<div><b>'+E(info.title)+'</b><small>'+E(credit)+'</small></div>'+test+'</div>'+
+        '<div class="ks-targets" role="group" aria-label="Compartir título">'+
+          symbol('wa','WhatsApp',whatsapp,'ks-ico ks-wa',wa)+
+          symbol('story','Instagram',instagram,'ks-ico ks-insta')+
+          symbol('x','X',xMark,'ks-ico ks-x',x)+
+          (url ? symbol('copy','Copiar enlace',link,'ks-ico ks-link') : '')+
+        '</div>'+feedback);
+    }
+    async function copy() {
+      if (!url) return;
+      const label=get('[data-ks=copy]'), raw=get('.ks-raw');
+      try {
+        if (bridge) await bridge.postMessage({kind:'copy',url});
+        else await navigator.clipboard.writeText(url);
+      } catch {
+        if(!raw?.isConnected) return;
+        raw.hidden=false; raw.value=url; raw.focus(); raw.select(); raw.setSelectionRange(0,url.length);
+        try {if (!document.execCommand('copy')) throw new Error();raw.hidden=true;}
+        catch {return tell('Selecciona el enlace y cópialo manualmente.');}
+      }
+      if(!label?.isConnected) return;
+      label.innerHTML=mode==='menu'?check:'Enlace copiado'+check;
+      tell(mode==='story'?'En Instagram, elige la pegatina «Enlace» y pega la dirección.':'Enlace copiado.');
+    }
+    function message() {
+      release();
+      mode='dm';
+      paint(heading('Mensaje de Instagram',true)+
+        (bridge || navigator.share ? action('more',instagram+'Compartir enlace','ks-cta') : '')+
+        '<p class="ks-note">Elige Instagram en el menú del móvil. Si no aparece, copia el enlace y pégalo en el chat.</p>'+
+        '<div class="ks-tools">'+action('copy','Copiar enlace'+link,'')+anchor('https://www.instagram.com/direct/inbox/','Abrir Instagram')+'</div>'+feedback);
+    }
+    function canSendImage(file) {
+      try {return !!bridge || !!(navigator.share && navigator.canShare?.({files:[file]}));}
+      catch {return false;}
+    }
+    function send(image) {
+      const file=pic;
+      if(image?!file:!url) return;
+      const fallback=()=>tell(image?'Guarda la imagen y selecciónala en Historias de Instagram.':'Puedes usar «Copiar enlace» y pegarlo en tu aplicación.');
+      if (!bridge && !navigator.share) return fallback();
+      const session=run;
+      const failure=e=>{if(e?.name!=='AbortError' && session===run) fallback();};
+      try {
+        if(bridge) {
+          if(!image) return bridge.postMessage({kind:'link',url}).catch(failure);
+          const reader=new FileReader();
+          reader.onerror=failure;
+          reader.onload=()=>{if(session===run && dialog.open) bridge.postMessage({kind:'story',jpeg:String(reader.result).split(',')[1]}).catch(failure);};
+          reader.readAsDataURL(file);
+        } else {
+          const payload=image?{files:[file]}:{title:info.title+' · Kino',text:info.title,url};
+          navigator.share(payload).catch(failure);
+        }
+      } catch(e) {failure(e);}
+    }
+    // Durante el gesto se pinta a un tercio de resolución. El JPEG solo se codifica al soltar.
+    function setupCrop() {
+      const box=get('.ks-preview'), mini=get('.ks-preview canvas');
+      box.addEventListener('pointerdown',e=>{
+        if(e.button!==0 || !e.isPrimary || !box.crop || !pic) return;
+        const {art,excess}=box.crop;
+        box.setPointerCapture(e.pointerId);
+        gesture={id:e.pointerId,x:e.clientX,initial:position,range:excess*box.clientWidth,art};
+      });
+      box.addEventListener('pointermove',e=>{
+        if(gesture?.id!==e.pointerId) return;
+        position=Math.min(1,Math.max(0,gesture.initial+(gesture.x-e.clientX)/gesture.range));
+        cancelAnimationFrame(frame);
+        frame=requestAnimationFrame(()=>{
+          if(!gesture)return;
+          paintStory(info,gesture.art,'cine',position,mini);
+          mini.hidden=false;
+        });
+      });
+      const end=e=>{
+        if(gesture?.id!==e.pointerId)return;
+        if(e.type==='pointercancel')position=gesture.initial;
+        if(position!==gesture.initial)render('cine',true);
+        else {gesture=null;mini.hidden=true;}
+      };
+      for (const ev of ['pointerup','pointercancel','lostpointercapture'])box.addEventListener(ev,end);
+    }
+    async function render(style,adjust=false) {
+      release();
+      const session=run, status=get('.ks-preview span'), img=get('.ks-preview img');
+      const box=get('.ks-preview'),mini=get('.ks-preview canvas');
+      box.crop=null;
+      if(!adjust) mini.hidden=true;
+      const save=get('[data-ks=download]'), share=get('[data-ks=send]');
+      share.disabled=true; save.removeAttribute('href');
+      status.textContent='Creando imagen…'; status.hidden=adjust; tell('');
+      for(const b of dialog.querySelectorAll('.ks-styles button')) b.setAttribute('aria-pressed',String(b.dataset.ks===style));
+      try {
+        assets ||= artwork(info);
+        const pictures=await assets;
+        if(session!==run) return;
+        const blob=await draw(info,pictures,style,position);
+        if(session!==run || !dialog.open) return;
+        pic=new File([blob],'Kino-'+(info.tmdbId||'Historia')+'.jpg',{type:'image/jpeg'});
+        objectURL=URL.createObjectURL(pic);
+        img.onload=()=>{if(session===run)mini.hidden=true;};
+        img.src=objectURL; img.hidden=false; status.hidden=true;
+        const scene=pictures.scene||pictures.poster;
+        const excess=scene ? scene.naturalWidth/scene.naturalHeight*16/9-1 : 0;
+        if(style==='cine' && excess>.07)box.crop={art:pictures,excess};
+        box.classList.toggle('ks-pan',!!box.crop);
+        get('.ks-stage').classList.toggle('ks-adjust',!!box.crop);
+        get('[data-ks=left]').disabled=position===0;
+        get('[data-ks=right]').disabled=position===1;
+        const enabled=canSendImage(pic);
+        share.hidden=!enabled; share.disabled=false;
+        if(!bridge) {
+          save.hidden=false; save.download=pic.name; save.href=objectURL;
+        }
+        get('.ks-help').textContent=(enabled?'Elige Instagram y después Historias.':'Descarga la imagen y ábrela en Historias de Instagram.')+
+          (url?' Pega el enlace en la pegatina «Enlace».':'');
+        if(!pictures.scene && !pictures.poster) tell('Sin imagen de TMDB. Hemos preparado un diseño tipográfico.');
+      } catch {
+        if(session!==run) return;
+        assets=null;img.hidden=true;mini.hidden=true;save.hidden=true;
+        status.hidden=false;status.textContent='Sin imagen';
+        tell('No se pudo crear la imagen. Toca uno de los diseños para reintentar.');
+      }
+    }
+    function story() {
+      mode='story';
+      const dm=url?symbol('dm','Mensaje de Instagram',icon('M21 3 2 10l8 3 3 8 8-18ZM10 13 21 3')):'';
+      paint(heading('Historia',true,dm)+
+        '<div class="ks-stage">'+action('left',icon('m15 6-6 6 6 6'),'ks-circle')+
+        '<div class="ks-preview"><img draggable="false" hidden alt="Vista previa de la historia"><canvas aria-hidden="true" hidden></canvas><span role="status">Creando imagen…</span></div>'+
+        action('right',icon('m9 6 6 6-6 6'),'ks-circle')+'</div>'+
+        '<div class="ks-styles" role="group" aria-label="Diseño">'+action('cine','Cine','')+action('poster','Cartel','')+'</div>'+
+        action('send',out+'Compartir imagen','ks-cta')+
+        '<div class="ks-tools">'+(url?action('copy',link+'Copiar enlace',''):'')+
+        '<a hidden data-ks="download">'+icon('M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',18)+'Descargar</a></div>'+
+        '<p class="ks-note ks-help">Imagen vertical · 1080 × 1920</p>'+feedback);
+      get('[data-ks=left]').setAttribute('aria-label','Encuadrar más a la izquierda');
+      get('[data-ks=right]').setAttribute('aria-label','Encuadrar más a la derecha');
+      setupCrop();render('cine');
+    }
+    dialog.addEventListener('keydown',e=>{if(e.key==='Escape') e.stopPropagation()});
+    dialog.addEventListener('cancel',e=>{if(mode!=='menu'){e.preventDefault();menu();}});
+    dialog.addEventListener('close',()=>{
+      release();assets=null;sheet=null;dialog.remove();
+      document.documentElement.classList.remove('ks-lock');
+      if(trigger?.isConnected) trigger.focus({preventScroll:true});
+    },{once:true});
+    dialog.addEventListener('click',e=>{
+      if(e.target===dialog) {
+        const b=dialog.getBoundingClientRect();
+        if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)dialog.close();
+        return;
+      }
+      const key=e.target.closest('[data-ks]')?.dataset.ks;
+      switch(key) {
+        case 'close':dialog.close();break;
+        case 'back':menu();break;
+        case 'story':story();break;
+        case 'cine':case 'poster':render(key);break;
+        case 'left':case 'right':
+          position=Math.min(1,Math.max(0,position+(key==='left'?-.125:.125)));
+          render('cine',true);break;
+        case 'send':send(true);break;
+        case 'more':send(false);break;
+        case 'copy':copy();break;
+        case 'dm':message();break;
+        case 'test':if(beta && url) window.open(address(info,true),'_blank','noopener,noreferrer');break;
+      }
+    });
+    document.body.append(dialog);
+    menu();
+    document.documentElement.classList.add('ks-lock');
+    dialog.showModal();
+    if(!url && legacyLinks.has(item)) {
+      await legacyLinks.get(item);
+      if(!dialog.open) return;
+      info=card(item);url=address(info);
+      if(mode==='menu')menu();
+    }
+  }
+
+  // El lienzo solo recibe imágenes de catálogo, el logotipo local o el dibujo de la demo.
+  function loadArt(src) {
+    if(!src) return Promise.resolve(null);
+    return new Promise(resolve=>{
+      const img=new Image();
+      const done=value=>{clearTimeout(timer);img.onload=img.onerror=null;resolve(value);};
+      const timer=setTimeout(()=>done(null),6500);
+      if(/^https:/.test(src)) img.crossOrigin='anonymous';
+      img.referrerPolicy='no-referrer';
+      img.onerror=()=>done(null);
+      img.onload=()=>done(img.naturalWidth && img.naturalHeight?img:null);
+      img.src=src;
+    });
+  }
+  async function artwork(info) {
+    const logo=loadArt('assets/logo-light.png');
+    let scene=info.trBackdrop,poster=info.cover;
+    if((!scene || !poster) && TMDB_API && catalogKey(info)) {
+      const data=await catalogueRequest(catalogKey(info)+'?language=es-ES');
+      if(isCatalogDetail(data,tmdbKind(info),info.tmdbId)) {
+        scene ||= filePath(data.backdrop_path);
+        if(!poster && filePath(data.poster_path)) poster=posterUrl(data.poster_path,'w780');
+      }
+    }
+    const [background,cover,word]=await Promise.all([loadArt(scene && posterUrl(scene,'w1280')),loadArt(poster),logo]);
+    return {scene:background,poster:cover,logo:word};
+  }
+
+  // Ajusta la tipografía, sin cortar palabras normales ni dibujar sobre la zona de enlace.
+  function lines(ctx,text,width,maxLines,size,weight=760) {
+    const font=s=>weight+' '+s+'px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif';
+    const words=text.split(' ');
+    let result=[];
+    for(;size>=38;size-=2) {
+      ctx.font=font(size);
+      let line='';result=[];
+      for(let word of words) {
+        const trial=line?line+' '+word:word;
+        if(ctx.measureText(trial).width<=width){line=trial;continue;}
+        if(line)result.push(line);
+        line='';
+        for(const letter of word) {
+          if(ctx.measureText(line+letter).width>width){result.push(line);line='';}
+          line+=letter;
+        }
+      }
+      if(line)result.push(line);
+      if(result.length<=maxLines)break;
+    }
+    if(result.length>maxLines) {
+      result=result.slice(0,maxLines);
+      let last=Array.from(result.pop());
+      while(last.length && ctx.measureText(last.join('')+'…').width>width)last.pop();
+      result.push(last.join('')+'…');
+    }
+    return {rows:result,size:Math.max(38,size)};
+  }
+  function paintStory(info,pictures,style,position,canvas) {
+    const W=1080,H=1920,ratio=canvas.isConnected?1/3:1;
+    canvas.width=W*ratio;canvas.height=H*ratio;
+    const c=canvas.getContext('2d',{alpha:false});
+    if(!c)throw new Error('Canvas');
+    c.scale(ratio,ratio);
+    const {scene,poster,logo}=pictures;
+    const isPoster=style==='poster';
+    const background=scene || poster;
+    c.imageSmoothingQuality='high';
+    c.textAlign='center';c.textBaseline='middle';
+    function cover(img,x,y,w,h) {
+      const scale=Math.max(w/img.naturalWidth,h/img.naturalHeight);
+      const sw=w/scale,sh=h/scale;
+      c.drawImage(img,(img.naturalWidth-sw)*(isPoster ? .5 : position),(img.naturalHeight-sh)/2,sw,sh,x,y,w,h);
+    }
+    function shade(stops) {
+      const grad=c.createLinearGradient(0,0,0,H);
+      for(const [at,color] of stops) grad.addColorStop(at,color);
+      c.fillStyle=grad;c.fillRect(0,0,W,H);
+    }
+    shade([[0,'#1c2031'],[.47,'#41486c'],[1,'#0e111a']]);
+    if(background)cover(background,0,0,W,H);
+    else {
+      const orb=c.createRadialGradient(590,745,10,590,745,660);
+      orb.addColorStop(0,isPoster?'#ff8b67':'#eab3ff');orb.addColorStop(.33,isPoster?'#c44247':'#8675e2');orb.addColorStop(1,'#171c3500');
+      c.fillStyle=orb;c.fillRect(0,0,W,H);
+      c.strokeStyle='#ffffff38';c.lineWidth=2;
+      for(let n=0;n<11;n++){c.beginPath();c.arc(540,746,227+n*18,0,2*Math.PI);c.stroke();}
+    }
+    shade(isPoster?[[0,'#05070dda'],[.48,'#080911a1'],[.73,'#07080ef0'],[1,'#07080e']]:
+      [[0,'#07080ec9'],[.26,'#00000012'],[.45,'#00000005'],[.69,'#06070de3'],[.93,'#04050afa'],[1,'#04050a']]);
+    const layout=lines(c,info.title,952,4,112);
+    const lineH=Math.round(layout.size*1.04);
+    const start=1348-(layout.rows.length-1)*lineH;
+    if(isPoster && background) {
+      const h=Math.min(start-lineH*.57-405,840);
+      const w=Math.round(h*2/3);
+      const left=(W-w)/2;
+      c.save();
+      c.beginPath();
+      if(c.roundRect)c.roundRect(left,350,w,h,34);else c.rect(left,350,w,h);
+      c.shadowBlur=72;c.shadowOffsetY=25;c.shadowColor='#000b';c.fillStyle='#111';c.fill();
+      c.shadowColor='transparent';c.clip();cover(poster || scene,left,350,w,h);
+      c.lineWidth=4;c.strokeStyle='#ffffff42';c.stroke();c.restore();
+    }
+    c.fillStyle='white';c.shadowColor='#000a';c.shadowBlur=18;c.shadowOffsetY=3;
+    layout.rows.forEach((s,i)=>c.fillText(s,W/2,start+i*lineH,952));
+    const meta=[info.type==='s'?'Serie':'',info.year,info.dir].filter(Boolean).join('  ·  ');
+    const sub=lines(c,meta,936,1,44,500);
+    c.fillStyle='#ffffffec';c.fillText(sub.rows[0]||'',540,1464,936);
+    // En Cine la marca va con el título para dejar libre el rostro en el encuadre.
+    const markY=isPoster || !scene ? 242 : start-lineH/2-92;
+    if(logo)c.drawImage(logo,398,markY-80,284,160);
+    else {c.fillStyle='white';c.font='italic 900 87px Arial,sans-serif';c.fillText('Kino',540,markY);}
+  }
+  async function draw(info,pictures,style,position) {
+    const canvas=document.createElement('canvas');
+    try {
+      paintStory(info,pictures,style,position,canvas);
+      return await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('JPEG')),'image/jpeg',.94));
+    } catch (e) {
+      if(!pictures.scene && !pictures.poster && !pictures.logo) throw e;
+      if(e.name!=='SecurityError')throw e;
+      // Si WebKit restringe el acceso al lienzo, exportar la versión tipográfica.
+      pictures.scene=pictures.poster=pictures.logo=null;
+      return draw(info,pictures,style,position);
+    } finally {canvas.width=canvas.height=1;}
+  }
+
+  // Abrir una ficha de catálogo sin solicitar el perfil ni la biblioteca de otra persona.
+  function publicItem(f,kind,id) {
+    const series=kind==='tv';
+    if(!isCatalogDetail(f,kind,id) || !clean(series?f.name:f.title)) return null;
+    const title=clean(series?f.name:f.title), original=clean(series?f.original_name:f.original_title);
+    const people=series ? f.created_by || [] : (f.credits?.crew || []).filter(p=>p.job==='Director');
+    const options=titleOptions(f,kind);
+    const videos=f.videos?.results || [];
+    const trailers=pickTrailers(videos,title,original);
+    const path=posterPaths(f)[0];
+    const seasons=series ? catalogSeasons(f) : [];
+    const item={
+      type:series?'s':'m',title,tmdbId:Number(id),
+      year:(f.first_air_date || f.release_date || '').slice(0,4),
+      dir:[...new Set(people.map(person=>person.name).filter(Boolean))].join(' / '),
+      act:options.a.slice(0,8).map(n=>({n,r:''})),cast:options.a.slice(0,8).join(', '),
+      genre:options.g.join(', '),cover:path?posterUrl(path):'',trBackdrop:filePath(f.backdrop_path),
+      seasons,seasonSizes:seasons.map(x=>x.eps.length),trOriginalTitle:original,
+      trWikiId:f.external_ids?.wikidata_id||'',trailers,trailer:trailers[0]||'',
+      vimeoTrailers:pickTrailers(videos,title,original,'Vimeo'),mp4Trailer:'',mp4Trailers:[],trStoreLinks:{}
+    };
+    const services=f['watch/providers'];
+    if(services && (services.id==null || String(services.id)===String(id))) {
+      const entry=watchEntry(services.results);
+      if(watchServices(entry).length) rememberWatch(kind,id,entry);
+    }
+    return item;
+  }
+  let pendingLogin=null, incoming=0, waiting=false;
+  function clearURL() {
+    try {
+      const u=new URL(location.href);
+      if(!u.searchParams.has('movie') && !u.searchParams.has('tv')) return;
+      u.searchParams.delete('movie');u.searchParams.delete('tv');
+      history.replaceState(history.state,'',u.href);
+    }catch{}
+  }
+  function finish() {
+    if(titleSheet?.shared && !pendingLogin) clearURL();
+    if(sheet?.open)sheet.close();
+    ++incoming;
+  }
+  function present(item) {
+    clearTrailerWarmup(); parkTrailerHost(); closeFilters();
+    ed=item;
+    beginTitleSheet(item);
+    titleSheet.shared=true;
+    titleReadView(item,true);
+    tmdbAutoTrailer(item);
+    refresh();
+  }
+  function refresh() {
+    if(!ed || !titleSheet?.shared || waiting) return;
+    const b=$('#ks-save');
+    if(!b) return;
+    const mine=curUser && findMyMatch(ed);
+    b.innerHTML=mine ? check+'Ver en mi biblioteca' : NAV_ICONS.p+'Añadir a Pendientes';
+    $('#ks-public-note').textContent=mine?
+      (mine.st==='p'?'Ya está en Pendientes.':mine.st==='w'?'Ya la estás viendo.':'Ya está en tu biblioteca.') :
+      curUser?'':'Inicia sesión o crea una cuenta para guardarla.';
+  }
+  async function savePublic() {
+    const item=ed, b=$('#ks-save'),note=$('#ks-public-note');
+    if(!item || !b || !titleSheet?.shared || waiting) return;
+    if(!curUser) {
+      pendingLogin=item;cl();authTab='login';R();
+      toast('Vuelve a pulsar «Añadir a Pendientes» al entrar.');
+      return;
+    }
+    const owner=curUser.id;
+    waiting=true;b.disabled=true;
+    try {
+      if(cloudSession?.access_token && !cloudLoaded) {
+        note.textContent='Comprobando tu biblioteca…';
+        await syncPullCloud(true);
+        if(item!==ed || owner!==curUser?.id)return;
+        if(!cloudLoaded) {note.textContent='No se pudo comprobar tu biblioteca. Vuelve a intentarlo con conexión.';return;}
+      }
+      const mine=findMyMatch(item);
+      if(mine){cl();op(mine.id);return;}
+      b.disabled=false;
+      const saved=await copyToPending(item,b);
+      if(owner!==curUser?.id)return;
+      if(saved) {
+        R();toast('Añadida a Pendientes');
+        if(item===ed){b.innerHTML=check+'En Pendientes';note.textContent='Guardada en tu biblioteca.';}
+      } else if(item===ed) note.textContent='No se pudo guardar. Inténtalo de nuevo.';
+    } catch {if(item===ed)note.textContent='No se pudo guardar. Inténtalo de nuevo.';}
+    finally {waiting=false;b.disabled=false;}
+  }
+  function resume() {
+    if(!pendingLogin || !curUser || ed) return;
+    const item=pendingLogin;pendingLogin=null;present(item);
+  }
+  async function receive() {
+    const values=[...new URL(location.href).searchParams].filter(([key])=>key==='movie'||key==='tv');
+    if(!values.length || ed || $('#ks-sheet'))return;
+    const [kind,id]=values[0],job=++incoming,owner=curUser?.id;
+    const dialog=document.createElement('dialog');
+    dialog.id='ks-sheet';
+    dialog.setAttribute('aria-label','Ficha compartida');
+    const close=()=>{++incoming;clearURL();dialog.close();dialog.remove();};
+    dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
+    dialog.addEventListener('keydown',e=>e.stopPropagation());
+    dialog.innerHTML=heading('Ficha compartida')+'<p class="ks-note" role="status">Abriendo la ficha de Kino…</p>';
+    dialog.querySelector('button').setAttribute('aria-label','Cerrar');
+    dialog.querySelector('button').onclick=close;
+    document.body.append(dialog);dialog.showModal();
+    const status=dialog.querySelector('p');
+    if(values.length!==1 || !validTmdbId(id)){status.textContent='El enlace no es válido.';return;}
+    if(!TMDB_API){status.textContent='Activa el catálogo de pruebas para abrir este enlace.';return;}
+    try {
+      const data=await catalogueRequest(kind+'/'+id+'?language=es-ES&append_to_response=credits,videos,external_ids,watch/providers');
+      if(!dialog.open || job!==incoming || curUser?.id!==owner)return;
+      const item=data && publicItem(data,kind,id);
+      if(!item) throw new Error('Catálogo');
+      dialog.close();dialog.remove();
+      present(item);
+    } catch {
+      if(!dialog.open)return;
+      status.textContent='No se pudo abrir la ficha. Comprueba tu conexión o vuelve a intentarlo.';
+      dialog.insertAdjacentHTML('beforeend',action('retry','Reintentar','ks-cta'));
+      dialog.querySelector('[data-ks=retry]').onclick=()=>{dialog.close();dialog.remove();receive();};
+    }
+  }
+  return {button,open,receive,refresh,resume,savePublic,finish};
+})();
+
+
+
 (async () => {
   try {
     let oldData = await dbGet(K);
@@ -9940,6 +10559,7 @@ const home = () => {
   } catch (e) {}
 
   R();
+  kinoShare.receive();
   try {
     const url = new URL(location.href);
     if (url.searchParams.has('kino_refresh')) {
@@ -9955,7 +10575,7 @@ const home = () => {
   try {
     if (localStorage.getItem('kino_ver') !== VER) {
       localStorage.setItem('kino_ver', VER);
-      toast('Kino actualizada · ' + VER);
+      if(!new URL(location.href).searchParams.has('movie') && !new URL(location.href).searchParams.has('tv')) toast('Kino actualizada · ' + VER);
     }
   } catch (e) {}
 })();
