@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v95.5 · Mejora y corrección de errores en "Compartir"';
+const VER = 'v95.5 · Corrección de errores y mejoras en "Compartir"';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -10044,10 +10044,10 @@ const kinoShare = (() => {
     const title=()=>info.title+(info.year?' ('+info.year+')':'')+' · Kino';
     function destination(key) {
       if(key==='story')return instagramWeb();
-      if(key==='wa')return 'https://wa.me/?text='+encodeURIComponent(publicLink||'');
-  return 'https://x.com/intent/tweet'+(publicLink?'?url='+encodeURIComponent(publicLink):'');
-}
-function menu() {
+      if(key==='wa')return 'https://wa.me/?text='+encodeURIComponent(title()+(publicLink?'\n'+publicLink:''));
+      return 'https://x.com/intent/tweet?text='+encodeURIComponent(title())+(publicLink?'&url='+encodeURIComponent(publicLink):'');
+    }
+    function menu() {
       info=card(item);
       direct=address(info);
       publicLink=previewAddress(info)||direct;
@@ -10057,7 +10057,7 @@ function menu() {
         shelfIcon('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>')) : '';
       dialog.innerHTML=heading('Compartir')+
         '<div class="ks-film">'+art+'<div><b>'+E(info.title)+'</b><small>'+E(credit)+'</small></div>'+test+'</div>'+
-        '<div class="ks-targets" role="group" aria-label="Compartir título">'
+        '<div class="ks-targets" role="group" aria-label="Compartir título">'+
           symbol('wa','WhatsApp',whatsapp,'ks-ico ks-wa',destination('wa'))+
           symbol('story','Instagram',instagram,'ks-ico ks-insta',destination('story'))+
           symbol('x','X',xMark,'ks-ico ks-x',destination('x'))+
