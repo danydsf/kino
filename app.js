@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v95.3 · Mejora y corrección de errores en "Compartir"';
+const VER = 'v95.4 · Mejoras y corrección de errores en "Compartir"';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -4562,7 +4562,7 @@ function ISTY() {
 
       .tr-store{display:flex;justify-content:flex-end;margin:-5px 0 8px}
       .tr-store img{height:30px;width:auto;display:block}
-/* v98 · Compartir */
+/* v99 · Compartir */
 .kd-actions .ks-trigger{margin-left:auto;margin-right:8px}
 #m .kd-actions .ks-trigger,.km-sheet .ks-trigger,.fp-mod .ks-trigger,.feature-head .ks-trigger{
   display:inline-grid;place-items:center;min-height:44px;min-width:44px;padding:0;border:1px solid #0001;
@@ -4593,7 +4593,7 @@ function ISTY() {
 #ks-sheet .ks-film img{width:50px;height:75px;flex:none;object-fit:cover;border-radius:7px;box-shadow:0 0 0 1px #8883}
 #ks-sheet .ks-film b{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:18px;line-height:1.16;letter-spacing:-.025em}
 #ks-sheet small{display:block;color:var(--m);margin-top:5px;font-size:14px}
-#ks-sheet .ks-row,#ks-sheet .ks-cta,#ks-save{
+#ks-sheet .ks-cta,#ks-save{
   display:flex;align-items:center;width:100%;gap:12px;padding:13px 15px;min-height:50px;
   background:var(--ks-soft);border-radius:16px;text-align:left;font-weight:550;justify-content:space-between}
 #ks-sheet .ks-targets{display:flex;align-items:center;justify-content:space-evenly;gap:8px;
@@ -4609,48 +4609,16 @@ function ISTY() {
 #ks-sheet .ks-note,#ks-sheet .ks-feedback,#ks-public-note{font-size:13px;margin:12px 0 0;line-height:1.4;color:var(--m);text-align:center;text-wrap:pretty}
 #ks-sheet .ks-feedback{color:var(--t);font-weight:550}
 #ks-sheet .ks-feedback:empty,#ks-public-note:empty{display:none}
-#ks-sheet .ks-preview{display:block;position:relative;width:min(100%,236px,26vh);width:min(100%,254px,26dvh);min-width:120px;aspect-ratio:9/16;
-  border-radius:15px;box-shadow:0 4px 16px #0003;overflow:hidden;margin:2px auto 13px;background:#0c0d12;color:#fff}
-#ks-sheet .ks-preview img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain}
-#ks-sheet .ks-preview span{position:absolute;inset:0;display:grid;place-items:center;font-size:14px;background:#0006}
-#ks-sheet .ks-styles{display:flex;gap:4px;background:var(--ks-soft);padding:4px;border-radius:24px}
-#ks-sheet .ks-styles button{flex:1;min-height:38px;border-radius:20px;font-size:15px}
-#ks-sheet .ks-styles [aria-pressed=true]{background:var(--ks-panel);box-shadow:0 1px 5px #0002;font-weight:630}
 #ks-sheet .ks-cta,#ks-save{background:var(--a);color:var(--on);margin-top:13px;justify-content:center;text-align:center;font-weight:650}
-#ks-sheet .ks-tools{display:flex;align-items:center;gap:6px;margin-top:9px}
-#ks-sheet .ks-tools :is(button,a){flex:1;display:flex;justify-content:center;align-items:center;gap:6px;min-height:44px;background:var(--ks-soft);border-radius:13px;font-size:14px}
-#ks-sheet .ks-tools svg{flex:none}
 #ks-sheet .ks-raw{margin-top:10px;font-size:16px}
 #ks-save{margin:0;border-radius:14px}
 #ks-public-note{margin-top:7px}
-#ks-sheet .ks-row+.ks-row{margin-top:9px}
 html.ks-lock{overflow:hidden}
 @media(min-width:650px){#ks-sheet{inset:0;margin:auto;border-radius:26px;border:1px solid #8883;max-height:94dvh}#ks-sheet .ks-head:before{display:none}}
-@media(max-height:700px){#ks-sheet .ks-preview{width:min(38vh,170px)}#ks-sheet .ks-head{padding-block:13px 7px}}
+@media(max-height:700px){#ks-sheet .ks-head{padding-block:13px 7px}}
 @media(prefers-reduced-motion:no-preference){#ks-sheet[open]{animation:ks-enter .21s ease-out}@keyframes ks-enter{from{transform:translateY(25px);opacity:0}}}
-#ks-sheet .ks-stage{display:flex;align-items:center;gap:6px;justify-content:center}
-#ks-sheet .ks-stage .ks-circle{flex:none}
-#ks-sheet .ks-stage:not(.ks-adjust) button{visibility:hidden}
-#ks-sheet .ks-preview{flex:none;max-width:calc(100% - 104px);margin-inline:0}
-#ks-sheet .ks-preview canvas{position:absolute;inset:0;width:100%;height:100%}
-#ks-sheet .ks-preview.ks-pan{touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-#ks-sheet .ks-preview.ks-pan:active{cursor:grabbing}
-#ks-sheet .ks-tools a:not([href]){opacity:.55}
 #m .kd-facts{overflow-wrap:anywhere}
 @media(max-width:370px){.feature-head .hd .ks-trigger{min-width:36px;min-height:36px}.feature-head .hd .ks-trigger svg{width:19px}}
-#ks-sheet .ks-attach{padding:10px 0 15px;border-bottom:1px solid #8883}
-#ks-sheet .ks-attach img{width:clamp(83px,26vw,114px);height:auto;max-height:28dvh;object-fit:contain;box-shadow:none;border-radius:10px}
-#ks-sheet .ks-external{display:flex;align-items:center;justify-content:center;min-height:44px;font-size:15px;margin-top:8px;color:var(--t);text-align:center}
-#ks-sheet .ks-qr{display:flex;justify-content:space-between;align-items:center;width:100%;font-size:15px;min-height:44px;padding:3px 4px 0;margin-top:7px}
-#ks-sheet .ks-qr span{position:relative;width:44px;height:26px;border-radius:15px;background:#8887}
-#ks-sheet .ks-qr span:after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;background:white;box-shadow:0 1px 3px #0002;border-radius:50%}
-#ks-sheet .ks-qr[aria-pressed=true] span{background:#239654}
-#ks-sheet .ks-qr[aria-pressed=true] span:after{left:21px}
-#ks-sheet .ks-qr+.ks-cta{margin-top:5px}
-#ks-sheet .ks-tools:not(:has(>:not([hidden]))){display:none}
-#ks-sheet:has(.ks-qr) .ks-preview{width:min(230px,24dvh)}
-@media(max-height:700px){#ks-sheet:has(.ks-qr) .ks-preview{width:min(27dvh,148px)}}
-
 
       /* v90. Ficha de lectura de la biblioteca personal. */
       html.kd-lock{overflow:hidden;overscroll-behavior:none}
@@ -9978,7 +9946,7 @@ const home = () => {
   v.addEventListener('contextmenu', e => { if (e.target.closest('.rt')) e.preventDefault(); });
 })();
 
-// v98 · Se comparte la identidad de catálogo, nunca la entrada de la biblioteca.
+// v99 · Se comparte la identidad de catálogo, nunca la entrada de la biblioteca.
 const kinoShare = (() => {
   const icon = (path,size=22) => shelfIcon('<path d="'+path+'"/>',size);
   const out=icon('M7 8H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2h-2M12 14V2M8 6l4-4 4 4');
@@ -9986,13 +9954,12 @@ const kinoShare = (() => {
   const instagram=shelfIcon('<rect x="2.2" y="2.2" width="19.6" height="19.6" rx="5.6"/><circle cx="12" cy="12" r="4.65"/><circle cx="18" cy="6.1" r="1.25" fill="currentColor" stroke="none"/>',32);
   const whatsapp=shelfIcon('<path d="M4.1 17.1 2.8 22l5-1.3a9.6 9.6 0 1 0-3.7-3.6Z"/><path d="M8 6.8c.65-.15 1.2-.1 1.4.36l1 2.45c.14.46-.18.77-.92 1.52.9 1.65 2.2 2.8 3.93 3.45.65-.68 1-1.46 1.36-1.46.38-.12 2.76 1.08 2.91 1.31.22.64-.03 1.89-1.22 2.48-1.57.82-3.46.1-5.41-1.04-2.2-1.28-4.2-3.78-4.52-5.72-.33-1.73.69-3.14 1.47-3.35Z" fill="currentColor" stroke="none"/>',34);
   const xMark=shelfIcon('<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 2h6l5.3 7L19.5 2h2.3l-7.5 8.5L22.5 22h-6.2l-5.8-8-7 8H1.2l8.2-9.4ZM5 3.5 17 20.4h2.65L7.5 3.5Z"/>',27);
-  const more=shelfIcon([5,12,19].map(x=>'<circle cx="'+x+'" cy="12" r="1.65" fill="currentColor" stroke="none"/>').join(''),26);
   const check=icon('m4 12 5 5L20 6');
   const bridge=location.hostname==='demo'?null:window.webkit?.messageHandlers?.kinoShare;
   const beta=typeof KINO_BETA!=='undefined';
   const demo=beta ? betaDemo : typeof isDemo!=='undefined' && isDemo;
   const configured=document.querySelector('meta[name="kino-share-base"]')?.content.trim();
-  // La pegatina y el QR siempre apuntan a la ficha pública, sin depender de Cloudflare.
+  // El QR siempre apunta a la ficha pública, sin depender de Cloudflare.
   const base=() => beta || !/^https?:$/.test(location.protocol)
     ? new URL('https://danydsf.github.io/kino/') : new URL('.',location.href);
   async function previewAddress(info) {
@@ -10022,15 +9989,14 @@ const kinoShare = (() => {
     return '<button type="button" class="kd-round ks-trigger" aria-label="Compartir" aria-haspopup="dialog" onclick="kinoShare.open('+source+')">'+out+'</button>';
   }
   const action=(key,caption,cls='ks-row')=>'<button type="button" data-ks="'+key+'" class="'+cls+'">'+caption+'</button>';
-  const anchor=(url,caption,cls='')=>'<a rel="noopener noreferrer" target="_blank" href="'+E(url)+'" class="'+cls+'">'+caption+'</a>';
   // Mantener el nombre accesible sin dibujar texto junto al logotipo.
   const symbol=(key,name,svg,cls='ks-circle',href='')=>{
     const tag=href?'a':'button';
     const attrs=href?'href="'+E(href)+'" target="_blank" rel="noopener noreferrer"':'type="button"';
     return '<'+tag+' '+attrs+' data-ks="'+key+'" aria-label="'+E(name)+'" class="'+cls+'">'+svg+'</'+tag+'>';
   };
-  const heading=(name,back=false,extra='')=>'<div class="ks-head">'+(back?action('back',icon('m15 5-7 7 7 7'),'ks-circle'):'')+
-    '<h2 id="ks-heading">'+name+'</h2>'+extra+action('close',icon('M6 6l12 12M18 6 6 18',19),'ks-circle')+'</div>';
+  const heading=name=>'<div class="ks-head"><h2 id="ks-heading">'+name+'</h2>'+
+    action('close',icon('M6 6l12 12M18 6 6 18',19),'ks-circle')+'</div>';
   const feedback='<div role="status" aria-live="polite" class="ks-feedback"></div><input class="ks-raw" aria-label="Enlace para copiar" readonly hidden>';
   const filePath=path=>typeof path==='string' && /^\/[\w-]+\.(?:jpe?g|png|webp)$/i.test(path) ? path : '';
   const coverPath=url=>filePath(String(url||'').match(/^https?:\/\/image\.tmdb\.org\/t\/p\/(?:w\d+|original)(\/[^?#]+)/i)?.[1]);
@@ -10044,309 +10010,142 @@ const kinoShare = (() => {
     };
   }
   let sheet=null;
+  // Los enlaces se siguen en el mismo gesto. No se usa un selector de destinos.
+  const instagramWeb=()=>matchMedia('(pointer:coarse)').matches
+    ? 'https://www.instagram.com/create/story/' : 'https://www.instagram.com/direct/inbox/';
+  function canPasteImage() {
+    try {
+      return !!(window.isSecureContext && navigator.clipboard?.write && window.ClipboardItem &&
+        (!ClipboardItem.supports || ClipboardItem.supports('image/png')));
+    } catch {return false;}
+  }
+  async function storyImage(info,url,format) {
+    // Conserva el encuadre Cine y deja un acceso a la ficha dentro de la propia imagen.
+    let qr=null;
+    if(url)try{qr=makeQR(url);}catch{}
+    const images=await artwork(info);
+    const canvas=document.createElement('canvas');
+    try {
+      try {paintStory(info,images,canvas,qr);}
+      catch {paintStory(info,{},canvas,qr);}
+      return await new Promise((ok,fail)=>{
+        const exportImage=()=>canvas.toBlob(blob=>blob?.type===format ? ok(blob):fail(new Error('Imagen')),format,.94);
+        try {exportImage();}
+        catch {
+          paintStory(info,{},canvas,qr);
+          exportImage();
+        }
+      });
+    } finally {canvas.width=canvas.height=1;}
+  }
   async function open(item) {
-    if (!item || sheet || tmdbSelection || (item===ed && !readingTitle() && titlePending(item))) return;
-    const dialog=document.createElement('dialog');
+    if(!item || sheet || tmdbSelection || (item===ed && !readingTitle() && titlePending(item)))return;
+    const dialog=document.createElement('dialog'), trigger=document.activeElement;
     sheet=dialog;
     dialog.id='ks-sheet';
     dialog.setAttribute('aria-labelledby','ks-heading');
-    const trigger=document.activeElement;
-    let info=card(item), url=address(info), mode='menu', run=0, objectURL='', pic=null, assets=null;
-    let position=.5,gesture=null,frame=0;
-    const get=selector=>dialog.querySelector(selector);
-    const tell=message=>{if(get('.ks-feedback')) get('.ks-feedback').textContent=message};
-    const release=()=>{
-      gesture=null;
-      cancelAnimationFrame(frame);
-      ++run;
-      if(objectURL) URL.revokeObjectURL(objectURL);
-      objectURL=''; pic=null;
-    };
-    function paint(markup) {
-      dialog.innerHTML=markup;
-      get('[data-ks=close]').setAttribute('aria-label','Cerrar');
-      get('[data-ks=back]')?.setAttribute('aria-label','Volver a Compartir');
-      dialog.scrollTop=0;
-      linkStatus();
-      if(dialog.open) (get('[data-ks=back]')||get('[data-ks=close]')).focus({preventScroll:true});
-    }
-    let publicLink=url, linked=false, checking=false, copied=false, qr=null, layout='cine';
-    // El cartel y la historia están disponibles aunque la vista previa aún esté en curso.
-    function linkStatus() {
-      if(mode==='story')return;
-      for(const b of dialog.querySelectorAll('[data-ks=copy],[data-ks=more]')) b.disabled=checking;
-      if(!network())return;
-      const a=get('.ks-external');
-      if(checking) {
-        a.removeAttribute('href');a.textContent='Comprobando enlace…';
-      } else {
-        a.href=destination(mode);
-        a.textContent=pic && get('[data-ks=send]').hidden ? 'Abrir '+(mode==='wa'?'WhatsApp':'X'):
-          linked?'Enviar enlace con vista previa':url?'Enviar solo el enlace':'Enviar solo el título';
-      }
-    }
+    const get=s=>dialog.querySelector(s);
+    const tell=message=>{const el=get('.ks-feedback');if(el)el.textContent=message;};
+    let info, direct, publicLink, image, busy=false;
     const title=()=>info.title+(info.year?' ('+info.year+')':'')+' · Kino';
-    const messageText=()=>title()+(publicLink?'\n'+publicLink:'');
-    const destination=key=>key==='wa'?'https://wa.me/?text='+encodeURIComponent(messageText()):
-      'https://twitter.com/intent/tweet?text='+encodeURIComponent(title())+(publicLink?'&url='+encodeURIComponent(publicLink):'');
-    const network=()=>mode==='wa'||mode==='x';
-    function refreshLink() {
-      const active=info;
-      checking=true;linkStatus();
-      previewAddress(active).then(ready=>{
-        if(active!==info || !dialog.open)return;
-        checking=false;
-        if(ready){publicLink=ready;linked=true;}
-        linkStatus();
-        for(const key of ['wa','x']) {
-          const a=get('[data-ks='+key+']');
-          if(a)a.href=destination(key);
-        }
-      });
+    function destination(key) {
+      if(key==='story')return instagramWeb();
+      if(key==='wa')return 'https://wa.me/?text='+encodeURIComponent(title()+(publicLink?'\n'+publicLink:''));
+      return 'https://x.com/intent/tweet?text='+encodeURIComponent(title())+(publicLink?'&url='+encodeURIComponent(publicLink):'');
     }
     function menu() {
-      release();
-      mode='menu';
-      if(!url && catalogKey(item)){
-        info=card(item);url=publicLink=address(info);refreshLink();
-      }
-      const wa=destination('wa'),x=destination('x');
-
+      info=card(item);
+      direct=publicLink=address(info);
+      const current=info;
       const credit=[info.year,info.dir].filter(Boolean).join(' · ');
       const art=info.cover?'<img alt="" src="'+E(info.cover)+'" onerror="this.remove()">':'';
-      const native=url && (bridge||navigator.share) ? symbol('more','Más opciones para compartir',more) : '';
-      const test=beta && url ? symbol('test','Probar ficha en la beta',
+      const test=beta && direct ? symbol('test','Probar ficha en la beta',
         shelfIcon('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>')) : '';
-      paint(heading('Compartir',false,native)+
+      dialog.innerHTML=heading('Compartir')+
         '<div class="ks-film">'+art+'<div><b>'+E(info.title)+'</b><small>'+E(credit)+'</small></div>'+test+'</div>'+
         '<div class="ks-targets" role="group" aria-label="Compartir título">'+
-          symbol('wa','WhatsApp',whatsapp,'ks-ico ks-wa',wa)+
-          symbol('story','Instagram',instagram,'ks-ico ks-insta')+
-          symbol('x','X',xMark,'ks-ico ks-x',x)+
-          (url ? symbol('copy','Copiar enlace',link,'ks-ico ks-link') : '')+
-        '</div>'+feedback);
+          symbol('wa','WhatsApp',whatsapp,'ks-ico ks-wa',destination('wa'))+
+          symbol('story','Instagram',instagram,'ks-ico ks-insta',destination('story'))+
+          symbol('x','X',xMark,'ks-ico ks-x',destination('x'))+
+          (direct?symbol('copy','Copiar enlace',link,'ks-ico ks-link'):'')+
+        '</div>'+feedback;
+      get('[data-ks=close]').setAttribute('aria-label','Cerrar');
+      // Preparar al abrir Compartir, sin tocar el portapapeles hasta pulsar Instagram.
+      image=null;
+      if(bridge || canPasteImage()) {
+        image=storyImage(info,direct,bridge?'image/jpeg':'image/png').catch(()=>null);
+        get('[data-ks=story]').title='Abrir Instagram y preparar la imagen en el portapapeles';
+      }
+      if(direct)previewAddress(current).then(ready=>{
+        if(!ready || current!==info || !dialog.open)return;
+        publicLink=ready;
+        for(const key of ['wa','x'])get('[data-ks='+key+']').href=destination(key);
+      });
     }
     async function copy() {
-      const value=mode==='story'?url:publicLink;
-      if (!value) return;
-      const label=get('[data-ks=copy]'), raw=get('.ks-raw');
-      let manual=false;
+      if(!publicLink)return;
+      const value=publicLink, label=get('[data-ks=copy]'), raw=get('.ks-raw');
       try {
-        if (bridge) await bridge.postMessage({kind:'copy',url:value});
+        if(bridge)await bridge.postMessage({kind:'copy',url:value});
         else await navigator.clipboard.writeText(value);
       } catch {
-        if(!raw?.isConnected) return;
-        raw.hidden=false; raw.value=value; raw.focus(); raw.select(); raw.setSelectionRange(0,value.length);
-        try {if (!document.execCommand('copy')) throw new Error();raw.hidden=true;}
-        catch {manual=true;}
+        if(!raw?.isConnected)return;
+        raw.hidden=false;raw.value=value;raw.focus();raw.select();raw.setSelectionRange(0,value.length);
+        try {if(!document.execCommand('copy'))throw new Error();raw.hidden=true;}
+        catch {return tell('Selecciona el enlace y cópialo manualmente.');}
       }
-      if(!label?.isConnected) return;
-      if(mode==='story') {
-        copied=!manual;
-        updateStoryButtons();
-        if(manual && !get('[data-ks=send]').hidden) {
-          get('[data-ks=send]').innerHTML=out+'Compartir imagen';
-          get('[data-ks=send]').dataset.manual='true';
-        }
-      } else if(!manual) label.innerHTML=mode==='menu'?check:'Enlace copiado'+check;
-      tell(manual?'Selecciona el enlace y cópialo manualmente.':mode==='menu'?'Enlace copiado.':'');
+      if(!label?.isConnected)return;
+      label.innerHTML=check;
+      tell('Enlace copiado.');
     }
-    function message() {
-      release();
-      mode='dm';
-      paint(heading('Mensaje de Instagram',true)+
-        (bridge || navigator.share ? action('more',instagram+'Compartir enlace','ks-cta') : '')+
-        '<p class="ks-note">Elige Instagram en el menú del móvil. Si no aparece, copia el enlace y pégalo en el chat.</p>'+
-        '<div class="ks-tools">'+action('copy','Copiar enlace'+link,'')+anchor('https://www.instagram.com/direct/inbox/','Abrir Instagram')+'</div>'+feedback);
-    }
-    function canSendImage(file) {
-      try {return !!bridge || !!(navigator.share && navigator.canShare?.({files:[file]}));}
-      catch {return false;}
-    }
-    // El selector recibe el archivo real. Los enlaces de wa.me y X solo admiten el borrador.
-    async function attachment(key) {
-      release();
-      mode=key;
-      const session=run;
-      const name=key==='wa'?'WhatsApp':'X';
-      const download=icon('M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',18);
-      paint(heading(name,true)+
-        '<div class="ks-film ks-attach"><img hidden alt="Portada"><div><b>'+E(info.title)+'</b><small>'+E([info.year,info.dir].filter(Boolean).join(' · '))+'</small></div></div>'+
-        '<p class="ks-note ks-advice" role="status">Preparando la portada…</p>'+
-        '<button type="button" class="ks-cta" data-ks="send" hidden>'+out+'Compartir con portada</button>'+
-        '<div class="ks-tools">'+(url?action('copy',link+'Copiar enlace',''):'')+(bridge?'<button type="button" data-ks="photo" hidden>Solo imagen</button>':'<a hidden data-ks="download">'+download+'Descargar</a>')+'</div>'+
-        anchor(destination(key),'','ks-external')+feedback);
-      const note=get('.ks-advice');
+    function preparePaste() {
+      if(!image)return tell('El navegador no permite preparar la imagen de Instagram.');
+      const unavailable=()=>tell('El navegador no ha podido copiar la imagen para Instagram.');
       try {
-        const {blob,alternate}=await posterFile(info);
-        if(session!==run || !dialog.open)return;
-        pic=new File([blob],'Kino-'+(info.tmdbId||'Portada')+'.jpg',{type:'image/jpeg'});
-        objectURL=URL.createObjectURL(pic);
-        const thumb=get('.ks-attach img'),share=get('[data-ks=send]'),save=get('[data-ks=download]');
-        thumb.src=objectURL;thumb.hidden=false;
-        if(alternate) {
-          thumb.alt='Imagen de la ficha';
-          share.innerHTML=out+'Compartir con imagen';
+        // Safari necesita iniciar la escritura dentro del gesto. Se mantiene la navegación del enlace.
+        const png=image.then(blob=>{if(!blob)throw new Error('Imagen');return blob;});
+        const data=new ClipboardItem({'image/png':png});
+        navigator.clipboard.write([data]).then(()=>tell('Imagen copiada. Pégala en Instagram.'),unavailable);
+      } catch {unavailable();}
+    }
+    async function openNative(key) {
+      busy=true;
+      const current=info;
+      try {
+        let data;
+        if(key==='story') {
+          tell('Preparando la historia…');
+          const file=await image;
+          if(!dialog.open || current!==info)return;
+          data={kind:'instagram'};
+          if(file) {
+            const jpeg=await new Promise((ok,fail)=>{
+              const reader=new FileReader();
+              reader.onerror=fail;
+              reader.onload=()=>ok(String(reader.result).split(',')[1]);
+              reader.readAsDataURL(file);
+            }).catch(()=>null);
+            if(jpeg)data.jpeg=jpeg;
+          }
+        } else {
+          data={kind:key==='wa'?'whatsapp':'x',title:title()};
+          if(publicLink)data.url=publicLink;
         }
-        const enabled=canSendImage(pic);
-        share.hidden=!enabled;
-        if(bridge)get('[data-ks=photo]').hidden=false;
-        else {save.hidden=false;save.href=objectURL;save.download=pic.name;}
-        if(!enabled) {
-          save.innerHTML=download+(alternate?'Descargar imagen':'Descargar portada');
-          save.className='ks-cta';dialog.insertBefore(save,get('.ks-tools'));
-        }
-        note.textContent=(alternate?'Sin cartel disponible. Se usará el fondo de la ficha. ':'')+(enabled ? 'Elige '+name+' en el menú de compartir.'+
-          (url?' Si solo se adjunta la imagen, pega también el enlace.':'') :
-          'Descarga la imagen y adjúntala al abrir '+name+'.');
-        linkStatus();
+        if(!dialog.open || current!==info)return;
+        const result=await bridge.postMessage(data);
+        if(!dialog.open)return;
+        if(result==='paste')tell('Imagen copiada. Pégala en Historias de Instagram.');
+        else if(result==='empty')tell('Instagram se ha abierto sin imagen.');
+        else dialog.close();
       } catch {
-        if(session!==run)return;
-        note.textContent='No se ha podido cargar el cartel. Puedes reintentarlo o enviar '+(url?'el enlace.':'el título.');
-        note.insertAdjacentHTML('afterend',action('retry-art','Reintentar','ks-cta'));
-      }
+        if(dialog.open)tell('No se pudo abrir '+(key==='wa'?'WhatsApp':key==='x'?'X':'Instagram')+'. Vuelve a intentarlo.');
+      } finally {busy=false;}
     }
-    function send(image,onlyImage=false) {
-      const file=pic;
-      if(image?!file:!publicLink) return;
-      const poster=image && network();
-      const session=run;
-      const fallback=()=>tell(!image?'Copia el enlace y pégalo en tu aplicación.':
-        poster?'Prueba a compartir solo la imagen y pega el enlace por separado.':'Guarda la imagen y selecciónala en Historias de Instagram.');
-      const failure=e=>{if(e?.name!=='AbortError' && session===run)fallback();};
-      try {
-        if(bridge) {
-          if(!image)return bridge.postMessage({kind:'link',url:publicLink}).catch(failure);
-          const reader=new FileReader();
-          reader.onerror=failure;
-          reader.onload=()=>{
-            if(session!==run || !dialog.open)return;
-            const data={kind:poster?'poster':'story',jpeg:String(reader.result).split(',')[1]};
-            if(poster && !onlyImage){data.title=title();if(publicLink)data.url=publicLink;}
-            if(!poster && url)data.url=url;
-            bridge.postMessage(data).catch(failure);
-          };
-          reader.readAsDataURL(file);
-        } else if(navigator.share) {
-          const payload=image?{files:[file]}:{title:title(),text:info.title,url:publicLink};
-          if(poster && navigator.canShare?.({...payload,text:messageText()}))payload.text=messageText();
-          navigator.share(payload).catch(failure);
-        } else fallback();
-      } catch(e) {failure(e);}
-    }
-    function updateStoryButtons() {
-      const btn=get('[data-ks=send]'),save=get('[data-ks=download]');
-      if(!btn || mode!=='story')return;
-      const needsCopy=url && !bridge && !copied && !btn.dataset.manual;
-      if(!btn.hidden) {
-        btn.innerHTML=bridge && url?out+'Copiar enlace y compartir':
-          needsCopy?link+'1. Copiar enlace':out+(url&&copied?'2. Compartir imagen':'Compartir imagen');
-      }
-      const copyBtn=get('[data-ks=copy]');
-      if(copyBtn) {
-        copyBtn.hidden=!!(needsCopy&&!btn.hidden);
-        copyBtn.innerHTML=copied?check+'Enlace copiado':link+'Copiar enlace';
-      }
-      if(btn.hidden && copyBtn && !bridge && pic) {
-        copyBtn.innerHTML=copied?check+'Copiado':link+'1. Copiar enlace';
-        save.textContent='2. Descargar';
-      }
-    }
-
-    // Durante el gesto se pinta a un tercio de resolución. El JPEG solo se codifica al soltar.
-    function setupCrop() {
-      const box=get('.ks-preview'), mini=get('.ks-preview canvas');
-      box.addEventListener('pointerdown',e=>{
-        if(e.button!==0 || !e.isPrimary || !box.crop || !pic) return;
-        const {art,excess}=box.crop;
-        box.setPointerCapture(e.pointerId);
-        gesture={id:e.pointerId,x:e.clientX,initial:position,range:excess*box.clientWidth,art};
-      });
-      box.addEventListener('pointermove',e=>{
-        if(gesture?.id!==e.pointerId) return;
-        position=Math.min(1,Math.max(0,gesture.initial+(gesture.x-e.clientX)/gesture.range));
-        cancelAnimationFrame(frame);
-        frame=requestAnimationFrame(()=>{
-          if(!gesture)return;
-          paintStory(info,gesture.art,'cine',position,mini,qr);
-          mini.hidden=false;
-        });
-      });
-      const end=e=>{
-        if(gesture?.id!==e.pointerId)return;
-        if(e.type==='pointercancel')position=gesture.initial;
-        if(position!==gesture.initial)render('cine',true);
-        else {gesture=null;mini.hidden=true;}
-      };
-      for (const ev of ['pointerup','pointercancel','lostpointercapture'])box.addEventListener(ev,end);
-    }
-    async function render(style,adjust=false) {
-      layout=style;
-      release();
-      const session=run, status=get('.ks-preview span'), img=get('.ks-preview img');
-      const box=get('.ks-preview'),mini=get('.ks-preview canvas');
-      box.crop=null;
-      if(!adjust) mini.hidden=true;
-      const save=get('[data-ks=download]'), share=get('[data-ks=send]');
-      share.disabled=true; save.removeAttribute('href');
-      status.textContent='Creando imagen…'; status.hidden=adjust; tell('');
-      for(const b of dialog.querySelectorAll('.ks-styles button')) b.setAttribute('aria-pressed',String(b.dataset.ks===style));
-      try {
-        assets ||= artwork(info);
-        const pictures=await assets;
-        if(session!==run) return;
-        const blob=await draw(info,pictures,style,position,qr);
-        if(session!==run || !dialog.open) return;
-        pic=new File([blob],'Kino-'+(info.tmdbId||'Historia')+'.jpg',{type:'image/jpeg'});
-        objectURL=URL.createObjectURL(pic);
-        img.onload=()=>{if(session===run)mini.hidden=true;};
-        img.src=objectURL; img.hidden=false; status.hidden=true;
-        const scene=pictures.scene||pictures.poster;
-        const excess=scene ? scene.naturalWidth/scene.naturalHeight*16/9-1 : 0;
-        if(style==='cine' && excess>.07)box.crop={art:pictures,excess};
-        box.classList.toggle('ks-pan',!!box.crop);
-        get('.ks-stage').classList.toggle('ks-adjust',!!box.crop);
-        get('[data-ks=left]').disabled=position===0;
-        get('[data-ks=right]').disabled=position===1;
-        const enabled=canSendImage(pic);
-        share.hidden=!enabled; share.disabled=false;
-        if(!bridge) {
-          save.hidden=false; save.download=pic.name; save.href=objectURL;
-        }
-        updateStoryButtons();
-        get('.ks-help').textContent=url?'En Instagram, toca Pegatinas → Enlace, pega la dirección y pulsa Listo.':
-          (enabled?'Elige Instagram y después Historias.':'Descarga la imagen y ábrela en Historias de Instagram.');
-        if(!pictures.scene && !pictures.poster) tell('Sin imagen de TMDB. Hemos preparado un diseño tipográfico.');
-      } catch {
-        if(session!==run) return;
-        assets=null;img.hidden=true;mini.hidden=true;save.hidden=true;
-        status.hidden=false;status.textContent='Sin imagen';
-        tell('No se pudo crear la imagen. Toca uno de los diseños para reintentar.');
-      }
-    }
-    function story() {
-      mode='story';copied=false;qr=null;
-      const dm=url?symbol('dm','Mensaje de Instagram',icon('M21 3 2 10l8 3 3 8 8-18ZM10 13 21 3')):'';
-      paint(heading('Historia',true,dm)+
-        '<div class="ks-stage">'+action('left',icon('m15 6-6 6 6 6'),'ks-circle')+
-        '<div class="ks-preview"><img draggable="false" hidden alt="Vista previa de la historia"><canvas aria-hidden="true" hidden></canvas><span role="status">Creando imagen…</span></div>'+
-        action('right',icon('m9 6 6 6-6 6'),'ks-circle')+'</div>'+
-        '<div class="ks-styles" role="group" aria-label="Diseño">'+action('cine','Cine','')+action('poster','Cartel','')+'</div>'+
-        (url?'<button class="ks-qr" data-ks="qr" type="button" aria-pressed="false">Añadir QR de la ficha<span aria-hidden="true"></span></button>':'')+
-        action('send',out+'Compartir imagen','ks-cta')+
-        '<div class="ks-tools">'+(url?action('copy',link+'Copiar enlace',''):'')+
-        '<a hidden data-ks="download">'+icon('M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',18)+'Descargar</a></div>'+
-        '<p class="ks-note ks-help">Imagen vertical · 1080 × 1920</p>'+feedback);
-      get('[data-ks=left]').setAttribute('aria-label','Encuadrar más a la izquierda');
-      get('[data-ks=right]').setAttribute('aria-label','Encuadrar más a la derecha');
-      setupCrop();render('cine');
-    }
-    dialog.addEventListener('keydown',e=>{if(e.key==='Escape') e.stopPropagation()});
-    dialog.addEventListener('cancel',e=>{if(mode!=='menu'){e.preventDefault();menu();}});
+    dialog.addEventListener('keydown',e=>{if(e.key==='Escape')e.stopPropagation();});
     dialog.addEventListener('close',()=>{
-      release();assets=null;sheet=null;dialog.remove();
+      image=null;sheet=null;dialog.remove();
       document.documentElement.classList.remove('ks-lock');
-      if(trigger?.isConnected) trigger.focus({preventScroll:true});
+      if(trigger?.isConnected)trigger.focus({preventScroll:true});
     },{once:true});
     dialog.addEventListener('click',e=>{
       if(e.target===dialog) {
@@ -10355,44 +10154,23 @@ const kinoShare = (() => {
         return;
       }
       const key=e.target.closest('[data-ks]')?.dataset.ks;
-      switch(key) {
-        case 'close':dialog.close();break;
-        case 'back':menu();break;
-        case 'wa':case 'x':
-          if(!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {e.preventDefault();attachment(key);}
-          break;
-        case 'retry-art':attachment(mode);break;
-        case 'story':story();break;
-        case 'qr':
-          if(!url || mode!=='story')break;
-          try {qr=qr?null:makeQR(url);}
-          catch {tell('No se pudo crear el QR. Puedes usar la pegatina Enlace.');break;}
-          get('[data-ks=qr]').setAttribute('aria-pressed',String(!!qr));
-          render(layout);break;
-        case 'cine':case 'poster':render(key);break;
-        case 'left':case 'right':
-          position=Math.min(1,Math.max(0,position+(key==='left'?-.125:.125)));
-          render('cine',true);break;
-        case 'send':
-          if(mode==='story' && url && !bridge && !copied && !get('[data-ks=send]').dataset.manual)copy();
-          else send(true);
-          break;
-        case 'photo':send(true,true);break;
-        case 'more':send(false);break;
-        case 'copy':copy();break;
-        case 'dm':message();break;
-        case 'test':if(beta && url) window.open(address(info,true),'_blank','noopener,noreferrer');break;
-      }
+      if(key==='close'){dialog.close();return;}
+      if(busy){e.preventDefault();return;}
+      if(key==='copy'){copy();return;}
+      if(key==='test' && beta && direct){window.open(address(info,true),'_blank','noopener,noreferrer');return;}
+      if(!['wa','x','story'].includes(key))return;
+      if(bridge){e.preventDefault();openNative(key);return;}
+      if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+      if(key==='story')preparePaste();
+      // En la web se deja actuar el enlace HTTPS sin esperar a tareas asíncronas.
     });
     document.body.append(dialog);
     menu();
     document.documentElement.classList.add('ks-lock');
     dialog.showModal();
-    if(url)refreshLink();
-    if(!url && legacyLinks.has(item)) {
+    if(!direct && legacyLinks.has(item)) {
       await legacyLinks.get(item);
-      if(!dialog.open) return;
-      if(mode==='menu')menu();
+      if(dialog.open && !busy && catalogKey(item))menu();
     }
   }
 
@@ -10410,29 +10188,6 @@ const kinoShare = (() => {
       img.src=src;
     });
   }
-  async function posterFile(info) {
-    // Solo se envían imágenes de la ficha. Se vuelve a codificar para excluir metadatos.
-    let image=await loadArt(info.cover),background=info.trBackdrop;
-    if(!image && TMDB_API && catalogKey(info)) {
-      const data=await catalogueRequest(catalogKey(info)+'?language=es-ES').catch(()=>null);
-      if(isCatalogDetail(data,tmdbKind(info),info.tmdbId)){
-        if(filePath(data.poster_path))image=await loadArt(posterUrl(data.poster_path,'w500'));
-        background ||= filePath(data.backdrop_path);
-      }
-    }
-    const alternate=!image;
-    if(!image && background)image=await loadArt(posterUrl(background,'w1280'));
-    if(!image)throw new Error('Portada no disponible');
-    const canvas=document.createElement('canvas');
-    const ratio=Math.min(1,1080/image.naturalWidth,1620/image.naturalHeight);
-    canvas.width=Math.round(image.naturalWidth*ratio);canvas.height=Math.round(image.naturalHeight*ratio);
-    try {
-      const ctx=canvas.getContext('2d',{alpha:false});
-      ctx.drawImage(image,0,0,canvas.width,canvas.height);
-      const blob=await new Promise((ok,fail)=>canvas.toBlob(b=>b?.type==='image/jpeg'?ok(b):fail(new Error('JPEG')),'image/jpeg',.94));
-      return {blob,alternate};
-    }finally{canvas.width=canvas.height=1;}
-  }
   function drawCode(ctx,qr) {
     const n=qr.getModuleCount(),cell=Math.floor(220/(n+8)),side=cell*(n+8);
     const x=Math.floor((1080-side)/2),y=1550-Math.floor(side/2);
@@ -10445,17 +10200,25 @@ const kinoShare = (() => {
   }
 
   async function artwork(info) {
-    const logo=loadArt('assets/logo-light.png');
-    let scene=info.trBackdrop,poster=info.cover;
-    if((!scene || !poster) && TMDB_API && catalogKey(info)) {
-      const data=await catalogueRequest(catalogKey(info)+'?language=es-ES').catch(()=>null);
-      if(isCatalogDetail(data,tmdbKind(info),info.tmdbId)) {
-        scene ||= filePath(data.backdrop_path);
-        if(!poster && filePath(data.poster_path)) poster=posterUrl(data.poster_path,'w780');
-      }
+    // Carga en paralelo la imagen ya conocida y el resto de recursos.
+    const available={scene:null,poster:null,logo:null};
+    const load=async (key,src)=>{available[key]=await loadArt(src);};
+    const tasks=[load('logo','assets/logo-light.png')];
+    if(info.cover)tasks.push(load('poster',info.cover));
+    if(info.trBackdrop)tasks.push(load('scene',posterUrl(info.trBackdrop,'w1280')));
+    if(!info.trBackdrop && TMDB_API && catalogKey(info)) {
+      tasks.push((async()=>{
+        const data=await catalogueRequest(catalogKey(info)+'?language=es-ES').catch(()=>null);
+        if(!isCatalogDetail(data,tmdbKind(info),info.tmdbId))return;
+        if(filePath(data.backdrop_path))await load('scene',posterUrl(data.backdrop_path,'w1280'));
+        else if(!info.cover && filePath(data.poster_path))await load('poster',posterUrl(data.poster_path,'w780'));
+      })());
     }
-    const [background,cover,word]=await Promise.all([loadArt(scene && posterUrl(scene,'w1280')),loadArt(poster),logo]);
-    return {scene:background,poster:cover,logo:word};
+    // Si la red tarda, usa el cartel ya cargado o el diseño de texto con QR.
+    let timer;
+    await Promise.race([Promise.all(tasks),new Promise(resolve=>{timer=setTimeout(resolve,1600);})]);
+    clearTimeout(timer);
+    return {...available};
   }
 
   // Ajusta la tipografía, sin cortar palabras normales ni dibujar sobre la zona de enlace.
@@ -10487,21 +10250,19 @@ const kinoShare = (() => {
     }
     return {rows:result,size:Math.max(38,size)};
   }
-  function paintStory(info,pictures,style,position,canvas,qr) {
-    const W=1080,H=1920,ratio=canvas.isConnected?1/3:1;
-    canvas.width=W*ratio;canvas.height=H*ratio;
+  function paintStory(info,pictures,canvas,qr) {
+    const W=1080,H=1920;
+    canvas.width=W;canvas.height=H;
     const c=canvas.getContext('2d',{alpha:false});
     if(!c)throw new Error('Canvas');
-    c.scale(ratio,ratio);
     const {scene,poster,logo}=pictures;
-    const isPoster=style==='poster';
     const background=scene || poster;
     c.imageSmoothingQuality='high';
     c.textAlign='center';c.textBaseline='middle';
     function cover(img,x,y,w,h) {
       const scale=Math.max(w/img.naturalWidth,h/img.naturalHeight);
       const sw=w/scale,sh=h/scale;
-      c.drawImage(img,(img.naturalWidth-sw)*(isPoster ? .5 : position),(img.naturalHeight-sh)/2,sw,sh,x,y,w,h);
+      c.drawImage(img,(img.naturalWidth-sw)*.5,(img.naturalHeight-sh)/2,sw,sh,x,y,w,h);
     }
     function shade(stops) {
       const grad=c.createLinearGradient(0,0,0,H);
@@ -10512,52 +10273,26 @@ const kinoShare = (() => {
     if(background)cover(background,0,0,W,H);
     else {
       const orb=c.createRadialGradient(590,745,10,590,745,660);
-      orb.addColorStop(0,isPoster?'#ff8b67':'#eab3ff');orb.addColorStop(.33,isPoster?'#c44247':'#8675e2');orb.addColorStop(1,'#171c3500');
+      orb.addColorStop(0,'#eab3ff');orb.addColorStop(.33,'#8675e2');orb.addColorStop(1,'#171c3500');
       c.fillStyle=orb;c.fillRect(0,0,W,H);
       c.strokeStyle='#ffffff38';c.lineWidth=2;
       for(let n=0;n<11;n++){c.beginPath();c.arc(540,746,227+n*18,0,2*Math.PI);c.stroke();}
     }
-    shade(isPoster?[[0,'#05070dda'],[.48,'#080911a1'],[.73,'#07080ef0'],[1,'#07080e']]:
-      [[0,'#07080ec9'],[.26,'#00000012'],[.45,'#00000005'],[.69,'#06070de3'],[.93,'#04050afa'],[1,'#04050a']]);
+    shade([[0,'#07080ec9'],[.26,'#00000012'],[.45,'#00000005'],[.69,'#06070de3'],[.93,'#04050afa'],[1,'#04050a']]);
     const layout=lines(c,info.title,952,4,112);
     const lineH=Math.round(layout.size*1.04);
     const start=(qr?1244:1348)-(layout.rows.length-1)*lineH;
-    if(isPoster && background) {
-      const h=Math.min(start-lineH*.57-405,840);
-      const w=Math.round(h*2/3);
-      const left=(W-w)/2;
-      c.save();
-      c.beginPath();
-      if(c.roundRect)c.roundRect(left,350,w,h,34);else c.rect(left,350,w,h);
-      c.shadowBlur=72;c.shadowOffsetY=25;c.shadowColor='#000b';c.fillStyle='#111';c.fill();
-      c.shadowColor='transparent';c.clip();cover(poster || scene,left,350,w,h);
-      c.lineWidth=4;c.strokeStyle='#ffffff42';c.stroke();c.restore();
-    }
     c.fillStyle='white';c.shadowColor='#000a';c.shadowBlur=18;c.shadowOffsetY=3;
     layout.rows.forEach((s,i)=>c.fillText(s,W/2,start+i*lineH,952));
     const meta=[info.type==='s'?'Serie':'',info.year,info.dir].filter(Boolean).join('  ·  ');
     const sub=lines(c,meta,936,1,44,500);
     c.fillStyle='#ffffffec';c.fillText(sub.rows[0]||'',540,qr?1356:1464,936);
     // En Cine la marca va con el título para dejar libre el rostro en el encuadre.
-    const markY=isPoster || !scene ? 242 : start-lineH/2-92;
+    const markY=!scene ? 242 : start-lineH/2-92;
     if(logo)c.drawImage(logo,398,markY-80,284,160);
     else {c.fillStyle='white';c.font='italic 900 87px Arial,sans-serif';c.fillText('Kino',540,markY);}
     if(qr)drawCode(c,qr);
   }
-  async function draw(info,pictures,style,position,qr) {
-    const canvas=document.createElement('canvas');
-    try {
-      paintStory(info,pictures,style,position,canvas,qr);
-      return await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('JPEG')),'image/jpeg',.94));
-    } catch (e) {
-      if(!pictures.scene && !pictures.poster && !pictures.logo) throw e;
-      if(e.name!=='SecurityError')throw e;
-      // Si WebKit restringe el acceso al lienzo, exportar la versión tipográfica.
-      pictures.scene=pictures.poster=pictures.logo=null;
-      return draw(info,pictures,style,position,qr);
-    } finally {canvas.width=canvas.height=1;}
-  }
-
   // Generación local bajo demanda. Adaptado para Kino desde vendor/QRCode (sin dependencias externas).
   /* QRCode for JavaScript, Copyright (c) 2009 Kazuhiko Arase. MIT License
      Permission is hereby granted, free of charge, to any person obtaining a copy
