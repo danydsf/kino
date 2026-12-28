@@ -10044,8 +10044,8 @@ const kinoShare = (() => {
     const title=()=>info.title+(info.year?' ('+info.year+')':'')+' · Kino';
     function destination(key) {
       if(key==='story')return instagramWeb();
-      if(key==='wa')return 'https://wa.me/?text='+encodeURIComponent(title()+(publicLink?'\n'+publicLink:''));
-      return 'https://x.com/intent/tweet?text='+encodeURIComponent(title())+(publicLink?'&url='+encodeURIComponent(publicLink):'');
+      if(key==='wa')return 'https://wa.me/?text='+encodeURIComponent(publicLink||'');
+  return 'https://x.com/intent/tweet'+(publicLink?'?url='+encodeURIComponent(publicLink):'');
     }
     function menu() {
       info=card(item);
