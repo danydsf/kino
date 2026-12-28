@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v95.5 · Corrección de errores y mejoras en "Compartir"';
+const VER = 'v95.6 · Corrección de errores y mejoras en "Compartir"';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -4562,7 +4562,7 @@ function ISTY() {
 
       .tr-store{display:flex;justify-content:flex-end;margin:-5px 0 8px}
       .tr-store img{height:30px;width:auto;display:block}
-/* v99.1 · Compartir */
+/* v99.2 · Compartir */
 .kd-actions .ks-trigger{margin-left:auto;margin-right:8px}
 #m .kd-actions .ks-trigger,.km-sheet .ks-trigger,.fp-mod .ks-trigger,.feature-head .ks-trigger{
   display:inline-grid;place-items:center;min-height:44px;min-width:44px;padding:0;border:1px solid #0001;
@@ -4610,6 +4610,12 @@ function ISTY() {
 #ks-sheet .ks-feedback{color:var(--t);font-weight:550}
 #ks-sheet .ks-feedback:empty,#ks-public-note:empty{display:none}
 #ks-sheet .ks-cta,#ks-save{background:var(--a);color:var(--on);margin-top:13px;justify-content:center;text-align:center;font-weight:650}
+#ks-sheet .ks-insta[aria-busy="true"]{opacity:.68}
+#ks-sheet .ks-story-result{display:flex;justify-content:center;margin-top:16px}
+#ks-sheet .ks-story-result img{display:block;width:auto;height:clamp(155px,35dvh,340px);aspect-ratio:9/16;
+  border-radius:12px;box-shadow:0 0 0 1px #8883;user-select:auto;-webkit-user-select:auto;-webkit-touch-callout:default}
+#ks-sheet .ks-feedback a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;
+  padding:0 22px;margin-top:10px;font-size:15px;font-weight:650;border-radius:22px;background:var(--a);color:var(--on)}
 #ks-sheet .ks-raw{margin-top:10px;font-size:16px}
 #ks-save{margin:0;border-radius:14px}
 #ks-public-note{margin-top:7px}
@@ -9946,7 +9952,7 @@ const home = () => {
   v.addEventListener('contextmenu', e => { if (e.target.closest('.rt')) e.preventDefault(); });
 })();
 
-// v99.1 · Se comparte la identidad de catálogo, nunca la entrada de la biblioteca.
+// v99.2 · Se comparte la identidad de catálogo, nunca la entrada de la biblioteca.
 const kinoShare = (() => {
   const icon = (path,size=22) => shelfIcon('<path d="'+path+'"/>',size);
   const out=icon('M7 8H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2h-2M12 14V2M8 6l4-4 4 4');
@@ -10004,9 +10010,7 @@ const kinoShare = (() => {
     };
   }
   let sheet=null;
-  // Los enlaces se siguen en el mismo gesto. No se usa un selector de destinos.
-  const instagramWeb=()=>matchMedia('(pointer:coarse)').matches
-    ? 'https://www.instagram.com/create/story/' : 'https://www.instagram.com/direct/inbox/';
+  // Solo la app de iOS puede entregar el archivo directamente al editor de Historias.
   function canPasteImage() {
     try {
       return !!(window.isSecureContext && navigator.clipboard?.write && window.ClipboardItem &&
@@ -10014,23 +10018,25 @@ const kinoShare = (() => {
     } catch {return false;}
   }
   async function storyImage(info,url,format) {
-    // Conserva el encuadre Cine y deja un acceso a la ficha dentro de la propia imagen.
     let qr=null;
     if(url)try{qr=makeQR(url);}catch{}
     const images=await artwork(info);
+    if(!images.poster)throw new Error('Portada');
     const canvas=document.createElement('canvas');
     try {
-      try {paintStory(info,images,canvas,qr);}
-      catch {paintStory(info,{},canvas,qr);}
+      paintStory(info,images,canvas,qr);
       return await new Promise((ok,fail)=>{
-        const exportImage=()=>canvas.toBlob(blob=>blob?.type===format ? ok(blob):fail(new Error('Imagen')),format,.94);
-        try {exportImage();}
-        catch {
-          paintStory(info,{},canvas,qr);
-          exportImage();
-        }
+        canvas.toBlob(blob=>blob?.type===format && blob.size ? ok(blob):fail(new Error('Imagen')),format,.94);
       });
     } finally {canvas.width=canvas.height=1;}
+  }
+  function base64Image(file) {
+    return new Promise((ok,fail)=>{
+      const reader=new FileReader();
+      reader.onerror=reader.onabort=()=>fail(new Error('Imagen'));
+      reader.onload=()=>ok(String(reader.result).split(',')[1]);
+      reader.readAsDataURL(file);
+    });
   }
   async function open(item) {
     if(!item || sheet || tmdbSelection || (item===ed && !readingTitle() && titlePending(item)))return;
@@ -10040,14 +10046,20 @@ const kinoShare = (() => {
     dialog.setAttribute('aria-labelledby','ks-heading');
     const get=s=>dialog.querySelector(s);
     const tell=message=>{const el=get('.ks-feedback');if(el)el.textContent=message;};
-    let info, direct, publicLink, image, busy=false;
+    let info, direct, publicLink, image, previewURL, busy=false;
     const title=()=>info.title+(info.year?' ('+info.year+')':'')+' · Kino';
     function destination(key) {
-      if(key==='story')return instagramWeb();
-      if(key==='wa')return 'https://wa.me/?text='+encodeURIComponent(title()+(publicLink?'\n'+publicLink:''));
+      if(key==='wa')return publicLink?'https://wa.me/?text='+encodeURIComponent(publicLink):'';
       return 'https://x.com/intent/tweet?text='+encodeURIComponent(title())+(publicLink?'&url='+encodeURIComponent(publicLink):'');
     }
+    function clearPreview() {
+      if(previewURL)URL.revokeObjectURL(previewURL);
+      previewURL=null;
+      get('.ks-story-result')?.remove();
+    }
     function menu() {
+      clearPreview();
+      image=null;
       info=card(item);
       direct=address(info);
       publicLink=previewAddress(info)||direct;
@@ -10059,17 +10071,12 @@ const kinoShare = (() => {
         '<div class="ks-film">'+art+'<div><b>'+E(info.title)+'</b><small>'+E(credit)+'</small></div>'+test+'</div>'+
         '<div class="ks-targets" role="group" aria-label="Compartir título">'+
           symbol('wa','WhatsApp',whatsapp,'ks-ico ks-wa',destination('wa'))+
-          symbol('story','Instagram',instagram,'ks-ico ks-insta',destination('story'))+
+          symbol('story','Instagram',instagram,'ks-ico ks-insta')+
           symbol('x','X',xMark,'ks-ico ks-x',destination('x'))+
           (direct?symbol('copy','Copiar enlace',link,'ks-ico ks-link'):'')+
         '</div>'+feedback;
       get('[data-ks=close]').setAttribute('aria-label','Cerrar');
-      // Preparar al abrir Compartir, sin tocar el portapapeles hasta pulsar Instagram.
-      image=null;
-      if(bridge || canPasteImage()) {
-        image=storyImage(info,direct,bridge?'image/jpeg':'image/png').catch(()=>null);
-        get('[data-ks=story]').title='Abrir Instagram y preparar la imagen en el portapapeles';
-      }
+      get('[data-ks=story]').title=bridge?'Enviar a Historias de Instagram':'Preparar historia y copiar la imagen';
     }
     async function copy() {
       if(!publicLink)return;
@@ -10087,71 +10094,116 @@ const kinoShare = (() => {
       label.innerHTML=check;
       tell('Enlace copiado.');
     }
-    function preparePaste() {
-      if(!image)return tell('El navegador no permite preparar la imagen de Instagram.');
-      const unavailable=()=>tell('El navegador no ha podido copiar la imagen para Instagram.');
+    // Safari requiere iniciar la escritura durante el toque, antes de esperar al lienzo.
+    function pasteImage(file) {
+      if(!canPasteImage())return Promise.resolve(false);
       try {
-        // Safari necesita iniciar la escritura dentro del gesto. Se mantiene la navegación del enlace.
-        const png=image.then(blob=>{if(!blob)throw new Error('Imagen');return blob;});
-        const data=new ClipboardItem({'image/png':png});
-        navigator.clipboard.write([data]).then(()=>tell('Imagen copiada. Pégala en Instagram.'),unavailable);
-      } catch {unavailable();}
+        const data=new ClipboardItem({'image/png':file});
+        return navigator.clipboard.write([data]).then(()=>true,()=>false);
+      } catch {return Promise.resolve(false);}
+    }
+    function showPreview(file,message,openWeb=false) {
+      clearPreview();
+      const panel=document.createElement('div'), pic=document.createElement('img');
+      panel.className='ks-story-result';
+      previewURL=URL.createObjectURL(file);
+      pic.src=previewURL;
+      pic.alt='Historia de '+info.title;
+      panel.append(pic);
+      const note=get('.ks-feedback');
+      note.before(panel);
+      tell(message);
+      if(openWeb) {
+        const link=document.createElement('a');
+        link.href=matchMedia('(pointer:coarse)').matches
+          ? 'https://www.instagram.com/create/story/' : 'https://www.instagram.com/direct/inbox/';
+        link.target='_blank';link.rel='noopener noreferrer';
+        link.textContent='Abrir Instagram';
+        note.append(document.createElement('br'),link);
+      }
+      note.scrollIntoView({block:'nearest'});
+    }
+    async function instagramStory() {
+      const current=info;
+      tell('Preparando la historia…');
+      const target=get('[data-ks=story]');
+      target.setAttribute('aria-busy','true');
+      try {
+        image ||= storyImage(info,direct,bridge?'image/jpeg':'image/png');
+        const copied=bridge?null:pasteImage(image);
+        const file=await image;
+        if(!dialog.open || current!==info)return;
+        if(!bridge) {
+          const success=await copied;
+          if(!dialog.open || current!==info)return;
+          const mobile=matchMedia('(pointer:coarse)').matches;
+          const hint=success
+            ? (mobile?'Historia copiada. En Instagram, pégala en una historia con «Aa» si aparece «Pegar».':'Imagen copiada. Pégala en un mensaje de Instagram.')
+            : (mobile?'Mantén pulsada la imagen para copiarla y pegarla en Instagram.':'Haz clic derecho en la imagen para copiarla y pegarla en Instagram.');
+          showPreview(file,hint,success);
+          return;
+        }
+        const jpeg=await base64Image(file);
+        if(!jpeg || !dialog.open || current!==info)return;
+        const result=await bridge.postMessage({kind:'instagram',jpeg});
+        if(!dialog.open || current!==info)return;
+        if(result==='story'){dialog.close();return;}
+        const messages={
+          missingAppID:'Falta FacebookAppID en Info.plist.',
+          invalidAppID:'Revisa el número de FacebookAppID en Info.plist.',
+          missingScheme:'Falta instagram-stories en LSApplicationQueriesSchemes.',
+          instagramUnavailable:'No se pudo abrir Historias. Comprueba que tienes Instagram instalado.'
+        };
+        if(messages[result])showPreview(file,messages[result]+' La imagen se ha copiado para pegarla en Instagram.');
+        else showPreview(file,'No se pudo enviar la imagen a Instagram. Vuelve a intentarlo.');
+      } catch {
+        image=null;
+        if(dialog.open && current===info)tell('No se pudo preparar la portada. Comprueba la conexión y vuelve a pulsar Instagram.');
+      } finally {target.removeAttribute('aria-busy');}
     }
     async function openNative(key) {
-      busy=true;
-      const current=info;
+      const data=key==='wa'?{kind:'whatsapp'}:{kind:'x',title:title()};
+      if(publicLink)data.url=publicLink;
       try {
-        let data;
-        if(key==='story') {
-          tell('Preparando la historia…');
-          const file=await image;
-          if(!dialog.open || current!==info)return;
-          data={kind:'instagram'};
-          if(file) {
-            const jpeg=await new Promise((ok,fail)=>{
-              const reader=new FileReader();
-              reader.onerror=fail;
-              reader.onload=()=>ok(String(reader.result).split(',')[1]);
-              reader.readAsDataURL(file);
-            }).catch(()=>null);
-            if(jpeg)data.jpeg=jpeg;
-          }
-        } else {
-          data={kind:key==='wa'?'whatsapp':'x',title:title()};
-          if(publicLink)data.url=publicLink;
-        }
-        if(!dialog.open || current!==info)return;
-        const result=await bridge.postMessage(data);
-        if(!dialog.open)return;
-        if(result==='paste')tell('Imagen copiada. Pégala en Historias de Instagram.');
-        else if(result==='empty')tell('Instagram se ha abierto sin imagen.');
-        else dialog.close();
+        await bridge.postMessage(data);
+        if(dialog.open)dialog.close();
       } catch {
-        if(dialog.open)tell('No se pudo abrir '+(key==='wa'?'WhatsApp':key==='x'?'X':'Instagram')+'. Vuelve a intentarlo.');
-      } finally {busy=false;}
+        if(dialog.open)tell('No se pudo abrir '+(key==='wa'?'WhatsApp':'X')+'. Vuelve a intentarlo.');
+      }
     }
     dialog.addEventListener('keydown',e=>{if(e.key==='Escape')e.stopPropagation();});
     dialog.addEventListener('close',()=>{
-      image=null;sheet=null;dialog.remove();
+      clearPreview();image=null;sheet=null;dialog.remove();
       document.documentElement.classList.remove('ks-lock');
       if(trigger?.isConnected)trigger.focus({preventScroll:true});
     },{once:true});
-    dialog.addEventListener('click',e=>{
+    dialog.addEventListener('click',async e=>{
       if(e.target===dialog) {
         const b=dialog.getBoundingClientRect();
         if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)dialog.close();
         return;
       }
       const key=e.target.closest('[data-ks]')?.dataset.ks;
+      if(!key)return;
       if(key==='close'){dialog.close();return;}
       if(busy){e.preventDefault();return;}
-      if(key==='copy'){copy();return;}
       if(key==='test' && beta && direct){window.open(address(info,true),'_blank','noopener,noreferrer');return;}
-      if(!['wa','x','story'].includes(key))return;
-      if(bridge){e.preventDefault();openNative(key);return;}
-      if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
-      if(key==='story')preparePaste();
-      // En la web se deja actuar el enlace HTTPS sin esperar a tareas asíncronas.
+      clearPreview();tell('');
+      get('.ks-raw').hidden=true;
+      const chain=get('[data-ks=copy]');
+      if(chain)chain.innerHTML=link;
+      if(key==='wa' && !publicLink){tell('Esta ficha no tiene un enlace público para WhatsApp.');return;}
+      if(!bridge && (key==='wa'||key==='x'))return;
+      e.preventDefault();
+      busy=true;
+      try {
+        if(key==='copy')await copy();
+        else if(key==='story')await instagramStory();
+        else if(key==='wa'||key==='x')await openNative(key);
+      } finally {
+        busy=false;
+        if(dialog.open && !direct && catalogKey(item))menu();
+      }
     });
     document.body.append(dialog);
     menu();
@@ -10189,25 +10241,36 @@ const kinoShare = (() => {
   }
 
   async function artwork(info) {
-    // Carga en paralelo la imagen ya conocida y el resto de recursos.
-    const available={scene:null,poster:null,logo:null};
-    const load=async (key,src)=>{available[key]=await loadArt(src);};
-    const tasks=[load('logo','assets/logo-light.png')];
-    if(info.cover)tasks.push(load('poster',info.cover));
-    if(info.trBackdrop)tasks.push(load('scene',posterUrl(info.trBackdrop,'w1280')));
-    if(!info.trBackdrop && TMDB_API && catalogKey(info)) {
-      tasks.push((async()=>{
-        const data=await catalogueRequest(catalogKey(info)+'?language=es-ES').catch(()=>null);
-        if(!isCatalogDetail(data,tmdbKind(info),info.tmdbId))return;
-        if(filePath(data.backdrop_path))await load('scene',posterUrl(data.backdrop_path,'w1280'));
-        else if(!info.cover && filePath(data.poster_path))await load('poster',posterUrl(data.poster_path,'w780'));
-      })());
+    // Solo se consulta el ID exacto de la ficha. La selección de portada tiene prioridad.
+    const logo=loadArt('assets/logo-light.png');
+    let source=info.cover, scenePath=info.trBackdrop;
+    if(!source && TMDB_API && catalogKey(info)) {
+      const data=await catalogueRequest(catalogKey(info)+'?language=es-ES').catch(()=>null);
+      if(isCatalogDetail(data,tmdbKind(info),info.tmdbId)) {
+        if(filePath(data.poster_path))source=posterUrl(data.poster_path,'w780');
+        scenePath=scenePath||filePath(data.backdrop_path);
+      }
     }
-    // Si la red tarda, usa el cartel ya cargado o el diseño de texto con QR.
+    if(!source)return {};
+    const scene=loadArt(scenePath ? posterUrl(scenePath,'w1280') : '');
+    let poster=await loadArt(source);
+    const path=coverPath(source);
+    if(!poster && path) {
+      if(bridge) {
+        const uri=await bridge.postMessage({kind:'poster',path}).catch(()=>null);
+        if(/^data:image\/(?:jpeg|png|webp);base64,/.test(uri))poster=await loadArt(uri);
+      } else {
+        poster=await loadArt(posterUrl(path,'w500'));
+      }
+    }
+    if(!poster)return {};
+    // La escena solo decora el fondo. Nunca sustituye a la portada.
     let timer;
-    await Promise.race([Promise.all(tasks),new Promise(resolve=>{timer=setTimeout(resolve,1600);})]);
+    const [mark,backdrop]=await Promise.race([
+      Promise.all([logo,scene]),new Promise(ok=>{timer=setTimeout(()=>ok([null,null]),550);})
+    ]);
     clearTimeout(timer);
-    return {...available};
+    return {poster,logo:mark,scene:backdrop};
   }
 
   // Ajusta la tipografía, sin cortar palabras normales ni dibujar sobre la zona de enlace.
@@ -10245,43 +10308,46 @@ const kinoShare = (() => {
     const c=canvas.getContext('2d',{alpha:false});
     if(!c)throw new Error('Canvas');
     const {scene,poster,logo}=pictures;
-    const background=scene || poster;
     c.imageSmoothingQuality='high';
     c.textAlign='center';c.textBaseline='middle';
-    function cover(img,x,y,w,h) {
-      const scale=Math.max(w/img.naturalWidth,h/img.naturalHeight);
-      const sw=w/scale,sh=h/scale;
-      c.drawImage(img,(img.naturalWidth-sw)*.5,(img.naturalHeight-sh)/2,sw,sh,x,y,w,h);
-    }
-    function shade(stops) {
-      const grad=c.createLinearGradient(0,0,0,H);
-      for(const [at,color] of stops) grad.addColorStop(at,color);
-      c.fillStyle=grad;c.fillRect(0,0,W,H);
-    }
-    shade([[0,'#1c2031'],[.47,'#41486c'],[1,'#0e111a']]);
-    if(background)cover(background,0,0,W,H);
-    else {
-      const orb=c.createRadialGradient(590,745,10,590,745,660);
-      orb.addColorStop(0,'#eab3ff');orb.addColorStop(.33,'#8675e2');orb.addColorStop(1,'#171c3500');
-      c.fillStyle=orb;c.fillRect(0,0,W,H);
-      c.strokeStyle='#ffffff38';c.lineWidth=2;
-      for(let n=0;n<11;n++){c.beginPath();c.arc(540,746,227+n*18,0,2*Math.PI);c.stroke();}
-    }
-    shade([[0,'#07080ec9'],[.26,'#00000012'],[.45,'#00000005'],[.69,'#06070de3'],[.93,'#04050afa'],[1,'#04050a']]);
-    const layout=lines(c,info.title,952,4,112);
-    const lineH=Math.round(layout.size*1.04);
-    const start=(qr?1244:1348)-(layout.rows.length-1)*lineH;
-    c.fillStyle='white';c.shadowColor='#000a';c.shadowBlur=18;c.shadowOffsetY=3;
+    // El fondo tiene un encuadre independiente para mantener entero el cartel.
+    const bg=scene||poster;
+    const scale=Math.max(W/bg.naturalWidth,H/bg.naturalHeight);
+    const w=bg.naturalWidth*scale,h=bg.naturalHeight*scale;
+    c.fillStyle='#08090d';c.fillRect(0,0,W,H);
+    c.drawImage(bg,(W-w)/2,(H-h)/2,w,h);
+    const gradient=c.createLinearGradient(0,0,0,H);
+    for(const [at,color] of [[0,'#05060bdc'],[.32,'#08091187'],[.61,'#080910ef'],[.8,'#08090d'],[1,'#08090d']])
+      gradient.addColorStop(at,color);
+    c.fillStyle=gradient;c.fillRect(0,0,W,H);
+
+    const layout=lines(c,info.title,952,3,94);
+    const lineH=Math.round(layout.size*1.065);
+    const metaY=qr?1350:1464;
+    const start=metaY-104-(layout.rows.length-1)*lineH;
+    const top=qr?350:390;
+    const scalePoster=Math.min(630/poster.naturalWidth,(start-top-lineH/2-60)/poster.naturalHeight);
+    const pw=Math.round(poster.naturalWidth*scalePoster),ph=Math.round(poster.naturalHeight*scalePoster);
+    const x=Math.round((W-pw)/2),y=Math.round(top+(start-top-lineH/2-60-ph)/2);
+    c.save();
+    c.beginPath();
+    if(c.roundRect)c.roundRect(x,y,pw,ph,22);else c.rect(x,y,pw,ph);
+    c.shadowColor='#000b';c.shadowBlur=54;c.shadowOffsetY=16;
+    c.fillStyle='#111';c.fill();
+    c.shadowColor='transparent';c.clip();c.drawImage(poster,x,y,pw,ph);
+    c.lineWidth=3;c.strokeStyle='#ffffff38';c.stroke();c.restore();
+
+    c.fillStyle='white';c.shadowColor='#000a';c.shadowBlur=16;c.shadowOffsetY=2;
     layout.rows.forEach((s,i)=>c.fillText(s,W/2,start+i*lineH,952));
     const meta=[info.type==='s'?'Serie':'',info.year,info.dir].filter(Boolean).join('  ·  ');
     const sub=lines(c,meta,936,1,44,500);
-    c.fillStyle='#ffffffec';c.fillText(sub.rows[0]||'',540,qr?1356:1464,936);
-    // En Cine la marca va con el título para dejar libre el rostro en el encuadre.
-    const markY=!scene ? 242 : start-lineH/2-92;
+    c.fillStyle='#ffffffec';c.fillText(sub.rows[0]||'',540,metaY,936);
+    const markY=top-88;
     if(logo)c.drawImage(logo,398,markY-80,284,160);
-    else {c.fillStyle='white';c.font='italic 900 87px Arial,sans-serif';c.fillText('Kino',540,markY);}
+    else {c.fillStyle='white';c.font='italic 900 78px Arial,sans-serif';c.fillText('Kino',540,markY);}
     if(qr)drawCode(c,qr);
   }
+
   // Generación local bajo demanda. Adaptado para Kino desde vendor/QRCode (sin dependencias externas).
   /* QRCode for JavaScript, Copyright (c) 2009 Kazuhiko Arase. MIT License
      Permission is hereby granted, free of charge, to any person obtaining a copy
