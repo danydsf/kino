@@ -10046,8 +10046,8 @@ const kinoShare = (() => {
       if(key==='story')return instagramWeb();
       if(key==='wa')return 'https://wa.me/?text='+encodeURIComponent(publicLink||'');
   return 'https://x.com/intent/tweet'+(publicLink?'?url='+encodeURIComponent(publicLink):'');
-    }
-    function menu() {
+}
+function menu() {
       info=card(item);
       direct=address(info);
       publicLink=previewAddress(info)||direct;
