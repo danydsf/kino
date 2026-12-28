@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v95.4 · Mejoras y corrección de errores en "Compartir"';
+const VER = 'v95.5 · Mejora y corrección de errores en "Compartir"';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -4562,7 +4562,7 @@ function ISTY() {
 
       .tr-store{display:flex;justify-content:flex-end;margin:-5px 0 8px}
       .tr-store img{height:30px;width:auto;display:block}
-/* v99 · Compartir */
+/* v99.1 · Compartir */
 .kd-actions .ks-trigger{margin-left:auto;margin-right:8px}
 #m .kd-actions .ks-trigger,.km-sheet .ks-trigger,.fp-mod .ks-trigger,.feature-head .ks-trigger{
   display:inline-grid;place-items:center;min-height:44px;min-width:44px;padding:0;border:1px solid #0001;
@@ -9946,7 +9946,7 @@ const home = () => {
   v.addEventListener('contextmenu', e => { if (e.target.closest('.rt')) e.preventDefault(); });
 })();
 
-// v99 · Se comparte la identidad de catálogo, nunca la entrada de la biblioteca.
+// v99.1 · Se comparte la identidad de catálogo, nunca la entrada de la biblioteca.
 const kinoShare = (() => {
   const icon = (path,size=22) => shelfIcon('<path d="'+path+'"/>',size);
   const out=icon('M7 8H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2h-2M12 14V2M8 6l4-4 4 4');
@@ -9962,21 +9962,15 @@ const kinoShare = (() => {
   // El QR siempre apunta a la ficha pública, sin depender de Cloudflare.
   const base=() => beta || !/^https?:$/.test(location.protocol)
     ? new URL('https://danydsf.github.io/kino/') : new URL('.',location.href);
-  async function previewAddress(info) {
-    if(!configured || !catalogKey(info) || (demo && !TMDB_API))return '';
-    const controller=new AbortController();
-    const timeout=setTimeout(()=>controller.abort(),3500);
+  // Los botones y el portapapeles deben tener la URL definitiva desde el primer toque.
+  function previewAddress(info) {
+    if(!configured || !catalogKey(info))return '';
     try {
       const url=new URL(configured);
-      if(url.protocol!=='https:' || url.username || url.password || url.search || url.hash)return '';
+      if(url.protocol!=='https:' || url.port || url.username || url.password || url.search || url.hash)return '';
       url.searchParams.set(tmdbKind(info),String(info.tmdbId));
-      // El HEAD prepara también la caché. Si falla se conserva el enlace de GitHub.
-      const res=await fetch(url.href,{method:'HEAD',signal:controller.signal,credentials:'omit',
-        redirect:'error',referrerPolicy:'no-referrer'});
-      const tag=res.headers.get('X-Kino-Card');
-      return res.ok && ['poster','backdrop'].some(art=>tag===catalogKey(info)+'/'+art) ? url.href : '';
+      return url.href;
     } catch {return '';}
-    finally {clearTimeout(timeout);}
   }
 
   function address(item,local=false) {
@@ -10055,8 +10049,8 @@ const kinoShare = (() => {
     }
     function menu() {
       info=card(item);
-      direct=publicLink=address(info);
-      const current=info;
+      direct=address(info);
+      publicLink=previewAddress(info)||direct;
       const credit=[info.year,info.dir].filter(Boolean).join(' · ');
       const art=info.cover?'<img alt="" src="'+E(info.cover)+'" onerror="this.remove()">':'';
       const test=beta && direct ? symbol('test','Probar ficha en la beta',
@@ -10076,11 +10070,6 @@ const kinoShare = (() => {
         image=storyImage(info,direct,bridge?'image/jpeg':'image/png').catch(()=>null);
         get('[data-ks=story]').title='Abrir Instagram y preparar la imagen en el portapapeles';
       }
-      if(direct)previewAddress(current).then(ready=>{
-        if(!ready || current!==info || !dialog.open)return;
-        publicLink=ready;
-        for(const key of ['wa','x'])get('[data-ks='+key+']').href=destination(key);
-      });
     }
     async function copy() {
       if(!publicLink)return;
