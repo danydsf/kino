@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <title>Kino</title>
+  <meta name="kino-share-base" content="">
   <meta property="og:title" content="Kino">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -70,7 +71,7 @@
       setTimeout(offerRetry, 10000);
       var main = document.createElement('script');
       var stamp = new URL(location.href).searchParams.get('kino_refresh');
-      main.src = 'app.js?v=95.1' + (stamp ? '&r=' + encodeURIComponent(stamp) : '');
+      main.src = 'app.js?v=95.2' + (stamp ? '&r=' + encodeURIComponent(stamp) : '');
       main.onerror = offerRetry;
       document.body.appendChild(main);
     })();
