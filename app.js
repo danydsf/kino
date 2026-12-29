@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v96 ·Mejoras en diseño y funcionalidades de "Explorar"';
+const VER = 'v96 · Mejoras en diseño y funcionalidad en "Explorar"';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -9297,7 +9297,7 @@ const kinoExplore = (() => {
         follow.append(grid(choices));
       }
     }
-    const headings=()=>`<div class="kx-heading"><h3>Tendencias</h3><span>${demo()?}</span></div>`;
+    const headings=()=>`<div class="kx-heading"><h3>Tendencias</h3><span>${demo()?'Ejemplo':'Semana · Trakt'}</span></div>`;
     function error(text,query){
       main.innerHTML=(query?'':headings())+`<div class="kx-msg">${E(text)} <button data-do="retry" type="button">Reintentar</button></div>`;
     }
@@ -11434,23 +11434,7 @@ const kinoShare = (() => {
             return lostPoint;
         }
     };
-    //---------------------------------------------------------------------
-    // QRCode for JavaScript
-    //
-    // Copyright (c) 2009 Kazuhiko Arase
-    //
-    // URL: http://www.d-project.com/
-    //
-    // Licensed under the MIT license:
-    //   http://www.opensource.org/licenses/mit-license.php
-    //
-    // The word "QR Code" is registered trademark of
-    // DENSO WAVE INCORPORATED
-    //   http://www.denso-wave.com/qrcode/faqpatent-e.html
-    //
-    //---------------------------------------------------------------------
-    // Modified to work in node for this project (and some refactoring)
-    //---------------------------------------------------------------------
+    
     function QRCode(typeNumber, errorCorrectLevel) {
     	this.typeNumber = typeNumber;
     	this.errorCorrectLevel = errorCorrectLevel;
