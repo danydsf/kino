@@ -3,6 +3,18 @@
 <head>
   <meta charset="utf-8">
   <title>Kino</title>
+  <script>
+    // Empezar la descarga junto con los estilos. El arranque espera al final del documento.
+    (function () {
+      var stamp = new URL(location.href).searchParams.get('kino_refresh');
+      var link = document.createElement('link');
+      link.id = 'kino-source';
+      link.rel = 'preload';
+      link.as = 'script';
+      link.href = 'app.js?v=96.2' + (stamp ? '&r=' + encodeURIComponent(stamp) : '');
+      document.head.appendChild(link);
+    })();
+  </script>
   <meta name="kino-trends-base" content="https://kino-tendencias.b25f5j6svy.workers.dev/">
   <meta name="kino-share-base" content="https://kino-compartir.b25f5j6svy.workers.dev/">
   <meta property="og:title" content="Kino">
@@ -71,8 +83,7 @@
       };
       setTimeout(offerRetry, 10000);
       var main = document.createElement('script');
-      var stamp = new URL(location.href).searchParams.get('kino_refresh');
-      main.src = 'app.js?v=96.1' + (stamp ? '&r=' + encodeURIComponent(stamp) : '');
+      main.src = document.getElementById('kino-source').href;
       main.onerror = offerRetry;
       document.body.appendChild(main);
     })();
