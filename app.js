@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v96 · Mejora de diseño y funcionalidad de "Explorar"';
+const VER = 'v96 · Mejora de diseño y funcionalidades de "Explorar"';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -9236,7 +9236,7 @@ const kinoExplore = (() => {
       </div>`;
     dialog.innerHTML=header+`<div class="kx-notice" role="status" hidden></div>
       <div class="kx-scroll"><div class="kx-main"></div><div class="kx-friends"></div>
-      <p class="kx-by">${demo()?}</p></div>`;
+      <p class="kx-by">${demo()?'Catálogo de ejemplo · Datos ficticios':'Fichas de TMDB · Kino usa Trakt sin su aval ni certificación.'}</p></div>`;
     const el=s=>dialog.querySelector(s),field=el('input'),main=el('.kx-main'),follow=el('.kx-friends'),
       scroll=el('.kx-scroll'),message=el('.kx-notice');
     field.value=restore?.query||'';
@@ -9297,7 +9297,7 @@ const kinoExplore = (() => {
         follow.append(grid(choices));
       }
     }
-    const headings=()=>`<div class="kx-heading"><h3>Tendencias</h3><span>${demo()?}</span></div>`;
+    const headings=()=>`<div class="kx-heading"><h3>Tendencias</h3><span>${demo()?'Ejemplo':}</span></div>`;
     function error(text,query){
       main.innerHTML=(query?'':headings())+`<div class="kx-msg">${E(text)} <button data-do="retry" type="button">Reintentar</button></div>`;
     }
