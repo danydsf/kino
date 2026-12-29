@@ -9297,7 +9297,7 @@ const kinoExplore = (() => {
         follow.append(grid(choices));
       }
     }
-    const headings=()=>`<div class="kx-heading"><h3>Tendencias</h3><span>${demo()?'Ejemplo':'Semana · Trakt'}</span></div>`;
+    const headings=()=>`<div class="kx-heading"><h3>Tendencias</h3><span>${demo()?}</span></div>`;
     function error(text,query){
       main.innerHTML=(query?'':headings())+`<div class="kx-msg">${E(text)} <button data-do="retry" type="button">Reintentar</button></div>`;
     }
