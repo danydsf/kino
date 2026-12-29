@@ -9276,7 +9276,7 @@ const kinoExplore = (() => {
       </div>`;
     dialog.innerHTML=header+`<div class="kx-notice" role="status" hidden></div>
       <div class="kx-scroll"><div class="kx-main"></div><div class="kx-friends"></div>
-      <p class="kx-by">${demo()?'Catálogo de ejemplo · Datos ficticios':'Fichas de TMDB · Kino usa Trakt sin su aval ni certificación.'}</p></div>`;
+      <p class="kx-by">${demo()?'Catálogo de ejemplo · Datos ficticios':''}</p></div>`;
     const el=s=>dialog.querySelector(s),field=el('input'),main=el('.kx-main'),follow=el('.kx-friends'),
       scroll=el('.kx-scroll'),message=el('.kx-notice');
     field.value=restore?.query||'';
@@ -9415,7 +9415,6 @@ const kinoExplore = (() => {
           err?.message==='acceso_trakt'?'Trakt ha rechazado el acceso.':
           err?.message==='sin_ids_tmdb'?'La lista de Trakt no incluye fichas válidas de TMDB.':
           'Tendencias no está disponible.';
-        error(text+' Puedes seguir buscando en TMDB.',false);
       }
     }
     let detail=null, committing=false;
