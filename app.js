@@ -9352,7 +9352,7 @@ const kinoExplore = (() => {
         main.append(grid(list));renderFriends();scroll.scrollTop=oldY;
       }catch(err){
         if(valid())error(err?.message==='falta_trakt_client_id'?'Falta configurar Trakt. Puedes seguir buscando en TMDB.':
-          'Tendencias no está disponible.',false);
+          'Tendencias no está disponible',false);
       }
     }
     let detail=null, committing=false;
