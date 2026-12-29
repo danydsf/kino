@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v96 · Mejora de diseño y funcionalidades de "Explorar"';
+const VER = 'v96 ·Mejoras en diseño y funcionalidades de "Explorar"';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -9297,7 +9297,7 @@ const kinoExplore = (() => {
         follow.append(grid(choices));
       }
     }
-    const headings=()=>`<div class="kx-heading"><h3>Tendencias</h3><span>${demo()?'Ejemplo':}</span></div>`;
+    const headings=()=>`<div class="kx-heading"><h3>Tendencias</h3><span>${demo()?'Ejemplo':'Semana · Trakt'}</span></div>`;
     function error(text,query){
       main.innerHTML=(query?'':headings())+`<div class="kx-msg">${E(text)} <button data-do="retry" type="button">Reintentar</button></div>`;
     }
@@ -9352,7 +9352,7 @@ const kinoExplore = (() => {
         main.append(grid(list));renderFriends();scroll.scrollTop=oldY;
       }catch(err){
         if(valid())error(err?.message==='falta_trakt_client_id'?'Falta configurar Trakt. Puedes seguir buscando en TMDB.':
-          'Tendencias no está disponible',false);
+          'Tendencias no está disponible. Puedes seguir buscando en TMDB.',false);
       }
     }
     let detail=null, committing=false;
