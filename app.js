@@ -9236,7 +9236,7 @@ const kinoExplore = (() => {
       </div>`;
     dialog.innerHTML=header+`<div class="kx-notice" role="status" hidden></div>
       <div class="kx-scroll"><div class="kx-main"></div><div class="kx-friends"></div>
-      <p class="kx-by">${demo()?'Catálogo de ejemplo · Datos ficticios':'Fichas de TMDB · Kino usa Trakt sin su aval ni certificación.'}</p></div>`;
+      <p class="kx-by">${demo()?}</p></div>`;
     const el=s=>dialog.querySelector(s),field=el('input'),main=el('.kx-main'),follow=el('.kx-friends'),
       scroll=el('.kx-scroll'),message=el('.kx-notice');
     field.value=restore?.query||'';
@@ -9297,7 +9297,7 @@ const kinoExplore = (() => {
         follow.append(grid(choices));
       }
     }
-    const headings=()=>`<div class="kx-heading"><h3>Tendencias</h3><span>${demo()?'Ejemplo':'Semana · Trakt'}</span></div>`;
+    const headings=()=>`<div class="kx-heading"><h3>Tendencias</h3><span>${demo()?}</span></div>`;
     function error(text,query){
       main.innerHTML=(query?'':headings())+`<div class="kx-msg">${E(text)} <button data-do="retry" type="button">Reintentar</button></div>`;
     }
@@ -9352,7 +9352,7 @@ const kinoExplore = (() => {
         main.append(grid(list));renderFriends();scroll.scrollTop=oldY;
       }catch(err){
         if(valid())error(err?.message==='falta_trakt_client_id'?'Falta configurar Trakt. Puedes seguir buscando en TMDB.':
-          'Tendencias no está disponible. Puedes seguir buscando en TMDB.',false);
+          'Tendencias no está disponible',false);
       }
     }
     let detail=null, committing=false;
