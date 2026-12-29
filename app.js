@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v96 · Mejoras en diseño y funcionalidad en "Explorar"';
+const VER = 'v96.1 · Mejoras de diseño y funcionalidad en "Explorar"';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -9141,10 +9141,43 @@ const kinoExplore = (() => {
       year:String((series?f.first_air_date:f.release_date)||'').slice(0,4),
       cover:path?posterUrl(path,'w342'):'',overview:typeof f.overview==='string'?f.overview:''};
   }
+  // Solo se guardan las dos listas públicas de IDs, su hora y el fin de la pausa.
+  // Los perfiles de Kino, las búsquedas y el Client ID quedan fuera de esta caché.
+  const lifetime=48*3600000;
+  let coolUntil=0;
+  const rankKey=kind=>'kino.trakt.1.'+base()+'.'+kind;
+  function readList(kind){
+    let raw;
+    try{raw=JSON.parse(localStorage.getItem(rankKey(kind)))}catch{return null}
+    if(!raw?.ids?.length||!Array.isArray(raw.ids)||raw.ids.length>20||
+        !raw.ids.every(validTmdbId)||!Number.isFinite(raw.asOf)||
+        raw.asOf>Date.now()+300000||Date.now()-raw.asOf>=lifetime)return null;
+    return {ids:raw.ids.map(Number),asOf:raw.asOf,until:raw.asOf+sixHours,stale:Date.now()-raw.asOf>=sixHours};
+  }
+  function waitUntil(){
+    try{
+      const cached=Number(localStorage.getItem(rankKey('pause')));
+      if(Number.isFinite(cached)&&cached<8.64e15)coolUntil=Math.max(coolUntil,cached);
+    }catch{}
+    return coolUntil;
+  }
+  function pause(data,res){
+    const sec=Number(data?.retryAfter || res.headers.get('Retry-After'));
+    const fromDate=Date.parse(data?.retryAt);
+    const millis=Number.isFinite(sec)&&sec>0&&sec<8e12?sec*1000:0;
+    const until=fromDate>Date.now()?fromDate:Date.now()+(millis||300000);
+    coolUntil=Math.max(waitUntil(),until);
+    try{localStorage.setItem(rankKey('pause'),String(coolUntil))}catch{}
+  }
   async function chart(kind) {
-    const saved=ranks.get(kind);
-    if(saved && saved.until>Date.now())return saved;
+    const saved=ranks.get(kind)||readList(kind);
+    const usable=saved&&Date.now()-saved.asOf<lifetime;
+    if(usable&&saved.until>Date.now())return saved;
     if(rankJobs.has(kind))return rankJobs.get(kind);
+    if(waitUntil()>Date.now()){
+      if(usable)return {...saved,stale:true};
+      throw new Error('limite_trakt');
+    }
     const job=(async()=>{
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),9000);
       try {
@@ -9152,18 +9185,25 @@ const kinoExplore = (() => {
         const res=await fetch(new URL(kind,new URL(base(),location.href)).href,{
           signal:controller.signal,credentials:'same-origin',referrerPolicy:'no-referrer'
         });
-        const data=await res.json();
-        if(!res.ok)throw new Error(data?.error||'trakt');
+        const data=await res.json().catch(()=>null);
+        if(res.status===429||data?.error==='limite_trakt'){
+          pause(data,res);
+          throw new Error('limite_trakt');
+        }
+        if(!res.ok||!data)throw new Error(data?.error||'trakt');
         if(data.source!=='trakt'||data.period!=='weekly'||data.kind!==kind||!Array.isArray(data.ids)||
-           !Number.isFinite(data.asOf)||data.asOf>Date.now()+300000||Date.now()-data.asOf>=48*3600000)throw new Error('trakt');
+           !Number.isFinite(data.asOf)||data.asOf>Date.now()+300000||Date.now()-data.asOf>=lifetime)throw new Error('trakt');
         const ids=[...new Set(data.ids.filter(validTmdbId).map(Number))].slice(0,20);
         if(!ids.length)throw new Error('trakt');
+        if(data.reason==='limite_trakt')pause(data,res);
         const stale=!!data.stale||Date.now()-data.asOf>=sixHours;
+        if(usable&&saved.asOf>data.asOf)return {...saved,stale:true};
         const value={ids,asOf:data.asOf,stale,until:stale?Date.now()+60000:data.asOf+sixHours};
         ranks.set(kind,value);
+        try{localStorage.setItem(rankKey(kind),JSON.stringify({ids,asOf:data.asOf}))}catch{}
         return value;
       } catch(err) {
-        if(saved && Date.now()-saved.asOf<48*3600000)return {...saved,stale:true};
+        if(usable&&Date.now()-saved.asOf<lifetime)return {...saved,stale:true};
         throw err;
       } finally {clearTimeout(timer)}
     })();
@@ -9236,7 +9276,7 @@ const kinoExplore = (() => {
       </div>`;
     dialog.innerHTML=header+`<div class="kx-notice" role="status" hidden></div>
       <div class="kx-scroll"><div class="kx-main"></div><div class="kx-friends"></div>
-      <p class="kx-by">${demo()?'Catálogo de ejemplo · Datos ficticios':''}</p></div>`;
+      <p class="kx-by">${demo()?'Catálogo de ejemplo · Datos ficticios':'Fichas de TMDB · Kino usa Trakt sin su aval ni certificación.'}</p></div>`;
     const el=s=>dialog.querySelector(s),field=el('input'),main=el('.kx-main'),follow=el('.kx-friends'),
       scroll=el('.kx-scroll'),message=el('.kx-notice');
     field.value=restore?.query||'';
@@ -9351,8 +9391,31 @@ const kinoExplore = (() => {
         if(rank?.stale)main.insertAdjacentHTML('beforeend','<small>Última lista disponible · '+new Date(rank.asOf).toLocaleString('es-ES')+'</small>');
         main.append(grid(list));renderFriends();scroll.scrollTop=oldY;
       }catch(err){
-        if(valid())error(err?.message==='falta_trakt_client_id'?'Falta configurar Trakt. Puedes seguir buscando en TMDB.':
-          'Tendencias no está disponible',false);
+        if(!valid())return;
+        if(err?.message==='limite_trakt'){
+          main.innerHTML=headings()+'<div class="kx-msg" role="status"></div>';
+          const msg=main.querySelector('.kx-msg');
+          function ready(){
+            if(!valid())return;
+            const ms=waitUntil()-Date.now();
+            if(ms<=0){
+              msg.innerHTML='Ya puedes volver a consultar Trakt. <button data-do="retry" type="button">Reintentar</button>';
+              return;
+            }
+            const until=new Date(Date.now()+ms);
+            const time=until.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+            const day=until.toDateString()===new Date().toDateString()?'':' del '+until.toLocaleDateString('es-ES');
+            msg.textContent='Trakt ha limitado las consultas. Podrás reintentarlo a las '+time+day+'. Puedes seguir buscando en TMDB.';
+            timer=setTimeout(ready,Math.min(ms+100,2147483000));
+          }
+          ready();
+          return;
+        }
+        const text=err?.message==='falta_trakt_client_id'?'Falta configurar Trakt.':
+          err?.message==='acceso_trakt'?'Trakt ha rechazado el acceso.':
+          err?.message==='sin_ids_tmdb'?'La lista de Trakt no incluye fichas válidas de TMDB.':
+          'Tendencias no está disponible.';
+        error(text+' Puedes seguir buscando en TMDB.',false);
       }
     }
     let detail=null, committing=false;
@@ -11434,7 +11497,23 @@ const kinoShare = (() => {
             return lostPoint;
         }
     };
-    
+    //---------------------------------------------------------------------
+    // QRCode for JavaScript
+    //
+    // Copyright (c) 2009 Kazuhiko Arase
+    //
+    // URL: http://www.d-project.com/
+    //
+    // Licensed under the MIT license:
+    //   http://www.opensource.org/licenses/mit-license.php
+    //
+    // The word "QR Code" is registered trademark of
+    // DENSO WAVE INCORPORATED
+    //   http://www.denso-wave.com/qrcode/faqpatent-e.html
+    //
+    //---------------------------------------------------------------------
+    // Modified to work in node for this project (and some refactoring)
+    //---------------------------------------------------------------------
     function QRCode(typeNumber, errorCorrectLevel) {
     	this.typeNumber = typeNumber;
     	this.errorCorrectLevel = errorCorrectLevel;
