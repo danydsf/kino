@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v96.1 · Mejoras de diseño y funcionalidad en "Explorar"';
+const VER = 'v96.2 · Mejoras de rendimiento';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -579,11 +579,38 @@ const matchesSharedTitle = (x,item) =>
   x.tmdbId && item.tmdbId
     ? (x.type || 'm') === item.type && String(x.tmdbId) === String(item.tmdbId)
     : isSameTitle(x, item);
-const findMyMatch = item => {
-  const match=D.find(x=>matchesSharedTitle(x,item));
+function makeLibraryLookup() {
+  const exact=new Map(), legacy=new Set();
+  let titled;
+  const byName=x=>(x.type||'m')+'|'+normTitleOnly(x.title);
+  const byId=x=>(x.type||'m')+'|'+x.tmdbId;
+  function put(map,key,x) {
+    if (!map.has(key)) map.set(key,[]);
+    map.get(key).push(x);
+  }
+  for (const x of D) {
+    if (x.tmdbId) put(exact,byId(x),x);
+    else legacy.add(byName(x));
+  }
+  return (item,preferId=false)=>{
+    if (!item.tmdbId) {
+      if (!titled) {
+        titled=new Map();
+        for (const x of D) put(titled,byName(x),x);
+      }
+      return findMyMatch(item,titled.get(byName(item))||[]);
+    }
+    const rows=exact.get(byId(item))||[];
+    if (preferId && rows.length && catalogKey(item)) return rows[0];
+    // Si conviven filas antiguas y actuales, respetar el orden de la biblioteca.
+    return findMyMatch(item,legacy.size && legacy.has(byName(item))?D:rows);
+  };
+}
+const findMyMatch = (item,pool=D) => {
+  const match=pool.find(x=>matchesSharedTitle(x,item));
   if (match && item.type==='m' && match.st==='p') {
     // Si hay entradas antiguas duplicadas, la nota guardada tiene prioridad.
-    return D.find(x=>isFinished(x) && matchesSharedTitle(x,item) && statScore(x)!=null) || match;
+    return pool.find(x=>isFinished(x) && matchesSharedTitle(x,item) && statScore(x)!=null) || match;
   }
   return match || null;
 };
@@ -1682,8 +1709,8 @@ function removablePending(item,mine) {
   return eligible && matchesSharedTitle(mine,item) &&
     !D.some(x=>x!==mine && (String(x.id)===String(mine.id) || matchesSharedTitle(x,item)));
 }
-function marker(item,action,cls='',id='') {
-  const {status,mine}=getMyCompareMeta(item);
+function marker(item,action,cls='',id='',comparison=getMyCompareMeta(item)) {
+  const {status,mine}=comparison;
   const added=status==='p', watching=status==='w';
   const canUndo=added && removablePending(item,mine);
   const label=!mine?'Guardar en Pendientes':canUndo?'Quitar de Pendientes':added?'En Pendientes':watching?'Viendo':'Vista';
@@ -1762,16 +1789,16 @@ function newsFace(user) {
   return `<span class="kn-face" aria-hidden="true" style="background:${userGrad(user)}">${userInitial(user)}</span>`;
 }
 function newsPoster(x) {
-  return `<span class="kn-poster" aria-hidden="true"><span>${E(x.title.slice(0,1))}</span>${x.cover?`<img loading="lazy" decoding="async" src="${E(x.cover)}" alt="" onerror="this.remove()">`:''}</span>`;
+  return `<span class="kn-poster" aria-hidden="true"><span>${E(x.title.slice(0,1))}</span>${x.cover?`<img loading="lazy" decoding="async" ${shelfPoster(x.cover)} alt="" onerror="this.remove()">`:''}</span>`;
 }
 function newsPerson(i) {
   const {user}=news.items[i];
   return `<button type="button" class="kn-person" aria-label="Ver perfil de @${E(user.handle)}" onclick="openNewsProfile(${i})">${newsFace(user)}<span>${E(user.name)}</span></button>`;
 }
 function newsMark(i,detail=false) {
-  const x=news.items[i].item, {status}=getMyCompareMeta(x);
+  const x=news.items[i].item, comparison=getMyCompareMeta(x), {status}=comparison;
   if (!['p','none'].includes(status)) return `<span class="kn-status">${knCheck}${status==='w'?'Viendo':'Vista'}</span>`;
-  return marker(x,'saveNewsTitle(newsRow('+i+'),this)','news-save',detail?'kn-detail-save':'');
+  return marker(x,'saveNewsTitle(newsRow('+i+'),this)','news-save',detail?'kn-detail-save':'',comparison);
 }
 function newsCard(g) {
   const x=news.items[g.card].item, many=g.members.length>1, episodes=g.chapters.length;
@@ -2182,8 +2209,7 @@ function friendProfileStatus() {
 }
 
 
-function getMyCompareMeta(item) {
-  let mine = findMyMatch(item);
+function getMyCompareMeta(item,mine=findMyMatch(item)) {
   if (!mine) return { status: 'none', mine: null, myScore: null, label: 'No está en tu lista', shortLabel: '', cls: '' };
   if (mine.st === 'p') return { status: 'p', mine, myScore: null, label: 'En tus Pendientes', shortLabel: 'Pendiente', cls: 'p' };
   if (mine.st === 'w') return { status: 'w', mine, myScore: null, label: 'La estás viendo', shortLabel: 'Viendo', cls: 'w' };
@@ -2192,10 +2218,10 @@ function getMyCompareMeta(item) {
   return { status: 'v', mine, myScore: null, label: 'Vista (sin nota)', shortLabel: 'Vista', cls: 'v' };
 }
 
-function buildFriendCardsHtml() {
-  if (!friendView) return '';
+function paintFriendCards(host) {
+  stopListWork();
   const status = friendProfileStatus();
-  if (status) return status;
+  if (status) {host.innerHTML=status;return;}
   const pending = friendView.tab === 'pending';
   const list = activeFriendList();
   let qLow = String(list.q || '').trim().toLowerCase();
@@ -2203,44 +2229,46 @@ function buildFriendCardsHtml() {
     platformMatches(x) && yearMatches(x.year,list.year) &&
     (list.type === 'all' || x.type === list.type) &&
     (!list.genre || mainGenre(x).toLowerCase() === list.genre.toLowerCase()) &&
-    (!qLow || [x.title, x.dir, x.cast, genreText(x), x.year].join(' ').toLowerCase().includes(qLow))
+    (!qLow || shelfText(x).includes(qLow))
   );
   let sKey = list.sort || 'new';
+  const sortScores=(sKey==='top'||sKey==='bot')?new Map(L.map(item=>[item,sc(item)])):null;
   L.sort(
-    sKey === 'top' ? (a, b) => (sc(b) ?? -1) - (sc(a) ?? -1) || (a.ro ?? 1e9) - (b.ro ?? 1e9) || b.t - a.t :
-    sKey === 'bot' ? (a, b) => (sc(a) ?? 99) - (sc(b) ?? 99) || a.title.localeCompare(b.title, 'es') :
+    sKey === 'top' ? (a, b) => (sortScores.get(b) ?? -1) - (sortScores.get(a) ?? -1) || (a.ro ?? 1e9) - (b.ro ?? 1e9) || b.t - a.t :
+    sKey === 'bot' ? (a, b) => (sortScores.get(a) ?? 99) - (sortScores.get(b) ?? 99) || a.title.localeCompare(b.title, 'es') :
     sKey === 'az'  ? (a, b) => a.title.localeCompare(b.title, 'es') :
     (a, b) => (b.t || 0) - (a.t || 0)
   );
 
   updateShelfMeta(L.length,list.items.length);
   if (!L.length) {
-    if (list.platform && platformScan?.scope===list) return '<p class="em">Buscando títulos disponibles…</p>';
+    if (list.platform && platformScan?.scope===list) {host.innerHTML='<p class="em">Buscando títulos disponibles…</p>';return;}
     const empty = isFriendWatching() ? 'no está viendo ninguna serie.' : pending ? 'no tiene películas ni series pendientes.' : 'todavía no tiene títulos terminados y puntuados en su biblioteca sincronizada.';
-    return `<p class="em">${list.items.length ? 'No hay títulos con esos filtros.' : `@${E(friendView.user.handle)} ${empty}`}</p>`;
+    return host.innerHTML=`<p class="em">${list.items.length ? 'No hay títulos con esos filtros.' : `@${E(friendView.user.handle)} ${empty}`}</p>`;
   }
 
-  if (isFriendWatching()) return watchingCards(L);
-  return `<div class="g">${L.map(x => {
-    let cmp = getMyCompareMeta(x);
+  const lookup=makeLibraryLookup();
+  if (isFriendWatching()) return paintRows(host,L,rows=>watchingCards(rows,lookup),'fp-series');
+  paintRows(host,L,rows=>rows.map(x => {
+    const cmp = getMyCompareMeta(x,lookup(x));
     if (pending) {
       return `<article class="cd fp-pending" data-id="${E(x.id)}">
         <button type="button" class="fp-open" onclick="openFriendItem(this.parentElement.dataset.id)">
-          <span class="cv">${cov(x)}${x.type === 's' ? '<i class="tg">Serie</i>' : ''}</span>
+          <span class="cv">${cov(x,true)}${x.type === 's' ? '<i class="tg">Serie</i>' : ''}</span>
           <span class="ti">${E(x.title)}</span>
           <span class="su">${E([x.dir, x.year].filter(Boolean).join(' · '))}</span>
         </button>
-        ${marker(x,'addFriendItemToPending(this.parentElement.dataset.id,this)','fp-save')}
+        ${marker(x,'addFriendItemToPending(this.parentElement.dataset.id,this)','fp-save','',cmp)}
       </article>`;
     }
     let cmpHtml = cmp.shortLabel ? `<span class="fp-cmp ${cmp.cls}">${E(cmp.shortLabel)}</span>` : '';
-    return `<div class="cd" role="button" tabindex="0" data-id="${E(String(x.id))}" onclick="openFriendItem(this.dataset.id)"><div class="cv">${cov(x)}<b class="bd">${fm(sc(x))}</b>${x.type == 's' ? '<i class="tg">Serie</i>' : ''}</div><p class="ti">${E(x.title)}</p><p class="su">${E([x.dir, x.year].filter(Boolean).join(' · '))}</p>${cmpHtml}</div>`;
-  }).join('')}</div>`;
+    return `<div class="cd" role="button" tabindex="0" data-id="${E(String(x.id))}" onclick="openFriendItem(this.dataset.id)"><div class="cv">${cov(x,true)}<b class="bd">${fm(sc(x))}</b>${x.type == 's' ? '<i class="tg">Serie</i>' : ''}</div><p class="ti">${E(x.title)}</p><p class="su">${E([x.dir, x.year].filter(Boolean).join(' · '))}</p>${cmpHtml}</div>`;
+  }).join(''),'g');
 }
 
 function renderFriendGridOnly() {
   let el = document.getElementById('fp-list');
-  if (el && shelfKey() && tab==='fp') el.innerHTML = buildFriendCardsHtml();
+  if (el && shelfKey() && tab==='fp') paintFriendCards(el);
 }
 
 function renderFriendStatsHtml(items, u) {
@@ -2335,16 +2363,16 @@ function friendProgress(x) {
     <span>${line}</span>
   </span>`;
 }
-function watchingCards(items) {
-  return `<div class="fp-series">${items.map(x=>{
+function watchingCards(items,lookup) {
+  return items.map(x=>{
     const {seasons}=seriesCount(x);
     const meta=[x.year,seasons?seasons+(seasons===1?' temporada':' temporadas'):''].filter(Boolean).join(' · ');
-    const {status}=getMyCompareMeta(x);
+    const cmp=getMyCompareMeta(x,lookup(x)), {status}=cmp;
     const canMark=status==='none' || status==='p';
     const own=status==='w'?'También la estás viendo':status==='p'?'En tus pendientes':status==='none'?'':'Ya la has visto';
     return `<article class="fp-show" data-id="${E(x.id)}">
       <button type="button" class="fp-enter" onclick="openFriendItem(this.parentElement.dataset.id)">
-        <span class="cv">${cov(x)}</span>
+        <span class="cv">${cov(x,true)}</span>
         <span class="fp-facts">
           <b>${E(x.title)}</b>
           ${meta?`<span class="fp-metadata">${E(meta)}</span>`:''}
@@ -2353,9 +2381,9 @@ function watchingCards(items) {
         </span>
         ${canMark?'':`<span class="fp-arrow" aria-hidden="true">${knArrow}</span>`}
       </button>
-      ${canMark?marker(x,'addFriendItemToPending(this.parentElement.dataset.id,this)','fp-save'):''}
+      ${canMark?marker(x,'addFriendItemToPending(this.parentElement.dataset.id,this)','fp-save','',cmp):''}
     </article>`;
-  }).join('')}</div>`;
+  }).join('');
 }
 
 
@@ -3314,8 +3342,14 @@ const n = v => {
   let x = parseFloat(v);
   return isNaN(x) ? null : Math.min(10, Math.max(0, x));
 };
-const cov = x => x.cover
-  ? `<img src="${E(x.cover)}" alt="">`
+function shelfPoster(url) {
+  const match=String(url).match(/^https:\/\/image\.tmdb\.org\/t\/p\/(?:w500|w780|original)(\/[\w.-]+\.(?:png|jpe?g|webp))$/i);
+  if (!match) return 'src="'+E(url)+'"';
+  const base='https://image.tmdb.org/t/p/', path=match[1];
+  return `src="${base}w342${path}" srcset="${base}w185${path} 185w, ${base}w342${path} 342w, ${base}w500${path} 500w" sizes="(max-width: 440px) 46vw, 190px"`;
+}
+const cov = (x,thumbnail=false) => x.cover
+  ? thumbnail ? `<img loading="lazy" decoding="async" ${shelfPoster(x.cover)} alt="">` : `<img src="${E(x.cover)}" alt="">`
   : `<div class="ph" style="background:linear-gradient(145deg,hsl(240,3%,${30 + x.id * 37 % 18}%),hsl(240,4%,${14 + x.id * 37 % 10}%))"><span>${E(x.title.slice(0, 1))}</span></div>`;
 
 const mainGenre = x => genreText(x).split(',')[0].trim();
@@ -3622,7 +3656,7 @@ function clearTrailerWarmup() {
 }
 
 function allowWarmup() {
-  return !ed && curUser && !document.hidden && navigator.onLine &&
+  return !ed && curUser && ownTab() && !document.hidden && !$('#kx') && navigator.onLine &&
     !navigator.connection?.saveData && !/2g/.test(navigator.connection?.effectiveType || '');
 }
 
@@ -5194,12 +5228,89 @@ function shelfControls(friend=false) {
   </div>`;
 }
 
+let nextPage=null, searchFrame=0;
+function stopListWork() {
+  cancelAnimationFrame(searchFrame);
+  searchFrame=0;
+  nextPage?.disconnect();
+  nextPage=null;
+}
+
+// El recuento y los filtros se calculan sobre la lista completa. No se conserva
+// ninguna lista ajena al cambiar de vista. El botón funciona también sin observador.
+function paintRows(host, list, draw, className, prefix='', pageSize=innerWidth<700?16:36) {
+  stopListWork();
+  const scope=shelfKey(), owner=curUser.id;
+  const previous=host.querySelector('[data-kino-rows]');
+  const keep=previous && previous.kinoScope===scope && previous.kinoOwner===owner && scrollY>innerHeight;
+  const initial=keep?Math.max(pageSize,previous.childElementCount):pageSize;
+  const count=Math.min(initial,list.length);
+  const html=draw(list.slice(0,count),0);
+  const markup=prefix+'<div class="'+className+'" data-kino-rows>'+html+'</div>';
+  if (!previous || previous.kinoOwner!==owner || previous.kinoScope!==scope ||
+      previous.kinoMarkup!==markup || previous.childElementCount!==count) {
+    host.innerHTML=markup;
+  } else host.querySelector('[data-kino-more]')?.remove();
+  const box=host.querySelector('[data-kino-rows]');
+  box.kinoScope=scope;
+  box.kinoOwner=owner;
+  // Solo se compara el primer bloque para no duplicar bibliotecas en memoria.
+  box.kinoMarkup=count<=pageSize && markup.length<100000 && className!=='ks-people-list'?markup:null;
+  if (count===list.length) return;
+  let shown=count;
+  const more=document.createElement('button');
+  more.type='button';
+  more.className='sm';
+  more.dataset.kinoMore='';
+  more.textContent='Ver más';
+  more.style.cssText='display:block;margin:20px auto;min-height:44px';
+  host.append(more);
+  const observer=typeof IntersectionObserver==='function'
+    ? new IntersectionObserver(entries=>{
+        if (entries.some(x=>x.isIntersecting) && document.activeElement!==more) append(false);
+      },{rootMargin:'0px 0px 750px 0px'}) : null;
+  nextPage=observer;
+  function append(manual) {
+    if (!more.isConnected || curUser?.id!==owner || shelfKey()!==scope || observer!==nextPage) return;
+    observer?.unobserve(more);
+    const start=shown;
+    shown=Math.min(start+pageSize,list.length);
+    box.insertAdjacentHTML('beforeend',draw(list.slice(start,shown),start));
+    box.kinoMarkup=null;
+    if (manual) {
+      const first=box.children[start];
+      const focus=first.matches('button,[tabindex]')?first:first.querySelector('summary,button,[tabindex]');
+      focus?.focus({preventScroll:true});
+    }
+    if (shown<list.length) observer?.observe(more);
+    else {more.remove();observer?.disconnect();nextPage=null;}
+  }
+  more.onclick=()=>append(true);
+  observer?.observe(more);
+}
+
+// La clave incluye los campos editables. Una ficha modificada nunca reutiliza el texto anterior.
+const shelfTextCache=new WeakMap();
+function shelfText(item) {
+  const prior=shelfTextCache.get(item);
+  if (prior && prior.title===item.title && prior.dir===item.dir &&
+      prior.cast===item.cast && prior.genre===item.genre && prior.year===item.year && prior.type===item.type) return prior.text;
+  const {title,dir,cast,genre,year,type}=item;
+  const text=[title,dir,cast,genreText(item),year].join(' ').toLowerCase();
+  if (typeof cast!=='object') shelfTextCache.set(item,{title,dir,cast,genre,year,type,text});
+  return text;
+}
+
 function searchShelf(value) {
   const scope=shelfKey();
   if (!scope) return;
   if (tab==='fp') scope.q=value;
   else q=value.toLowerCase();
-  refreshShelfResults();
+  cancelAnimationFrame(searchFrame);
+  searchFrame=requestAnimationFrame(()=>{
+    searchFrame=0;
+    if (scope===shelfKey()) refreshShelfResults();
+  });
 }
 
 function chipTap(key) {
@@ -5882,12 +5993,13 @@ function refreshShelfResults() {
   if (!shelfKey()) return;
   if (tab==='fp') renderFriendGridOnly();
   else {
-    $('#v').innerHTML=BN()+LS();
+    paintOwnShelf();
     scheduleTrailerWarmup();
   }
 }
 
 function R() {
+  stopListWork();
   kinoShare.refresh();
   kinoExplore.refreshAccess();
   if (tab!=='news' || !curUser) {
@@ -5953,7 +6065,7 @@ const seriesProgressBadge = x => {
   return tot > 0 ? `<i class="tg">${done}/${tot} ep.</i>` : '<i class="tg">Viendo</i>';
 };
 
-function LS() {
+function paintOwnShelf() {
   let effType = tab == 'w' ? 's' : f;
   let curSort = sortBy[effType] || 'new';
   sort = curSort;
@@ -5963,12 +6075,13 @@ function LS() {
     (effType == 'all' || x.type == effType) &&
     (!gf || mainGenre(x).toLowerCase() === gf.toLowerCase()) &&
     yearMatches(x.year,yf) &&
-    (!q || [x.title, x.dir, x.cast, genreText(x), x.year].join(' ').toLowerCase().includes(q))
+    (!q || shelfText(x).includes(q))
   );
 
+  const sortScores=(curSort==='top'||curSort==='bot')?new Map(L.map(item=>[item,sc(item)])):null;
   L.sort(
-    curSort == 'top' ? (a, b) => (sc(b) ?? -1) - (sc(a) ?? -1) || (a.ro ?? 1e9) - (b.ro ?? 1e9) || b.t - a.t :
-    curSort == 'bot' ? (a, b) => (sc(a) ?? 99) - (sc(b) ?? 99) || a.title.localeCompare(b.title, 'es') :
+    curSort == 'top' ? (a, b) => (sortScores.get(b) ?? -1) - (sortScores.get(a) ?? -1) || (a.ro ?? 1e9) - (b.ro ?? 1e9) || b.t - a.t :
+    curSort == 'bot' ? (a, b) => (sortScores.get(a) ?? 99) - (sortScores.get(b) ?? 99) || a.title.localeCompare(b.title, 'es') :
     curSort == 'az'  ? (a, b) => a.title.localeCompare(b.title, 'es') :
     (a, b) => b.t - a.t
   );
@@ -5983,9 +6096,16 @@ function LS() {
   if (q || yf || gf || (tab!=='w' && f!=='all' && D.some(matchTab))) emptyMsg='No hay títulos que coincidan con los filtros seleccionados.';
   if (currentPlatform()) emptyMsg = platformScan?.scope === tab ? 'Buscando títulos disponibles…' :
     'No hay títulos que coincidan con los filtros seleccionados.';
-  return migCard + (L.length
-    ? `<div class="g">${L.map(x => `<div class="cd" role="button" tabindex="0" data-tr-id="${x.id}" onpointerenter="hoverTrailer(${x.id})" onpointerleave="leaveTrailer()" onpointerdown="prewarmTrailer(${x.id})" onclick="op(${x.id})"><div class="cv">${cov(x)}${sc(x) != null ? `<b class="bd">${fm(sc(x))}</b>` : ''}${seriesProgressBadge(x)}</div><p class="ti">${E(x.title)}</p><p class="su">${E([x.dir, x.year].filter(Boolean).join(' · '))}</p></div>`).join('')}</div>`
-    : `<p class="em">${emptyMsg}</p>`);
+  const host=$('#v'), prefix=BN()+migCard;
+  if (!L.length) {
+    stopListWork();
+    host.innerHTML=prefix+`<p class="em">${emptyMsg}</p>`;
+    return;
+  }
+  paintRows(host,L,rows=>rows.map(x=>{
+    const score=sc(x);
+    return `<div class="cd" role="button" tabindex="0" data-tr-id="${x.id}" onpointerenter="if(event.pointerType!=='touch')hoverTrailer(${x.id})" onpointerleave="leaveTrailer()" onpointerdown="if(event.pointerType!=='touch')prewarmTrailer(${x.id})" onclick="op(${x.id})"><div class="cv">${cov(x,true)}${score != null ? `<b class="bd">${fm(score)}</b>` : ''}${seriesProgressBadge(x)}</div><p class="ti">${E(x.title)}</p><p class="su">${E([x.dir, x.year].filter(Boolean).join(' · '))}</p></div>`;
+  }).join(''),'g',prefix);
 }
 
 const isFinished = x => x.st != 'p' && x.st != 'w';
@@ -6020,7 +6140,7 @@ const statRange=d=>d===null?'Sin año':`${d}–${d+9}`;
 const statPercent=(n,total)=>total?(n*100/total).toLocaleString('es-ES',{maximumFractionDigits:1})+' %':'–';
 const statArrow=(direction='right')=>shelfIcon(direction==='left'?'<path d="m15 6-6 6 6 6"/>':'<path d="m9 6 6 6-6 6"/>',17);
 
-function releaseStats(items) {
+function releaseStats(items,summaryOnly=false) {
   const groups=new Map();
   for (const x of items) {
     if (!isFinished(x)) continue;
@@ -6040,6 +6160,7 @@ function releaseStats(items) {
   const total=rows.reduce((sum,g)=>sum+g.items.length,0);
   for (const g of rows) {
     g.size=g.items.length;
+    if (summaryOnly) continue;
     g.rated=statRank(g.items);
     g.mean=statMean(g.rated);
     g.pct=total?g.size*100/total:0;
@@ -6050,10 +6171,10 @@ function releaseStats(items) {
     const peak=Math.max(...candidates.map(g=>g[prop]));
     return candidates.filter(g=>Math.abs(g[prop]-peak)<1e-10);
   };
-  return {total,rows,most:winners('size'),favorite:winners('mean')};
+  return {total,rows,most:winners('size'),favorite:summaryOnly?[]:winners('mean')};
 }
 
-function statPeople(items,kind) {
+function statPeople(items,kind,topOnly=false) {
   const names=new Map();
   for (const item of items) {
     const people=kind==='d'?String(item.dir||'').split('/').map(n=>({n})):
@@ -6061,32 +6182,44 @@ function statPeople(items,kind) {
     const seen=new Set();
     for (const credit of people) {
       const name=String(credit?.n||'').trim();
-      const key=name.toLocaleLowerCase('es');
+      const key=name.toLowerCase();
       if (!key || seen.has(key)) continue;
       seen.add(key);
-      if (!names.has(key)) names.set(key,{name,items:[],roles:[],p:0,c:0});
+      if (!names.has(key)) names.set(key,{name,count:0,items:topOnly?null:[],roles:topOnly?null:[],p:0,c:0});
       const entry=names.get(key);
-      entry.items.push(item);
-      entry.roles.push(credit.r);
+      entry.count++;
+      if (topOnly) {
+        if (!entry.sample && /^\d+$/.test(item.tmdbId||'')) entry.sample=item;
+      } else {
+        entry.items.push(item);
+        entry.roles.push(credit.r);
+      }
       if (credit.r==='p') entry.p++;
       if (credit.r==='c') entry.c++;
     }
   }
-  return [...names.values()].sort((a,b)=>b.items.length-a.items.length ||
-    (3*b.p+b.c)-(3*a.p+a.c) || a.name.localeCompare(b.name,'es'));
+  const compare=(a,b)=>b.count-a.count ||
+    (3*b.p+b.c)-(3*a.p+a.c) || a.name.localeCompare(b.name,'es');
+  if (topOnly) {
+    let best;
+    for (const person of names.values()) if (!best || compare(person,best)<0) best=person;
+    return best;
+  }
+  return [...names.values()].sort(compare);
 }
 
 // Comprobar la identidad en los créditos de un título conocido. Conservar
 // solo las rutas de imágenes en memoria, compartiendo peticiones simultáneas.
 const statCreditCache=new Map();
-function statCredits(item) {
+function statCredits(item,detail=null) {
   const type=item.type==='s'?'tv':'movie';
   const id=String(item.tmdbId||'');
   if (!/^\d+$/.test(id) || !navigator.onLine) return Promise.resolve(null);
   const key=type+'/'+id;
   if (statCreditCache.has(key)) return statCreditCache.get(key);
-  const job=catalogueRequest(key+'?language=es-ES&append_to_response=credits').then(data=>{
-    if (!data || String(data.id)!==id || !data.credits) return null;
+  const source=detail ? Promise.resolve(detail) : catalogueRequest(key+'?language=es-ES&append_to_response=credits');
+  const job=source.then(data=>{
+    if (!isCatalogDetail(data,type,id) || !data.credits) return null;
     const lookup=people=>{
       const map=new Map();
       for (const p of people||[]) {
@@ -6108,7 +6241,7 @@ function statCredits(item) {
 async function statPortrait(person,kind) {
   const holder=$('#ks-face-'+kind);
   if (!holder || !person || !navigator.onLine) return;
-  const title=person.items.find(x=>/^\d+$/.test(x.tmdbId||''));
+  const title=person.sample;
   if (!title) return;
   const credits=await statCredits(title);
   const path=credits?.[kind].get(person.name.toLocaleLowerCase('es'));
@@ -6180,6 +6313,7 @@ function statGo(page) {
 }
 function statPaint() {
   if (!statsView || statsView.owner!==statsOwner() || !$('#ks')) return;
+  stopListWork();
   const {page}=statsView;
   const other=tab==='fp';
   const items=statItems();
@@ -6190,26 +6324,31 @@ function statPaint() {
   const home=page==='home';
   const head=$('#ks-head');
   const out=$('#ks-content');
+  historyPeople.delete(out);
   if (head.dataset.page!==page) {
     head.dataset.page=page;
     head.innerHTML=home?(other?'':`<div class="k-stat-head"><h1 style="margin:0">Estadísticas</h1>${topUserBar()}</div>`):
       `<div class="k-stat-head"><button type="button" class="ks-back" onclick="statGo('home')">${statArrow('left')}Estadísticas</button>${other?'':topUserBar()}</div><h2 class="ks-heading">${titles[page]}</h2>`;
   }
   if (home) {
-    const dir=statPeople(finished,'d')[0], actor=statPeople(finished,'a')[0];
+    const dir=statPeople(finished,'d',true), actor=statPeople(finished,'a',true);
     out.innerHTML=statOverview(items,finished,ranked,dir,actor,other);
     statPortrait(dir,'d');statPortrait(actor,'a');
   } else if (page==='decades') out.innerHTML=statDecades(statsView.chart,other);
   else if (page==='rated') out.innerHTML=statRanking(ranked,other);
-  else if (page==='actors' || page==='directors') out.innerHTML=statHistory(finished,page==='actors'?'a':'d');
-  else out.innerHTML=statGrid(items.filter(x=>x.st===(page==='pending'?'p':'w')).sort((a,b)=>b.t-a.t));
+  else if (page==='actors' || page==='directors') statHistory(out,finished,page==='actors'?'a':'d');
+  else {
+    const rows=items.filter(x=>x.st===(page==='pending'?'p':'w')).sort((a,b)=>b.t-a.t);
+    if (!rows.length) out.innerHTML=statGrid(rows);
+    else paintRows(out,rows,part=>part.map(statTile).join(''),'ks-grid','',36);
+  }
 }
 
 function statCover(x) {
   const initial=E(String(x.title||'').trim().slice(0,1));
   const score=statScore(x);
   return `<span class="ks-art"><span aria-hidden="true">${initial}</span>
-    ${x.cover?`<img loading="lazy" decoding="async" alt="" src="${E(x.cover)}" onerror="this.remove()">`:''}
+    ${x.cover?`<img loading="lazy" decoding="async" alt="" ${shelfPoster(x.cover)} onerror="this.remove()">`:''}
     ${score==null?'':`<b>${fm(score)}</b>`}</span>`;
 }
 function statTile(x) {
@@ -6229,7 +6368,7 @@ function statPersonRow(person,kind) {
   return `<button type="button" class="ks-person" onclick="statGo('${kind==='d'?'directors':'actors'}')">
     <span class="ks-face" id="ks-face-${kind}" aria-hidden="true">${E(initials)}</span>
     <span class="ks-who"><b>${E(person.name)}</b><small>${kind==='d'?'Director':'Actor'}</small></span>
-    <span class="ks-number">${statTitles(person.items.length)}</span>${statArrow()}
+    <span class="ks-number">${statTitles(person.count)}</span>${statArrow()}
   </button>`;
 }
 function statOverview(items,finished,ranked,dir,actor,other) {
@@ -6245,7 +6384,7 @@ function statOverview(items,finished,ranked,dir,actor,other) {
     total('Pendientes',items.filter(x=>x.st==='p').length,'pending');
     total('Viendo',items.filter(x=>x.st==='w').length,'watching');
   }
-  const stats=releaseStats(finished);
+  const stats=releaseStats(finished,true);
   const most=stats.most;
   const lead=most.length===1 ? `${statRange(most[0].key)} · ${statTitles(most[0].size)}`:
     most.length?`${statNumber(stats.rows.filter(g=>g.key!==null).length,'década','décadas')} · ${statTitles(stats.total)}`:'Sin fechas de estreno';
@@ -6265,25 +6404,38 @@ function statRanking(list,other) {
   if (!list.length) return '<p class="ks-empty">Todavía no hay valoraciones de este tipo.</p>';
   const ties=new Map();
   for (const item of list) ties.set(statScore(item),(ties.get(statScore(item))||0)+1);
+  const lookup=other?makeLibraryLookup():null;
   const drag=!other && statsView.type==='all';
   return `<div class="ks-sub">${statTitles(list.length)} · Nota media ${fm(statMean(list))}</div>`+
     (drag && [...ties.values()].some(n=>n>1)?'<p class="ks-hint">Mantén pulsado un título para ordenar los empates.</p>':'')+
     list.map((item,i)=>{
-      const cmp=other?getMyCompareMeta(item):null, score=statScore(item);
+      const cmp=other?getMyCompareMeta(item,lookup(item)):null, score=statScore(item);
       const tied=drag && ties.get(score)>1;
       return `<button type="button" class="ro ks-rank${tied?' rt':''}" data-id="${E(item.id)}" ${tied?`data-t="1" data-s="${score}"`:''} onclick="openStatTitle(this)">
         <span>${i+1}</span><span>${E(item.title)}${cmp?.shortLabel?` <span class="fp-cmp inline ${cmp.cls}">${E(cmp.shortLabel)}</span>`:''}</span><b>${fm(score)}</b></button>`;
     }).join('');
 }
-function statHistory(items,kind) {
+const historyPeople=new WeakMap();
+function statHistory(out,items,kind) {
   const people=statPeople(items,kind);
-  return people.map(({name,items,roles,p,c})=>{
+  historyPeople.set(out,people);
+  if (!people.length) {
+    out.innerHTML='<p class="ks-empty">Todavía no hay datos para esta selección.</p>';
+    return;
+  }
+  paintRows(out,people,(group,offset)=>group.map(({name,items,p,c},i)=>{
     const mean=statMean(items);
-    return `<details class="ks-history"><summary><span>${E(name)}${p||c?`<small>${p} prot. · ${c} co-prot.</small>`:''}</span>
-      <span>${statTitles(items.length)}${mean==null?'':`<small>Media ${fm(mean)}</small>`}</span>${statArrow()}</summary>
-      ${items.map((item,i)=>`<button type="button" class="ks-film" data-id="${E(item.id)}" onclick="openStatTitle(this)">
-        <span>${E(item.title)}${RL[roles[i]]?` · ${E(RL[roles[i]])}`:''}</span><b>${fm(statScore(item))}</b></button>`).join('')}</details>`;
-  }).join('') || '<p class="ks-empty">Todavía no hay datos para esta selección.</p>';
+    return `<details class="ks-history" data-index="${offset+i}" ontoggle="expandFilmography(this)"><summary><span>${E(name)}${p||c?`<small>${p} prot. · ${c} co-prot.</small>`:''}</span>
+      <span>${statTitles(items.length)}${mean==null?'':`<small>Media ${fm(mean)}</small>`}</span>${statArrow()}</summary></details>`;
+  }).join(''),'ks-people-list','',60);
+}
+function expandFilmography(row) {
+  if (!row.open || !row.isConnected || row.childElementCount>1 || statsView?.owner!==statsOwner()) return;
+  const person=historyPeople.get(row.closest('#ks-content'))?.[row.dataset.index];
+  if (!person) return;
+  const {items,roles}=person;
+  row.insertAdjacentHTML('beforeend',items.map((item,i)=>`<button type="button" class="ks-film" data-id="${E(item.id)}" onclick="openStatTitle(this)">
+        <span>${E(item.title)}${RL[roles[i]]?` · ${E(RL[roles[i]])}`:''}</span><b>${fm(statScore(item))}</b></button>`).join(''));
 }
 
 // Gráfico por año de estreno. Las fichas sin fecha sí cuentan en el total,
@@ -6448,7 +6600,15 @@ const watchLabels = { flatrate: 'Suscripción', free: 'Gratis', ads: 'Con anunci
 const watchCache = new Map(), watchJobs = new Map(), tmdbMatches = new Map();
 let watchRetryAt = 0;
 
-async function catalogueRequest(path, paced = false, fresh = false) {
+const cataloguePending=new Map();
+function catalogueRequest(path, paced=false, fresh=false) {
+  if (fresh || paced) return fetchCatalogue(path,paced,fresh);
+  if (cataloguePending.has(path)) return cataloguePending.get(path);
+  const job=fetchCatalogue(path,false,false).finally(()=>cataloguePending.delete(path));
+  cataloguePending.set(path,job);
+  return job;
+}
+async function fetchCatalogue(path, paced, fresh) {
   if (!navigator.onLine || Date.now() < watchRetryAt) return null;
   if (paced) await pacePlatformQuery();
   if (Date.now() < watchRetryAt) return null;
@@ -6918,7 +7078,7 @@ function refreshPlatformView(idx,immediate=false) {
     if (!scope || platformIndexes.get(scope)!==idx || !currentPlatform()) return;
     if (tab==='fp') renderFriendGridOnly();
     else {
-      $('#v').innerHTML=BN()+LS();
+      paintOwnShelf();
       if (immediate) scheduleTrailerWarmup();
     }
   };
@@ -9128,7 +9288,7 @@ const kinoExplore = (() => {
   const sixHours=21600000;
   let active=null;
   const kindOf=t=>t==='s'?'tv':'movie';
-  const base=()=>document.querySelector('meta[name="kino-trends-base"]')?.content?.trim();
+  const base=()=>document.querySelector('meta[name="kino-trends-base"]')?.content?.trim() || 'https://kino-tendencias.b25f5j6svy.workers.dev/';
   const demo=()=>!TMDB_API && Array.isArray(window.kinoSampleTitles);
   const own=x=>D.find(a=>catalogKey(x)&&catalogKey(a)===catalogKey(x))||findMyMatch(x);
   const cardKey=x=>catalogKey(x)||JSON.stringify([x.type,normTitleOnly(x.title),x.year]);
@@ -9210,6 +9370,41 @@ const kinoExplore = (() => {
     rankJobs.set(kind,job);
     try{return await job}finally{rankJobs.delete(kind)}
   }
+  // Solo las rutas de portada y los campos públicos mínimos de las tarjetas.
+  // La ficha completa se verifica de nuevo al pulsar. No se guardan búsquedas ni perfiles.
+  const cardsLoaded=new Map();
+  const miniKey=kind=>'kino.explore.es.1.'+kind;
+  function restoreCards(kind) {
+    if (!cardsLoaded.has(kind)) {
+      const job=dbGet(miniKey(kind)).then(saved=>{
+        if (!Array.isArray(saved)) return;
+        const now=Date.now();
+        for (const row of saved.slice(0,20)) {
+          if (!Number.isFinite(row?.until) || row.until<=now || row.until>now+sixHours ||
+              !validTmdbId(row.id) || typeof row.title!=='string' || typeof row.year!=='string') continue;
+          const f={id:row.id,poster_path:row.path};
+          if (kind==='movie') Object.assign(f,{title:row.title,release_date:row.year});
+          else Object.assign(f,{name:row.title,first_air_date:row.year});
+          const value=summary(f,kind);
+          const key=kind+'/'+row.id;
+          if (value && !cards.has(key)) cards.set(key,{value,until:row.until});
+        }
+      }).catch(()=>{});
+      cardsLoaded.set(kind,job);
+    }
+    return cardsLoaded.get(kind);
+  }
+  function persistCards(kind,ids){
+    const rows=[];
+    for(const id of ids.slice(0,20)){
+      const entry=cards.get(kind+'/'+id);
+      if(!entry || entry.until<=Date.now())continue;
+      const {title,year,cover}=entry.value;
+      const path=cover ? cover.slice(cover.lastIndexOf('/')) : '';
+      rows.push({id,title,year,path,until:entry.until});
+    }
+    if(rows.length) dbPut(miniKey(kind),rows).catch(()=>{});
+  }
   async function card(kind,id){
     const key=kind+'/'+id;
     const previous=cards.get(key);
@@ -9289,8 +9484,9 @@ const kinoExplore = (() => {
     }
     function grid(list,search=false){
       const host=document.createElement('div');host.className=search?'kx-results':'kx-grid';
+      const lookup=makeLibraryLookup();
       for(const row of list){
-        const mine=own(row), label=mine?(mine.st==='p'?'Pendiente':mine.st==='w'?'Viendo':'Vista'):'';
+        const mine=lookup(row,true), label=mine?(mine.st==='p'?'Pendiente':mine.st==='w'?'Viendo':'Vista'):'';
         const kind=row.type==='m'?'Película':'Serie';
         const b=document.createElement('button');b.type='button';b.className='kx-card';
         b.setAttribute('aria-label',[row.title,row.year,kind,label].filter(Boolean).join(' · '));
@@ -9371,10 +9567,11 @@ const kinoExplore = (() => {
         return;
       }
       try {
-        const rank=samples?null:await chart(kind);
+        const rank=samples?null:(await Promise.all([chart(kind),restoreCards(kind)]))[0];
         if(!valid())return;
         const input=samples||rank.ids,total=input.length,count=expanded?20:6;
         let list=[],i=0;
+        const needsCache=!samples && input.slice(0,count).some(id=>!(cards.get(kind+'/'+id)?.until>Date.now()));
         // La parrilla inicial solo pide seis fichas. Ampliar conserva las ya resueltas.
         while(i<total&&list.length<count&&valid()){
           const part=input.slice(i,i+count-list.length);i+=part.length;
@@ -9384,6 +9581,7 @@ const kinoExplore = (() => {
           if(!ready.length)break;
         }
         if(!list.length){error('No se pudieron cargar las fichas de TMDB.',false);return}
+        if(needsCache)persistCards(kind,input);
         displayed=list;
         main.innerHTML=headings();
         if(total>6)main.querySelector('.kx-heading').insertAdjacentHTML('beforeend',
@@ -9415,6 +9613,7 @@ const kinoExplore = (() => {
           err?.message==='acceso_trakt'?'Trakt ha rechazado el acceso.':
           err?.message==='sin_ids_tmdb'?'La lista de Trakt no incluye fichas válidas de TMDB.':
           'Tendencias no está disponible.';
+        error(text+' Puedes seguir buscando en TMDB.',false);
       }
     }
     let detail=null, committing=false;
@@ -9566,7 +9765,7 @@ const kinoExplore = (() => {
 })();
 
 function op(id) {
-  if (!id) return kinoExplore.show();
+  if (!id) {clearTrailerWarmup();return kinoExplore.show();}
   const saved=id ? D.find(x=>x.id==id) : null;
   if (id && !saved) return toast('Esta ficha ya no está en la biblioteca');
   if (titleSheet) cl();
@@ -11844,6 +12043,7 @@ const kinoShare = (() => {
       trWikiId:f.external_ids?.wikidata_id||'',trailers,trailer:trailers[0]||'',
       vimeoTrailers:pickTrailers(videos,title,original,'Vimeo'),mp4Trailer:'',mp4Trailers:[],trStoreLinks:{}
     };
+    if (f.credits) statCredits(item,f);
     const services=f['watch/providers'];
     if(services && (services.id==null || String(services.id)===String(id))) {
       const entry=watchEntry(services.results);
@@ -11955,7 +12155,14 @@ const kinoShare = (() => {
 
 (async () => {
   try {
-    let oldData = await dbGet(K);
+    const savedSess=CLOUD_ENABLED ? loadCloudSession() : null;
+    const uid=savedSess?.user?.id;
+    const library=uid ? dbGet(userDataKey(uid)).catch(()=>null) : null;
+    if (uid) setCloudSession(savedSess);
+    const profileJob=uid ? ensureCloudProfile(savedSess.user).then(
+      profile=>({profile}),error=>({error})
+    ) : null;
+    let oldData = await dbGet(K).catch(()=>null);
     if (!Array.isArray(oldData)) {
       try {
         let lsOld = JSON.parse(localStorage.getItem(K));
@@ -11968,15 +12175,10 @@ const kinoShare = (() => {
 
     if (CLOUD_ENABLED) {
       localCandidates = await collectLocalCandidates();
-      let savedSess = loadCloudSession();
-      if (savedSess) {
-        setCloudSession(savedSess);
-        try {
-          let profile = await ensureCloudProfile(savedSess.user);
-          curUser = profile;
-          let cached = await dbGet(userDataKey(profile.id));
-          D = Array.isArray(cached) ? cached : [];
-        } catch (e) {
+      if (uid) {
+        const [{profile,error},cached]=await Promise.all([profileJob,library]);
+        if (error) {
+          const e=error;
           if (e.status === 400 || e.status === 401) {
             setCloudSession(null);
             curUser = null;
@@ -11990,11 +12192,11 @@ const kinoShare = (() => {
               colorIdx: meta.color_idx ?? 0,
               isPrivate: !!meta.is_private
             };
-            let cached = await dbGet(userDataKey(curUser.id));
-            D = Array.isArray(cached) ? cached : [];
             setSyncStatus(navigator.onLine ? 'error' : 'offline', e.message);
           }
-        }
+        } else if (profile?.id===uid) curUser=profile;
+        if (curUser?.id===uid && cloudSession?.user?.id===uid) D=Array.isArray(cached)?cached:[];
+        else curUser=null;
       }
     } else {
       let uList = await dbGet(USERS_KEY);
@@ -12023,8 +12225,14 @@ const kinoShare = (() => {
     }
   } catch {}
   if (CLOUD_ENABLED && cloudSession && curUser) {
-    await syncPullCloud(true);
-    loadSocialData(true);
+    // No disparar dos renovaciones simultáneas si el token está a punto de caducar.
+    if (cloudSession.expires_at>Date.now()+120000) {
+      loadSocialData(true);
+      await syncPullCloud(true);
+    } else {
+      await syncPullCloud(true);
+      loadSocialData(true);
+    }
   }
 
   try {
