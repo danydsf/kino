@@ -991,7 +991,10 @@ const kinoExplore = (() => {
           if(!valid())return;
           results=items;
           main.innerHTML=items.length?'<h3>Resultados</h3>':`<p class="kx-msg">No hay coincidencias en ${type==='m'?'Películas':'Series'}. Prueba en ${type==='m'?'Series':'Películas'}.</p>`;
-          if(items.length)main.append(grid(items,true));
+          if(items.length) {
+            main.append(grid(items,true));
+            if(!samples)prepareDiscoveryLinks(items,valid);
+          }
           scroll.scrollTop=oldY;
         },240);
         return;
@@ -1018,6 +1021,7 @@ const kinoExplore = (() => {
           `<button type="button" data-do="expand" aria-expanded="${expanded}">${expanded?'Ver menos':'Ver más'}</button>`);
         if(rank?.stale)main.insertAdjacentHTML('beforeend','<small>Última lista disponible · '+new Date(rank.asOf).toLocaleString('es-ES')+'</small>');
         main.append(grid(list));renderFriends();scroll.scrollTop=oldY;
+        if(!samples)prepareDiscoveryLinks(list,valid);
       }catch(err){
         if(!valid())return;
         if(err?.message==='limite_trakt'){
@@ -1057,8 +1061,8 @@ const kinoExplore = (() => {
         ed=item;
         beginTitleSheet(item);
         titleSheet.discover=true;
-        titleReadView(item);
         tmdbAutoTrailer(item,data);
+        titleReadView(item);
       }
       if(!readingTitle())return;
       titleSheet.back=()=>{if(curUser?.id===snapshot.owner)show(snapshot)};
