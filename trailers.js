@@ -88,7 +88,7 @@ const studioDomains=[
   'focusfeatures.com','sonypictures.com','sonypictures.es','sonyclassics.com',
   'paramountpictures.com','paramountpictures.es','paramount.com','lionsgate.com',
   'amazonmgmstudios.com','mgm.com','20thcenturystudios.com','20thcenturystudios.es',
-  'searchlightpictures.com','disney.com','disney.es','pixar.com','marvel.com',
+  'searchlightpictures.com','disney.com','disney.es','pixar.com','marvel.com','starwars.com',
   'dreamworks.com','illumination.com','a24films.com','neonrated.com','hbo.com',
   'diamondfilms.es','filmax.com','deaplaneta.com','acontracorrientefilms.com'
 ];
@@ -98,8 +98,8 @@ function studioURL(value, asset=false) {
     if(u.protocol!=='https:' || u.username || u.password || u.port || u.pathname==='/')return;
     const host=u.hostname.replace(/^www\./,'');
     if(studioDomains.includes(host) ||
-        ['movies.disney.com','movies.disney.es','press.amazonmgmstudios.com'].includes(host) ||
-        (asset && ['d2bu9v0mnky9ur.cloudfront.net','video.disney.com','media.disney.com',
+        ['movies.disney.com','movies.disney.es','video.disney.com','press.amazonmgmstudios.com'].includes(host) ||
+        (asset && ['d2bu9v0mnky9ur.cloudfront.net','media.disney.com',
           'assets.sonypictures.com','assets.universalpictures.com'].includes(host))) {
       if(!asset)u.search=u.hash='';
       return u.href;
@@ -255,6 +255,254 @@ async function warmReferences(items,owner) {
   } catch {}
 }
 
+// Referencias públicas de avances comprobadas en Apple el 30/12/2026.
+// Cada fila corresponde a una película de TMDB. El primer avance es el de
+// España si está disponible. Conservamos las rutas devueltas por la tienda.
+// El reproductor recibe el vídeo desde el proveedor al abrir la ficha.
+const moviePreviews={
+  11:[1977,
+    ["Video82/v4/ea/81/43/ea81432b-7805-e947-e1ca-8a56b3558955/mzvf_6356495236790475754.640x362.h264lc.U.p.m4v","/es/movie/star-wars-una-nueva-esperanza/id978965566?uo=4"]],
+  12:[2003,
+    ["Video114/v4/d2/a6/b7/d2a6b728-a36f-864e-3724-003143a55a6c/mzvf_8082671111689625245.640x480.h264lc.U.p.m4v","/es/movie/buscando-a-nemo/id397690229?uo=4"]],
+  22:[2003,
+    ["Video117/v4/c3/a2/69/c3a26964-aedc-3774-04fa-c853cc66ca23/mzvf_2157716244305756938.640x480.h264lc.U.p.m4v","/es/movie/piratas-del-caribe-la-maldici%C3%B3n-de-la-perla-negra/id398159503?uo=4"]],
+  58:[2006,
+    ["Video118/v4/da/6e/5e/da6e5e41-af27-efeb-601e-cd09537add2e/mzvf_2412174704255389562.640x480.h264lc.U.p.m4v","/es/movie/piratas-del-caribe-el-cofre-del-hombre-muerto/id393730938?uo=4"]],
+  408:[1937,
+    ["Video111/v4/31/d9/2e/31d92e69-9d1c-3f4b-632d-9977dabc6b5c/mzvf_3744387360831672981.640x480.h264lc.U.p.m4v","/es/movie/blancanieves-y-los-siete-enanitos/id329159473?uo=4"]],
+  411:[2005,
+    ["Video221/v4/88/04/ac/8804aca8-cfa2-2692-35f6-79d96a34c2e2/mzvf_17440520948711963879.640x362.h264lc.U.p.m4v","/es/movie/las-cr%C3%B3nicas-de-narnia-el-le%C3%B3n-la-bruja-y-el-armario/id454966000?uo=4"]],
+  433:[1964,
+    ["Video117/v4/88/8c/ea/888cea13-0433-9e54-14ff-563f171401cf/mzvf_7553613695125151623.640x476.h264lc.U.p.m4v","/es/movie/mary-poppins/id430337770?uo=4"]],
+  585:[2001,
+    ["Video117/v4/4d/ad/6c/4dad6c46-b37b-9998-526f-b6c577168410/mzvf_9030773918684262776.640x480.h264lc.U.p.m4v","/es/movie/monstruos-s-a/id391284334?uo=4"]],
+  812:[1992,
+    ["Video111/v4/a1/0c/78/a10c78a7-957a-3701-e5a9-fb0fc0c4829e/mzvf_3211023330302626082.640x480.h264lc.U.p.m4v","/es/movie/aladdin/id489026284?uo=4"]],
+  862:[1995,
+    ["Video124/v4/de/0c/d1/de0cd110-5665-5bdc-3e82-6771338a3516/mzvf_4559761613633703142.640x478.h264lc.U.p.m4v","/es/movie/toy-story-juguetes/id429897164?uo=4"]],
+  863:[1999,
+    ["Video127/v4/2a/c5/6d/2ac56d0e-0884-7191-cd1e-b7ea3d2e5474/mzvf_5598109147670487160.640x478.h264lc.U.p.m4v","/es/movie/toy-story-2/id429924285?uo=4"]],
+  920:[2006,
+    ["Video127/v4/87/b3/d7/87b3d74e-f8fd-1ba4-053a-f8e2ec184996/mzvf_975286664944932455.640x480.h264lc.U.p.m4v","/es/movie/cars/id391317141?uo=4"]],
+  1726:[2008,
+    ["Video117/v4/66/b7/ab/66b7ab1a-207d-2edd-fe57-114978bb2e94/mzvf_657867105508868066.640x362.h264lc.U.p.m4v","/es/movie/iron-man/id389903124?uo=4"]],
+  1771:[2011,
+    ["Video122/v4/8e/84/64/8e84642b-58e9-89d7-a655-9327aa3a0ccc/mzvf_92039152686888444.640x362.h264lc.U.p.m4v","/es/movie/capit%C3%A1n-am%C3%A9rica-el-primer-vengador/id775713996?uo=4"]],
+  1891:[1980,
+    ["Video123/v4/8d/f0/9a/8df09aa7-3308-53dd-06e6-4b1534c8fd62/mzvf_17458713663224883907.640x362.h264lc.U.p.m4v","/es/movie/star-wars-el-imperio-contraataca/id975948289?uo=4"]],
+  1892:[1983,
+    ["Video111/v4/4b/3c/7d/4b3c7d00-4a6c-c279-ee41-e3be45096f46/mzvf_7639720545136664099.640x362.h264lc.U.p.m4v","/es/movie/star-wars-el-retorno-del-jedi/id976106311?uo=4"]],
+  1893:[1999,
+    ["Video111/v4/a9/38/c3/a938c323-45de-f7a3-18f1-e0571f8ba4f8/mzvf_8781175096509929985.640x362.h264lc.U.p.m4v","/es/movie/star-wars-la-amenaza-fantasma/id975117786?uo=4"]],
+  1894:[2002,
+    ["Video111/v4/35/81/17/358117ad-94d6-32ec-8acf-deea3caaaebb/mzvf_6790447472757239148.640x366.h264lc.U.p.m4v","/es/movie/star-wars-el-ataque-de-los-clones/id975771602?uo=4"]],
+  1895:[2005,
+    ["Video111/v4/b3/ea/4d/b3ea4d71-39f0-8d59-5c7a-25185a3c1658/mzvf_9080254985892486594.640x362.h264lc.U.p.m4v","/es/movie/star-wars-la-venganza-de-los-sith/id975924314?uo=4"]],
+  2062:[2007,
+    ["Video211/v4/fe/9b/6e/fe9b6e13-e852-6ea8-2bec-fd0e7d6f1720/mzvf_15093898394389459305.640x356.h264lc.U.p.m4v","/es/movie/ratatouille/id469344102?uo=4"]],
+  8587:[1994,
+    ["Video127/v4/84/33/e3/8433e3c0-8780-8b91-8b17-049e1ee38612/mzvf_7825750086402246761.640x480.h264lc.U.p.m4v","/es/movie/el-rey-le%C3%B3n/id447986771?uo=4"]],
+  9325:[1967,
+    ["Video117/v4/78/e5/c8/78e5c8dc-2942-b999-693b-e0c154a8b14b/mzvf_1909731464941929170.640x480.h264lc.U.p.m4v","/es/movie/el-libro-de-la-selva-1967/id694522573?uo=4"]],
+  9806:[2004,
+    ["Video127/v4/93/c6/da/93c6da1c-8d20-1134-6993-22635e1c8862/mzvf_3313361596669200040.640x480.h264lc.U.p.m4v","/es/movie/los-incre%C3%ADbles/id400591765?uo=4"]],
+  10020:[1991,
+    ["Video127/v4/8c/15/63/8c1563d7-e5a6-bed9-a7b5-6f7f0be4939c/mzvf_3277036044800763136.640x480.h264lc.U.p.m4v","/es/movie/la-bella-y-la-bestia-1991/id402475819?uo=4"]],
+  10138:[2010,
+    ["Video111/v4/65/24/c2/6524c211-ed1f-fa3f-e6e9-c76467a29cc1/mzvf_818207230101681533.640x362.h264lc.U.p.m4v","/es/movie/iron-man-2/id774364233?uo=4"]],
+  10140:[2010,
+    ["Video118/v4/86/61/2c/86612c18-1dbd-0ea8-c721-400ae6b910a5/mzvf_3320806298892031072.640x480.h264lc.U.p.m4v","/es/movie/las-cr%C3%B3nicas-de-narnia-la-traves%C3%ADa-del-viajero-del-alba/id416286052?uo=4"]],
+  10144:[1989,
+    ["Video117/v4/ff/99/df/ff99df7b-8776-757b-88a0-9727eaf31f33/mzvf_2987875327226557475.640x478.h264lc.U.p.m4v","/es/movie/la-sirenita-1989/id686390442?uo=4"]],
+  10193:[2010,
+    ["Video117/v4/ba/07/fe/ba07fe5b-3996-be26-5811-555d29e8e743/mzvf_3203073274293704378.640x478.h264lc.U.p.m4v","/es/movie/toy-story-3/id403689230?uo=4"]],
+  10198:[2009,
+    ["Video127/v4/7c/a5/48/7ca54819-3d33-513e-f9af-2d340bcc411d/mzvf_2324977831216748087.640x480.h264lc.U.p.m4v","/es/movie/tiana-y-el-sapo/id398417672?uo=4"]],
+  10340:[1955,
+    ["Video127/v4/b1/c1/68/b1c16840-61b7-75a3-dfa6-ce9fd4458729/mzvf_3365030433572567786.640x478.h264lc.U.p.m4v","/es/movie/la-dama-y-el-vagabundo/id484815304?uo=4"]],
+  10545:[1996,
+    ["Video127/v4/0f/45/40/0f454045-7b74-f5cc-b7aa-9524a8300fb9/mzvf_2903733527491672735.640x460.h264lc.U.p.m4v","/es/movie/el-jorobado-de-notre-dame/id574958508?uo=4"]],
+  10567:[2000,
+    ["Video118/v4/85/e7/2e/85e72e2d-4a90-16f0-e2ef-75630f2e01a7/mzvf_8205381437897404935.640x466.h264lc.U.p.m4v","/es/movie/dinosaurio/id296353403?uo=4"]],
+  10674:[1998,
+    ["Video114/v4/f3/13/ad/f313ad5e-0dc9-ab7f-42de-2391b6073491/mzvf_8493493087377620044.640x460.h264lc.U.p.m4v","/es/movie/mulan/id472589778?uo=4"]],
+  10693:[1953,
+    ["Video117/v4/1a/c4/8c/1ac48cff-fc6d-5f95-288f-295e42b549a6/mzvf_1840904450029602905.640x480.h264lc.U.p.m4v","/es/movie/peter-pan/id580575127?uo=4"]],
+  10882:[1959,
+    ["Video111/v4/98/92/6a/98926a15-728b-9b6d-981e-8a98d316294e/mzvf_2592974470245015892.640x332.h264lc.U.p.m4v","/es/movie/la-bella-durmiente/id903970828?uo=4"]],
+  10898:[2000,
+    ["Video117/v4/38/8c/fc/388cfcd8-be5d-2f1b-b1c0-c136e4718bef/mzvf_8286661634364850969.640x478.h264lc.U.p.m4v","/es/movie/la-sirenita-2-regreso-al-mar/id702631604?uo=4"]],
+  10957:[1985,
+    ["Video211/v4/d3/0e/83/d30e831f-fef2-7ade-ed39-613c3e03a37b/mzvf_5419202451265941520.640x362.h264lc.U.p.m4v","/es/movie/el-caldero-m%C3%A1gico/id350571369?uo=4"]],
+  11224:[1950,
+    ["Video114/v4/23/c8/46/23c84626-eec5-8720-b0ff-a3779c07dcf4/mzvf_1605035571151345767.640x480.h264lc.U.p.m4v","/es/movie/la-cenicienta/id552218265?uo=4"]],
+  11360:[1941,
+    ["Video127/v4/a6/7b/5d/a67b5dab-1e43-d4e3-e939-4c2a43d44bd6/mzvf_4254626576755867864.640x480.h264lc.U.p.m4v","/es/movie/dumbo/id611730138?uo=4"]],
+  11886:[1973,
+    ["Video118/v4/72/89/f4/7289f4e7-5096-e0a1-ef1e-7e8e0ea768ca/mzvf_2855407602629887749.640x480.h264lc.U.p.m4v","/es/movie/robin-hood/id464040608?uo=4"]],
+  12092:[1951,
+    ["Video127/v4/76/c3/dd/76c3dd45-3a21-1d65-6ad6-ab8aa754cedd/mzvf_2516889091457406011.640x480.h264lc.U.p.m4v","/es/movie/alicia-en-el-pa%C3%ADs-de-las-maravillas-1951/id419264753?uo=4"]],
+  12230:[1961,
+    ["Video/7d/06/38/mzm.qckclnmd..640x480.h264lc.d2.p.m4v","/es/movie/101-d%C3%A1lmatas/id556314119?uo=4"]],
+  14160:[2009,
+    ["Video127/v4/3a/f5/82/3af58254-9ec1-194e-1e81-7e1725bed942/mzvf_7481615744885013749.640x480.h264lc.U.p.m4v","/es/movie/up-2009/id392166920?uo=4"]],
+  20526:[2010,
+    ["Video117/v4/72/54/63/72546308-9bec-21f8-e34b-5d928588526a/mzvf_5299187210044275706.640x354.h264lc.U.p.m4v","/es/movie/tron-legacy/id423520907?uo=4"]],
+  24428:[2012,
+    ["Video124/v4/e7/66/1f/e7661f5e-48b6-354b-9c44-1c2746718e8b/mzvf_4926062014291220405.640x458.h264lc.U.p.m4v","/es/movie/los-vengadores/id543024443?uo=4"]],
+  36657:[2000,
+    ["Video128/v4/cf/10/79/cf1079e0-5e91-8a0e-9d01-98e2143a9221/mzvf_8642356056760845080.640x362.h264lc.U.p.m4v","/es/movie/x-men/id399566082?uo=4"]],
+  38757:[2010,
+    ["Video127/v4/e2/58/d1/e258d1ab-0c93-0159-5529-54f3043f6652/mzvf_1413860130063182284.640x480.h264lc.U.p.m4v","/es/movie/enredados-2010/id433121820?uo=4"]],
+  49013:[2011,
+    ["Video127/v4/ae/01/b5/ae01b51b-7ef1-ced1-90a0-29cc2235d21b/mzvf_2996189554768440585.640x354.h264lc.U.p.m4v","/es/movie/cars-2/id463103030?uo=4"]],
+  62177:[2012,
+    ["Video111/v4/86/23/6f/86236ff1-eebe-1945-597d-cf0b4b60e0dd/mzvf_8889021686421464095.640x354.h264lc.U.p.m4v","/es/movie/brave-indomable/id570378728?uo=4"]],
+  62211:[2013,
+    ["Video127/v4/a0/a2/73/a0a27362-e757-11b6-176a-77cb30103606/mzvf_8440773877219339058.640x480.h264lc.U.p.m4v","/es/movie/monstruos-university/id690300430?uo=4"]],
+  99861:[2015,
+    ["Video111/v4/d5/da/8e/d5da8e10-902b-d311-35b6-7cebd73b331b/mzvf_2792075868834789136.640x352.h264lc.U.p.m4v","/es/movie/vengadores-la-era-de-ultr%C3%B3n/id984212442?uo=4"]],
+  102651:[2014,
+    ["Video117/v4/e8/36/ff/e836fff8-3dd3-542a-0b60-2e296cab47ab/mzvf_4650297475336747421.640x354.h264lc.U.p.m4v","/es/movie/mal%C3%A9fica/id876761326?uo=4"]],
+  102899:[2015,
+    ["Video122/v4/f2/fa/49/f2fa4936-3b92-b553-d5dd-48352e666505/mzvf_1179459021865599694.640x458.h264lc.U.p.m4v","/es/movie/ant-man/id1012791308?uo=4"]],
+  109445:[2013,
+    ["Video122/v4/b7/14/91/b71491e8-b5fe-adbb-d3b9-66df79a2901a/mzvf_4531731488613321904.640x378.h264lc.U.p.m4v","/es/movie/frozen-el-reino-del-hielo/id788315355?uo=4"]],
+  118340:[2014,
+    ["Video127/v4/00/07/1b/00071b21-f4a9-538c-c749-954444f6077f/mzvf_8573089229216317977.640x354.h264lc.U.p.m4v","/es/movie/guardianes-de-la-galaxia/id900226030?uo=4"]],
+  140607:[2015,
+    ["Video118/v4/c3/7f/63/c37f6387-7091-99a7-6442-0c67d6782528/mzvf_416975726776714706.640x354.h264lc.U.p.m4v","/es/movie/star-wars-el-despertar-de-la-fuerza/id1064334572?uo=4"]],
+  150540:[2015,
+    ["Video91/v4/3d/2d/de/3d2dde19-3441-e6da-bc5c-928aa747f792/mzvf_7858660806289911963.640x478.h264lc.U.p.m4v","/es/movie/del-rev%C3%A9s-inside-out/id1015128362?uo=4"]],
+  150689:[2015,
+    ["Video111/v4/86/dd/33/86dd3396-151a-2797-de30-74d8935463f6/mzvf_5838284522481879389.640x354.h264lc.U.p.m4v","/es/movie/cenicienta-2015/id971358402?uo=4"]],
+  166426:[2017,
+    ["Video117/v4/4b/66/ef/4b66ef28-5950-5422-53ae-7977b06de891/mzvf_4268426205794655326.640x356.h264lc.U.p.m4v","/es/movie/piratas-del-caribe-la-venganza-de-salazar/id1234761223?uo=4"]],
+  177572:[2014,
+    ["Video111/v4/4c/0c/a0/4c0ca010-f70a-58c6-9d62-4f834cee520f/mzvf_8202802885781592651.640x356.h264lc.U.p.m4v","/es/movie/big-hero-6/id932589457?uo=4"]],
+  181808:[2017,
+    ["Video118/v4/9c/46/f1/9c46f1b6-8880-9dd0-dc8e-4571954b0072/mzvf_2736318376415560633.640x356.h264lc.U.p.m4v","/es/movie/star-wars-los-%C3%BAltimos-jedi/id1316742816?uo=4"]],
+  181812:[2019,
+    ["Video126/v4/c6/a5/fd/c6a5fdf6-874c-7e35-afb9-e18c9d81ac4d/mzvf_11135504321939042184.640x356.h264lc.U.p.m4v","/es/movie/star-wars-el-ascenso-de-skywalker/id1490521180?uo=4"]],
+  241259:[2016,
+    ["Video122/v4/11/29/d8/1129d8d7-754e-5698-9bdc-f035252381c9/mzvf_6798243955483140923.640x460.h264lc.U.p.m4v","/es/movie/alicia-a-trav%C3%A9s-del-espejo-2016/id1113068581?uo=4"]],
+  260513:[2018,
+    ["Video125/v4/78/c4/50/78c450c0-dfbd-7986-cb24-4d6f373066f0/mzvf_9190414724685263115.640x356.h264lc.U.p.m4v","/es/movie/los-incre%C3%ADbles-2/id1408260258?uo=4"]],
+  260514:[2017,
+    ["Video127/v4/ed/34/45/ed34458e-d0ec-474a-900f-da8b660a76d6/mzvf_5557693648603323618.640x356.h264lc.U.p.m4v","/es/movie/cars-3/id1249595328?uo=4"]],
+  269149:[2016,
+    ["Video118/v4/0e/e1/1f/0ee11f17-4177-71f1-fade-506f0abfc001/mzvf_7993103451493559133.640x356.h264lc.U.p.m4v","/es/movie/zootr%C3%B3polis/id1082070470?uo=4"]],
+  271110:[2016,
+    ["Video128/v4/59/1e/d4/591ed485-ef5a-d476-249d-2d754c07bfe8/mzvf_1507914863370047120.640x354.h264lc.U.p.m4v","/es/movie/capit%C3%A1n-am%C3%A9rica-civil-war/id1104012532?uo=4"]],
+  277834:[2016,
+    ["Video122/v4/e5/dd/eb/e5ddebb8-3e43-b9d5-c6e5-7aed746a19e9/mzvf_5885523039607983595.640x356.h264lc.U.p.m4v","/es/movie/vaiana/id1176745562?uo=4"]],
+  278927:[2016,
+    ["Video111/v4/00/fe/a3/00fea31e-7a94-6603-c4e1-80c14336e4f3/mzvf_1784776853826529026.640x460.h264lc.U.p.m4v","/es/movie/el-libro-de-la-selva-the-jungle-book-2016/id1099361947?uo=4"]],
+  283995:[2017,
+    ["Video122/v4/86/57/e3/8657e356-d347-abc6-cd02-56652da69168/mzvf_5406897593515857346.640x354.h264lc.U.p.m4v","/es/movie/guardianes-de-la-galaxia-vol-2/id1226201484?uo=4"]],
+  284052:[2016,
+    ["Video111/v4/60/e8/ce/60e8ce8f-1745-e7ff-4ecd-0595df9d983e/mzvf_904175967592060672.640x354.h264lc.U.p.m4v","/es/movie/doctor-strange-doctor-extra%C3%B1o/id1164767283?uo=4"]],
+  284053:[2017,
+    ["Video128/v4/8f/4b/a3/8f4ba32d-2753-88e5-0eb6-01c5a9fea297/mzvf_1729931906412836558.640x354.h264lc.U.p.m4v","/es/movie/thor-ragnarok/id1296377014?uo=4"]],
+  284054:[2018,
+    ["Video118/v4/50/5b/1d/505b1de3-095f-5c0d-d841-7aa76650495f/mzvf_7817404457359592786.640x356.h264lc.U.p.m4v","/es/movie/black-panther-2018/id1342077359?uo=4"]],
+  299534:[2019,
+    ["Video123/v4/47/f8/9c/47f89c2b-2ff9-7266-8dce-d41b46455c7b/mzvf_1638738649977107834.640x354.h264lc.U.p.m4v","/es/movie/marvel-studios-vengadores-endgame/id1459467748?uo=4"]],
+  299536:[2018,
+    ["Video118/v4/2c/d8/85/2cd8850d-8d6e-8f5c-0ac3-4dacfc2b7c06/mzvf_3629800135001297926.640x354.h264lc.U.p.m4v","/es/movie/vengadores-infinity-war/id1370714709?uo=4"]],
+  299537:[2019,
+    ["Video114/v4/b2/f5/aa/b2f5aacc-0d60-58db-6615-51449dc5705d/mzvf_4813828428363812988.640x356.h264lc.U.p.m4v","/es/movie/marvel-studios-capitana-marvel/id1453943527?uo=4"]],
+  301528:[2019,
+    ["Video113/v4/3a/59/4e/3a594ea2-fda1-c570-567c-8fb7153a5709/mzvf_7063024959654548700.640x356.h264lc.U.p.m4v","/es/movie/toy-story-4/id1467481743?uo=4"]],
+  321612:[2017,
+    ["Video111/v4/f2/05/be/f205be29-cccb-04e5-4ce3-e5c8dd9bc2b0/mzvf_4892168244139866617.640x356.h264lc.U.p.m4v","/es/movie/la-bella-y-la-bestia-beauty-and-the-beast-2017/id1211011757?uo=4"]],
+  330457:[2019,
+    ["Video113/v4/4f/c6/4f/4fc64f74-4666-f3f1-156d-2e78ca5f84f5/mzvf_6436651834527933465.640x354.h264lc.U.p.m4v","/es/movie/frozen-ii/id1487022584?uo=4"]],
+  330459:[2016,
+    ["Video118/v4/d3/1a/9b/d31a9b16-1202-1f2c-88d2-25d3fdb60928/mzvf_5959062564949122435.640x356.h264lc.U.p.m4v","/es/movie/rogue-one-una-historia-de-star-wars/id1181245985?uo=4"]],
+  337401:[2020,
+    ["Video123/v4/78/2a/12/782a12cd-a377-02e3-27b0-6cdd62f59446/mzvf_4368327271453992754.640x354.h264lc.U.p.m4v","/es/movie/mul%C3%A1n-2020/id1502507171?uo=4"]],
+  337404:[2021,
+    ["Video115/v4/d1/a3/03/d1a303b5-4733-d73d-78f4-83acb4d1783a/mzvf_2142594631272944994.640x460.h264lc.U.p.m4v","/es/movie/cruella/id1570754570?uo=4"]],
+  348350:[2018,
+    ["Video128/v4/05/50/b6/0550b674-8ba6-1f2d-2bee-025eb99a2990/mzvf_5824426652358855006.640x356.h264lc.U.p.m4v","/es/movie/han-solo-una-historia-de-star-wars/id1383512298?uo=4"]],
+  354912:[2017,
+    ["Video118/v4/bb/15/e6/bb15e66f-1958-d1a4-f026-754efa2dad2c/mzvf_7469407364904788273.640x356.h264lc.U.p.m4v","/es/movie/coco-2017/id1314767731?uo=4"]],
+  363088:[2018,
+    ["Video115/v4/19/d1/8f/19d18f99-186a-1f82-b36a-eb6225c1c2fc/mzvf_3702232232123447858.640x354.h264lc.U.p.m4v","/es/movie/ant-man-y-la-avispa/id1400568862?uo=4"]],
+  404368:[2018,
+    ["Video128/v4/ad/da/3e/adda3ed5-027e-e2c0-01c1-ca4c592ceaeb/mzvf_1946888631120448145.640x358.h264lc.U.p.m4v","/es/movie/ralph-rompe-internet/id1442179518?uo=4"]],
+  420809:[2019,
+    ["Video113/v4/e0/bb/28/e0bb288c-e14b-2cd2-d627-0a214bced7e2/mzvf_2964033589302586584.640x354.h264lc.U.p.m4v","/es/movie/mal%C3%A9fica-maestra-del-mal/id1486719443?uo=4"]],
+  420817:[2019,
+    ["Video113/v4/d1/47/ca/d147ca4a-415e-0ac5-d41d-10f09c00f181/mzvf_7394437125465309870.640x356.h264lc.U.p.m4v","/es/movie/aladd%C3%ADn/id1463241692?uo=4"]],
+  420818:[2019,
+    ["Video123/v4/8a/56/5f/8a565fa4-d64d-a997-853c-bc960a1cdef6/mzvf_16685557450189116155.640x460.h264lc.U.p.m4v","/es/movie/el-rey-le%C3%B3n-2019/id1471158118?uo=4"]],
+  497698:[2021,
+    ["Video125/v4/1b/02/32/1b023277-04be-cf14-3ff6-292dda10eb9f/mzvf_9473104119630567039.640x356.h264lc.U.p.m4v","/es/movie/viuda-negra-2021/id1576800823?uo=4"]],
+  505642:[2022,
+    ["Video113/v4/4d/6e/f3/4d6ef330-f12c-d7a1-3238-8839bef538cd/mzvf_10724017879654400528.640x354.h264lc.U.p.m4v","/es/movie/black-panther-wakanda-forever/id1664238601?uo=4"]],
+  508442:[2020,
+    ["Video114/v4/7c/3a/c3/7c3ac3b2-04de-f6e9-1886-229758642c7e/mzvf_13671097989144393007.640x356.h264lc.U.p.m4v","/es/movie/soul-2020/id1555179834?uo=4"]],
+  508943:[2021,
+    ["Video125/v4/7b/b7/67/7bb767dd-823c-ce4f-7775-9b08d32037fc/mzvf_16441984233825412426.640x460.h264lc.U.p.m4v","/es/movie/luca/id1575528339?uo=4"],
+    ["Video125/v4/89/98/48/899848ef-9736-035b-2566-ce851b66fc87/mzvf_11480184800567400802.640x460.h264lc.U.p.m4v","/us/movie/luca/id1573868033?uo=4"]],
+  508947:[2022,
+    ["Video122/v4/c3/f3/23/c3f32365-ed0d-dcd4-3e2c-6735b11eeb0d/mzvf_8465660022878316077.640x460.h264lc.U.p.m4v","/es/movie/red/id1615758494?uo=4"]],
+  527774:[2021,
+    ["Video114/v4/6e/ec/a4/6eeca414-de24-c0e2-f5c5-d1597555ea5f/mzvf_15489252796226656908.640x356.h264lc.U.p.m4v","/es/movie/raya-y-el-%C3%BAltimo-drag%C3%B3n/id1558270034?uo=4"]],
+  552524:[2025,
+    ["Video221/v4/72/c1/89/72c189a3-6155-aafa-fd2f-4111db5e5887/mzvf_7022833946971487180.640x356.h264lc.U.p.m4v","/es/movie/lilo-y-stitch-2025/id1821533546?uo=4"]],
+  566525:[2021,
+    ["Video125/v4/b2/e1/43/b2e1433a-47c6-8dcd-9950-70a3547dd926/mzvf_1123930579568285089.640x356.h264lc.U.p.m4v","/es/movie/shang-chi-y-la-leyenda-de-los-diez-anillos/id1589882897?uo=4"]],
+  568124:[2021,
+    ["Video116/v4/ff/bd/3b/ffbd3b95-5455-04c4-fb2b-408e99d15f70/mzvf_11355731316650660096.640x460.h264lc.U.p.m4v","/es/movie/encanto/id1599426420?uo=4"],
+    ["Video116/v4/f7/03/97/f7039795-c984-8ae6-ad5d-e933153fdbd2/mzvf_3224810153368152706.640x460.h264lc.U.p.m4v","/us/movie/encanto/id1598277918?uo=4"]],
+  616037:[2022,
+    ["Video122/v4/6f/b1/12/6fb112ad-ea4f-923a-d124-cd1b4536b138/mzvf_5585590861113212758.640x354.h264lc.U.p.m4v","/es/movie/thor-love-and-thunder/id1640404639?uo=4"]],
+  640146:[2023,
+    ["Video116/v4/b9/05/df/b905df96-2ebf-dd0e-eba4-2cee6b796f15/mzvf_10444197965147293228.640x354.h264lc.U.p.m4v","/es/movie/ant-man-y-la-avispa-quantuman%C3%ADa/id1679465516?uo=4"]],
+  718789:[2022,
+    ["Video112/v4/a4/e7/28/a4e72853-ca7a-b5d5-5595-6da4959de5e1/mzvf_4961367762429238396.640x356.h264lc.U.p.m4v","/es/movie/lightyear/id1635914223?uo=4"],
+    ["Video112/v4/30/62/e8/3062e8ba-d3a3-f545-4eca-45ba074b4ea1/mzvf_5023791881812592043.640x356.h264lc.U.p.m4v","/us/movie/lightyear/id1633248393?uo=4"]],
+  762509:[2024,
+    ["Video221/v4/4a/8d/51/4a8d51f4-5af6-3289-8fea-e420ac317068/mzvf_11876662388155262586.640x460.h264lc.U.p.m4v","/es/movie/mufasa-el-rey-le%C3%B3n/id1791968497?uo=4"],
+    ["Video211/v4/85/61/d1/8561d133-343f-e773-9f10-0c87adf05beb/mzvf_12643801738112292300.640x460.h264lc.U.p.m4v","/us/movie/mufasa-the-lion-king/id1791898054?uo=4"]],
+  877269:[2022,
+    ["Video123/v4/fa/43/76/fa4376c7-e1ad-c541-f460-872c54493d47/mzvf_11076099501530185839.640x356.h264lc.U.p.m4v","/es/movie/mundo-extra%C3%B1o/id1658219438?uo=4"]],
+  976573:[2023,
+    ["Video116/v4/db/f7/a7/dbf7a728-79ae-da2b-025b-9e409cdf7e22/mzvf_2464299636235815866.640x460.h264lc.U.p.m4v","/us/movie/elemental-2023/id1698469400?uo=4"]],
+  1022787:[2025,
+    ["Video211/v4/9c/b3/77/9cb37713-f41b-4d30-3614-09898e581de3/mzvf_5383085106469314015.640x356.h264lc.U.p.m4v","/us/movie/elio/id1829021601?uo=4"]],
+  1022789:[2024,
+    ["Video211/v4/8f/c2/98/8fc29874-7aee-9fff-d201-973d247722fc/mzvf_7845241616432269394.640x356.h264lc.U.p.m4v","/es/movie/del-rev%C3%A9s-2-inside-out-2/id1760145675?uo=4"]],
+  1022796:[2023,
+    ["Video116/v4/90/a9/e3/90a9e386-4e05-b169-3b55-3c7a74e93d8c/mzvf_13981416374774493782.640x334.h264lc.U.p.m4v","/es/movie/wish-el-poder-de-los-deseos/id1725249823?uo=4"]],
+  1084242:[2025,
+    ["Video211/v4/32/09/c6/3209c616-61f1-ea50-7450-84a18d0ae472/mzvf_11683030789863370480.640x354.h264lc.U.p.m4v","/es/movie/zootr%C3%B3polis-2/id1867765945?uo=4"],
+    ["Video211/v4/1f/0a/b1/1f0ab1e8-2fb0-b0b4-246e-f7c5ab74b3fd/mzvf_9393072777586339824.640x354.h264lc.U.p.m4v","/us/movie/zootopia-2/id1865454726?uo=4"]],
+  1084244:[2026,
+    ["Video211/v4/fc/34/a3/fc34a3e1-e657-c66d-af41-a24883f66146/mzvf_7405535049965917354.640x460.h264lc.U.p.m4v","/es/movie/toy-story-5/id6795511180?uo=4"],
+    ["Video221/v4/ae/d5/74/aed57466-2407-4460-8254-4f6f67b749b4/mzvf_17611669161972179743.640x458.h264lc.U.p.m4v","/us/movie/toy-story-5/id6791110621?uo=4"]],
+  1228710:[2026,
+    ["Video211/v4/e6/91/c5/e691c591-e3b6-2f53-28bb-5e7d1fcac2f7/mzvf_1939424953798639794.640x356.h264lc.U.p.m4v","/es/movie/star-wars-the-mandalorian-and-grogu/id6784284383?uo=4"],
+    ["Video211/v4/cd/6d/df/cd6ddfcb-f476-8ecd-de58-efb3668a082d/mzvf_6345837579945100686.640x356.h264lc.U.p.m4v","/us/movie/star-wars-the-mandalorian-and-grogu/id6783861554?uo=4"]],
+  1241982:[2024,
+    ["Video221/v4/37/02/a8/3702a8cf-8898-6e80-bf94-109c5492e9ee/mzvf_18293518987365215239.640x426.h264lc.U.p.m4v","/es/movie/vaiana-2/id1790686239?uo=4"],
+    ["Video221/v4/ee/10/57/ee105713-3380-9bc4-a70d-324583fdd0cc/mzvf_9018770441764267861.640x426.h264lc.U.p.m4v","/us/movie/moana-2/id1787453816?uo=4"]],
+  1327819:[2026,
+    ["Video221/v4/28/ac/5e/28ac5e2f-f9b3-6388-1ea4-30e0ca543bc4/mzvf_441363603407039213.640x460.h264lc.U.p.m4v","/es/movie/hoppers/id1890647802?uo=4"],
+    ["Video221/v4/f9/2a/01/f92a01e9-0333-19f0-b216-d6e946747c5b/mzvf_17191174843772804073.640x460.h264lc.U.p.m4v","/us/movie/hoppers/id1889443764?uo=4"]]
+};
+function previewPaths(item) {
+  if (item?.type!=='m' || !validTmdbId(item.tmdbId))return [];
+  const group=moviePreviews[item.tmdbId];
+  const year=parseInt(item.year,10);
+  if (!group || (year && Math.abs(year-group[0])>1))return [];
+  return group.slice(1);
+}
+const previewAddress=path=>'https://video-ssl.itunes.apple.com/itunes-assets/'+path;
+
 function directTrailers(item) {
   let id = item.tmdbId;
   // Las fichas anteriores a la integración de TMDB a veces solo tienen título y año.
@@ -272,8 +520,9 @@ function directTrailers(item) {
     if ([1170608,1061474,574475].includes(Number(id))) studio.reverse();
     if (Number(id) === 346698) studio.unshift(studio.pop());
   }
+  const previews=previewPaths(item).map(([path])=>previewAddress(path));
   const failed = trailerSession(item).failed;
-  return [...new Set([...custom, ...studio, ...trailerUrls(item)])].filter(url => !failed.has(url) && !failedRecently(item,url) && supportedMedia(url));
+  return [...new Set([...custom, ...studio, ...previews, ...trailerUrls(item)])].filter(url => !failed.has(url) && !failedRecently(item,url) && supportedMedia(url));
 }
 
 function trailerVideo(url, preload) {
@@ -473,7 +722,10 @@ function bindTrailer(run) {
     run.watchStart=()=>{
       clearTimeout(run.timer);
       start=performance.now();
-      run.timer=setTimeout(check,limited?7000:3600);
+      // Evitar que una respuesta lenta de la tienda descarte un vídeo
+      // confirmado antes de recibir siquiera los metadatos.
+      const linked=previewPaths(item).some(([path])=>previewAddress(path)===run.key);
+      run.timer=setTimeout(check,limited?7000:linked?6000:3600);
     };
     run.watchStart();
   }
@@ -618,7 +870,7 @@ function appleSearch(url, background = false) {
   const promise = new Promise(resolve => {
     const cb = '_itcb_' + now + '_' + Math.random().toString(36).slice(2, 9);
     const script = document.createElement('script');
-    const timer = setTimeout(() => finish(null, true), 3800);
+    const timer = setTimeout(() => finish(null, true), 8500);
     function finish(data, timedOut = false) {
       clearTimeout(timer);
       script.remove();
@@ -670,10 +922,62 @@ const recentStoreMovies={
 };
 const recentMovie=item=>item.type==='m' && validTmdbId(item.tmdbId) ? recentStoreMovies[item.tmdbId] : null;
 
+// Lanzamientos con identificadores de tienda cotejados con la obra de TMDB.
+// La primera referencia es la española cuando está disponible. Se incluyen
+// las ediciones anteriores para que una apertura en frío no espere al índice.
+// No se almacenan vídeos ni se construyen URL de vídeo a partir de estos ID.
+const disneyEditions={
+  12:{"year":2003,"original":"Finding Nemo","ids":[397690229,255295077,306471269,369847247,463928318,538636146,540850427,543885503,572522886,575205145,1280775727]},
+  585:{"year":2001,"original":"Monsters, Inc.","ids":[391284334,265727985,295089383,311842235,368727161,393763536,473953514,531636109,546997018,547023003,547024925,635006488]},
+  862:{"year":1995,"original":"Toy Story","ids":[429897164,188703840,354863954,378346225,395487838,463220726,524621078,550055361,631827661]},
+  863:{"year":1999,"original":"Toy Story 2","ids":[429924285,268793231,395059402,461591279,525248900,545170645,624527851]},
+  920:{"year":2006,"original":"Cars","ids":[391317141,188764984,295236797,305332109,369136395,397032721,431535712,445378880,472993268,528527910,542111667,542918692,543900825,549985833]},
+  8587:{"year":1994,"original":"The Lion King","ids":[447986771,442123718,443302489,446324538,457263292,457711076,463965001,491344636,1153848448]},
+  9806:{"year":2004,"original":"The Incredibles","ids":[400591765,188702939,294567563,311267647,367777087,483591844,519335551,526931162,545110696,545153690,545575802,635777098]},
+  10193:{"year":2010,"original":"Toy Story 3","ids":[403689230,381438139,386889861,389757476,490028304,490381837,490382826,490393523,525312112,622333679]},
+  109445:{"year":2013,"original":"Frozen","ids":[788315355,741238771,757508943,761997232,761999135,766934553,779110874,806453455,807996404,860754751,867481238,909139495,968943209]},
+  150540:{"year":2015,"original":"Inside Out","ids":[1015128362,992551557,995087245,999607190,1001746758,1015140702,1015243155,1024442798,1029806790,1029807146,1030185668,1032810871,1034211816,1036321513,1040043929]},
+  260513:{"year":2018,"original":"Incredibles 2","ids":[1408260258,1392889435,1392897267,1392898418,1392900449,1392901388,1392906943,1399420914,1399420965,1403683146,1424704429,1429374822,1437042592]},
+  260514:{"year":2017,"original":"Cars 3","ids":[1249595328,1242507936,1242569993,1244974641,1245393849,1250657306,1256928105,1259715575,1260074708,1261195443,1281824713,1282759269]},
+  269149:{"year":2016,"original":"Zootopia","ids":[1082070470,1081284477,1082054033,1082070429,1082621797,1084138493,1085163879,1085981930,1120604671,1120915808]},
+  277834:{"year":2016,"original":"Moana","ids":[1176745562,1171638798,1175204079,1175245283,1175588315,1175657371,1176786384,1229951220,1229960760]},
+  301528:{"year":2019,"original":"Toy Story 4","ids":[1467481743,1466916618,1467140706,1467150670,1467157562,1467168100,1467326545,1467478378,1480088534,1480089377]},
+  330457:{"year":2019,"original":"Frozen II","ids":[1487022584,1486521937,1486522576,1486528061,1486530358,1486720024,1486720173,1487280520,1487898943,1499958142,1499967086]},
+  354912:{"year":2017,"original":"Coco","ids":[1314767731,1307301491,1307321219,1311037265,1311048884,1311049082,1311049450,1311124432,1311757453,1314222577,1326236998,1326408057,1374034134]},
+  420818:{"year":2019,"original":"The Lion King","ids":[1471158118,1471367629,1471376957,1471378209,1471381797,1471479513,1471479811,1482217584]},
+  508442:{"year":2020,"original":"Soul","ids":[1555179834,1553194587,1554014140]},
+  508943:{"year":2021,"original":"Luca","ids":[1575528339,1573868033]},
+  508947:{"year":2022,"original":"Turning Red","ids":[1615758494,1615040741,1615775093]},
+  527774:{"year":2021,"original":"Raya and the Last Dragon","ids":[1558270034,1557711427,1557720077]},
+  552524:{"year":2025,"original":"Lilo & Stitch","ids":[1821533546]},
+  568124:{"year":2021,"original":"Encanto","ids":[1599426420,1598277918]},
+  718789:{"year":2022,"original":"Lightyear","ids":[1635914223,1633248393,1635706922]},
+  762509:{"year":2024,"original":"Mufasa: The Lion King","ids":[1791968497,1791898054]},
+  877269:{"year":2022,"original":"Strange World","ids":[1658219438,1657659907,1658925295]},
+  976573:{"year":2023,"original":"Elemental","ids":[1698469400],"market":"us"},
+  1022787:{"year":2025,"original":"Elio","ids":[1829021601,1828180110],"market":"us"},
+  1022789:{"year":2024,"original":"Inside Out 2","ids":[1760145675]},
+  1022796:{"year":2023,"original":"Wish","ids":[1725249823]},
+  1084242:{"year":2025,"original":"Zootopia 2","ids":[1867765945,1865454726]},
+  1084244:{"year":2026,"original":"Toy Story 5","ids":[6795511180,6791110621]},
+  1228710:{"year":2026,"original":"Star Wars: The Mandalorian and Grogu","ids":[6784284383,6783861554]},
+  1241982:{"year":2024,"original":"Moana 2","ids":[1790686239,1787453816]},
+  1327819:{"year":2026,"original":"Hoppers","ids":[1890647802,1889443764]}
+};
+function disneyEdition(item) {
+  if(item.type!=='m' || !validTmdbId(item.tmdbId))return null;
+  const entry=disneyEditions[item.tmdbId];
+  const year=parseInt(item.year,10);
+  return entry && (!year || Math.abs(year-entry.year)<=1) ? entry : null;
+}
+
 function movieStoreIds(item) {
   if(item.type!=='m')return [];
+  const edition=disneyEdition(item);
   const keys=movieIndex?.[item.tmdbId];
+  if(edition && !keys)return edition.ids;
   const ids=Array.isArray(keys)?keys.filter(id=>Number.isSafeInteger(id) && id>0):[];
+  if(edition)return [...new Set([...edition.ids,...ids])].filter(id=>id!==942711805);
   const known=recentMovie(item);
   return known ? [...new Set([known.id,...ids])] : ids;
 }
@@ -684,16 +988,21 @@ async function lookupMovieRows(items, country, background) {
   const focus = background ? null : new Set(movieStoreIds(items[0]));
   const now = Date.now();
   for (const [k,v] of movieRows) if (now >= v.until) movieRows.delete(k);
-  for (const item of items) {
-    for (const id of movieStoreIds(item)) {
-      if (keys.has(id)) continue;
-      keys.add(id);
-      const old = movieRows.get(country + id);
-      if (old) {
-        if(!focus || focus.has(id))waiting.add(old.promise);
-      }
-      else if (missing.length < 80) missing.push(id);
-    }
+  // Cubrir primero cada portada con su primera referencia. En primer plano
+  // reservar, además, espacio para todas las ediciones de la ficha abierta.
+  const groups=items.map(movieStoreIds);
+  if(focus)groups.shift();
+  const ordered=focus?[...focus]:[];
+  for(let n=0;n<Math.max(0,...groups.map(g=>g.length));n++){
+    for(const group of groups)if(n<group.length)ordered.push(group[n]);
+  }
+  for (const id of ordered) {
+    if (keys.has(id))continue;
+    keys.add(id);
+    const old=movieRows.get(country+id);
+    if(old) {
+      if(!focus || focus.has(id))waiting.add(old.promise);
+    } else if(missing.length<80)missing.push(id);
   }
   if (missing.length && (!focus || missing.some(id=>focus.has(id)))) {
     const url = 'https://itunes.apple.com/lookup?id=' + missing.join(',') + '&country=' + country + '&limit=100';
@@ -716,8 +1025,17 @@ async function lookupMovieRows(items, country, background) {
   await Promise.all(waiting);
 }
 
+// En algunas fichas el estudio acompaña al título. Conservar números,
+// subtítulos y palabras del título y comprobar también el año de estreno.
+function movieNameWithoutStudio(value) {
+  return String(value || '').trim()
+    .replace(/^(?:disney(?:\s*(?:\/|[+&•·]|y|and)\s*pixar)?|pixar)\s*(?:[:–—-]\s*|\s+(?:presenta|presents)\s*[:–-]?\s+)/i,'')
+    .replace(/^(?:disney|pixar)['’]s\s+/i,'')
+    .replace(/\s+\((?:de\s+)?disney(?:\s*(?:\/|[+&•·]|y|and)\s*pixar)?\)$/i,'');
+}
+
 function movieTitleKey(title) {
-  return normalizeTrailerTitle(String(title || '').replace(/\s*\((?:19\d\d|20\d\d|doblada|dubbed)\)\s*$/i,''));
+  return normalizeTrailerTitle(movieNameWithoutStudio(title).replace(/\s*\((?:19\d\d|20\d\d|doblada|dubbed)\)\s*$/i,''));
 }
 
 function applePreview(url) {
@@ -728,7 +1046,7 @@ function applePreview(url) {
   } catch {return false;}
 }
 function appleMovieSource(row, item, exact) {
-  if (!row || subtitledVersion(row.trackName)) return;
+  if (!row || Number(row.trackId)===942711805 || subtitledVersion(row.trackName)) return;
   const recent=recentMovie(item);
   if (recent && Number(row.trackId)===recent.id && ![item.title,item.trOriginalTitle,recent.original]
       .filter(Boolean).map(movieTitleKey).includes(movieTitleKey(row.trackName)))return;
@@ -736,7 +1054,14 @@ function appleMovieSource(row, item, exact) {
   if (!applePreview(url) || (!exact && !appleStorePage(link)))return;
   const date = parseInt(row.releaseDate,10), year = parseInt(item.year,10);
   if (!exact && (!date || date !== year)) return;
-  if (date && year && (date < year - 1 || date > year + 2))return;
+  if (date && year && (date < year - 1 || date > year + 2)) {
+    // Solo esta edición conocida figura en Apple España con la fecha de 2010.
+    // No ampliar la ventana de coincidencia para remakes o para búsquedas de texto.
+    const reissue=exact && Number(item.tmdbId)===863 && year===1999 &&
+      Number(row.trackId)===429924285 && date===2010 &&
+      /^toy story 2(?: los juguetes vuelven a la carga)?$/.test(movieTitleKey(row.trackName));
+    if(!reissue)return;
+  }
   return {url,link:appleStorePage(link)?link:undefined};
 }
 
@@ -828,7 +1153,8 @@ async function prepareMovieLinks(items,discovery=null) {
   if(!visible())return;
   const linked=movies.filter(x=>movieStoreIds(x).length && !availableTrailer(x));
   if(!linked.length)return;
-  for (const country of (linked.some(recentMovie)?['us','es']:['es','us'])) {
+  const usFirst=linked.every(x=>(disneyEdition(x) || recentMovie(x))?.market==='us');
+  for (const country of (usFirst?['us','es']:['es','us'])) {
     if (!visible())return;
     const missing=linked.filter(x=>!availableTrailer(x));
     if (!missing.length)return;
@@ -859,7 +1185,8 @@ async function fastMovieTrailer(item, job) {
     }
   }
   const recent=recentMovie(item);
-  if(recent)item.trOriginalTitle ||= recent.original;
+  const edition=disneyEdition(item);
+  if(recent || edition)item.trOriginalTitle ||= (edition || recent).original;
   if(!movieStoreIds(item).length)await readMovieIndex();
   if (job.outdated()) return false;
   // Las consultas de identificación exacta se comparten con las demás
@@ -893,7 +1220,7 @@ async function fastMovieTrailer(item, job) {
   };
   // Lanzar la segunda tienda si la primera sigue pendiente. No solicitar
   // otros cuatro mercados ni búsquedas de texto mientras responde el par principal.
-  const firstCountry=recent?.market || 'es';
+  const firstCountry=disneyEdition(item)?.market || recent?.market || 'es';
   const first=byMarket(firstCountry);
   await Promise.race([first,waitForTrailer(145)]);
   if(check())return true;
@@ -902,7 +1229,10 @@ async function fastMovieTrailer(item, job) {
   await Promise.race([primary,waitForTrailer(1320)]);
   if(check())return true;
   if (linked && !recent && !navigator.connection?.saveData) {
-    for(const country of movieMarkets.slice(2)){
+    // Para estrenos sin ediciones adicionales, reservar cuota para buscar
+    // por el nombre original y para las siguientes fichas de la sesión.
+    const extraMarkets=edition && edition.ids.length<=2 ? ['mx','gb'] : movieMarkets.slice(2);
+    for(const country of extraMarkets){
       if(check() || appleCount()>=((country==='ca'||country==='au')?12:15))break;
       await byMarket(country);
     }
@@ -919,14 +1249,15 @@ function waitForTrailer(ms) {
 async function fetchAppleTrailers(item, original, ids, job, onResult, early = false) {
   const english = job.english || '';
   const series = item.type === 's';
-  const titles = [...new Set([item.title, original, item.trOriginalTitle, english].filter(Boolean))];
-  const clean = value => normalizeTrailerTitle(String(value || '').replace(
+  const edition=disneyEdition(item);
+  const titles = [...new Set([item.title, original, item.trOriginalTitle, english, edition?.original].filter(Boolean))];
+  const clean = value => normalizeTrailerTitle((series ? String(value || '') : movieNameWithoutStudio(value)).replace(
     /\s*[([](?:doblada|subtitulada|vo|vose|dubbed|subtitled|versi[oó]n original|\d{4})[)\]]/gi, ''
   ));
   const targets = titles.map(clean).filter(Boolean);
   if (!targets.length) return { urls: [], links: {} };
   const year = parseInt(item.year, 10);
-  const en = english || original || item.trOriginalTitle || item.title;
+  const en = edition?.original || english || original || item.trOriginalTitle || item.title;
   const hits = new Map(), links = {};
   const seasons = new Set();
   const seriesName = row => clean(row.collectionName || row.artistName || row.trackName)
@@ -957,7 +1288,7 @@ async function fetchAppleTrailers(item, original, ids, job, onResult, early = fa
       if (row.kind && row.kind!==(series?'tv-episode':'feature-movie'))continue;
       if (!appleStorePage(row.trackViewUrl) && !appleStorePage(row.collectionViewUrl) &&
           !(byId && !series && lookupIds.includes(String(row.trackId))))continue;
-      if (subtitledVersion(row.trackName) || (series && subtitledVersion(row.collectionName))) continue;
+      if (Number(row.trackId)===942711805 || subtitledVersion(row.trackName) || (series && subtitledVersion(row.collectionName))) continue;
       const title = clean(row.trackName);
       let label = title;
       if (series) {
@@ -998,7 +1329,7 @@ async function fetchAppleTrailers(item, original, ids, job, onResult, early = fa
     } else {
       const first=lookup(item.title,'es');
       await Promise.race([first,waitForTrailer(85)]);
-      if (keepLooking() && appleCount()<18)await lookup(recentMovie(item)?.original || item.trOriginalTitle || job.english || en,'us');
+      if (keepLooking() && appleCount()<18)await lookup(edition?.original || recentMovie(item)?.original || item.trOriginalTitle || job.english || en,'us');
       await first;
     }
     return;
@@ -1435,6 +1766,10 @@ function populateTrailerSlot(item) {
   vid.defaultMuted = vid.muted = state.muted;
   vid.autoplay = true;
   host.append(vid);
+  // Reutilizar el enlace de la tienda en el icono existente, sin cambiar
+  // la disponibilidad de las plataformas ni guardar la película por duplicado.
+  const source=previewPaths(item).find(([path])=>previewAddress(path)===key);
+  if (source) item.trStoreLinks={...item.trStoreLinks,[key]:'https://itunes.apple.com'+source[1]};
   const run = activeTrailer = { item, state, host, key, vid };
   bindTrailer(run);
 }
