@@ -1,38 +1,55 @@
-const C = 'kino-v6';
-const A = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'assets/logo-dark.png', 'assets/logo-light.png'];
+// Solo recursos públicos de esta instalación de Kino. Sin datos personales ni llamadas de API.
+const scopeURL = new URL(self.registration.scope);
+const version = new URL(self.location.href).searchParams.get('v') || '97.0';
+const prefix = 'kino-static-' + scopeURL.pathname + '-';
+const cacheName = prefix + version;
+const files = ['app','social','biblioteca','estadisticas','catalogo','trailers','fichas','compartir'];
+const core = ['kino.css', ...files.map(name=>name+'.js')];
+const fixed = ['styles.css?v=4','assets/logo-dark.png','assets/logo-light.png'];
+const address = path => new URL(path,scopeURL).href;
 
-self.addEventListener('install', e => {
-  self.skipWaiting();
-  e.waitUntil(caches.open(C).then(c => c.addAll(A)));
+self.addEventListener('install', event=>{
+  event.waitUntil((async()=>{
+    const cache=await caches.open(cacheName);
+    // El navegador ya ha solicitado estos ficheros al abrir la página.
+    await cache.addAll(['./', ...fixed, ...core.map(file=>file+'?v='+version)].map(address));
+    await self.skipWaiting();
+  })());
+});
+self.addEventListener('activate', event=>{
+  event.waitUntil((async()=>{
+    const keys=await caches.keys();
+    await Promise.all(keys.filter(k=>k.startsWith(prefix) && k!==cacheName).map(k=>caches.delete(k)));
+    await self.clients.claim();
+  })());
 });
 
-self.addEventListener('activate', e => {
-  e.waitUntil(
-    caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
-});
-
-self.addEventListener('fetch', e => {
-  const req = e.request;
-  // Solo peticiones GET de la propia web (ignora POST, extensiones, otros dominios)
-  if (req.method !== 'GET' || !req.url.startsWith(self.location.origin)) return;
-
-  e.respondWith(
-    // Con conexión: siempre pide la versión más reciente (no la copia de 10 min de GitHub Pages)
-    fetch(req, { cache: 'no-cache' })
-      .then(r => {
-        // Solo guarda respuestas correctas (no errores 404)
-        if (r.ok) {
-          const cl = r.clone();
-          caches.open(C).then(c => c.put(req, cl));
-        }
-        return r;
-      })
-      // Sin conexión: usa la copia guardada; si abre con parámetros, cae a la página principal
-      .catch(() =>
-        caches.match(req, { ignoreSearch: true })
-          .then(m => m || (req.mode === 'navigate' ? caches.match('./') : undefined))
-      )
-  );
+self.addEventListener('fetch',event=>{
+  const request=event.request;
+  if (request.method!=='GET' || !request.url.startsWith(scopeURL.href)) return;
+  const url=new URL(request.url);
+  const name=url.pathname.slice(scopeURL.pathname.length);
+  const html=name==='' || name==='index.html';
+  const module=core.includes(name) || name==='qr.js';
+  const asset=fixed.find(path=>path.split('?')[0]===name);
+  if (!html && !module && !asset) return;
+  // Los recursos de otra versión nunca sustituyen a los de esta instalación.
+  if (module && url.searchParams.get('v')!==version) return;
+  const key=address(html?'./':asset || name+'?v='+version);
+  event.respondWith((async()=>{
+    const cache=await caches.open(cacheName);
+    if (!html && !url.searchParams.has('r')) {
+      const match=await cache.match(key);
+      if (match) return match;
+    }
+    try {
+      const response=await fetch(request,{cache:'no-cache'});
+      // El HTML sin parámetros queda asociado al conjunto instalado.
+      if (response.ok && !html) await cache.put(key,response.clone()).catch(()=>{});
+      if (response.ok || response.status<500) return response;
+      return (await cache.match(key)) || response;
+    } catch {
+      return (await cache.match(key)) || Response.error();
+    }
+  })());
 });
