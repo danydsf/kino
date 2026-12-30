@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v96.6 · Corrección de diseño en fichas de pelícuals/series';
+const VER = 'v96.7 · Mejora de diseño en las portadas de películas y series';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -4012,10 +4012,41 @@ html.kx-open,html.kx-open body{overflow:hidden}
 :root{--ke-red:#b7202b}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--ke-red:#ff7378}}
 :root[data-theme=dark]{--ke-red:#ff7378}
-#ke-panel .ke-options button{display:flex;align-items:center;gap:14px;padding-inline:8px;width:100%;min-height:54px;font-weight:510;border-radius:0}
-#ke-panel .ke-options button+button{border-top:1px solid var(--l)}
-#ke-panel .ke-options [data-dismiss]{justify-content:center;color:var(--b);font-size:15px;margin-bottom:-8px}
-#ke-panel .ke-options svg{color:var(--b)}
+/* La galería se usa en la ficha, incluso sin abrir el antiguo editor de títulos. */
+#poster-picker{
+  position:fixed;inset:0;margin:auto;box-sizing:border-box;padding:0;
+  width:min(670px,calc(100vw - 24px));max-width:calc(100% - 24px);
+  max-height:85vh;max-height:85dvh;overflow:hidden;
+  color:var(--t);background:var(--bg);border:1px solid var(--l);border-radius:22px;
+  box-shadow:0 12px 64px #0005
+}
+#poster-picker[open]{display:flex;flex-direction:column}
+#poster-picker::backdrop{background:rgba(0,0,0,.62)}
+#poster-picker header{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;border-bottom:1px solid var(--l)}
+#poster-picker header div{min-width:0}
+#poster-picker #poster-title{font:inherit;font-size:21px;font-weight:720;letter-spacing:-.04em;margin:0}
+#poster-picker header p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:2px 0 0;font-size:14px;color:var(--b)}
+#poster-picker button{font:inherit;cursor:pointer;touch-action:manipulation;appearance:none;-webkit-tap-highlight-color:transparent}
+#poster-picker button:focus-visible{outline:2px solid var(--t);outline-offset:3px}
+#poster-picker .x{flex:none;width:40px;height:40px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:var(--l);color:var(--t)}
+#poster-picker .poster-list{box-sizing:border-box;min-height:0;min-width:0;width:100%;padding:16px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain}
+#poster-picker .poster-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;width:100%;align-items:start}
+#poster-picker .poster-choice{display:block;position:relative;box-sizing:border-box;width:100%;height:auto;min-width:0;min-height:0;aspect-ratio:2/3;margin:0;padding:0;border:0;border-radius:12px;overflow:hidden;background:var(--l)}
+#poster-picker .poster-choice img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover}
+#poster-picker .poster-choice[aria-pressed=true]{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--t)}
+#poster-picker .poster-choice[aria-pressed=true]::after{content:"✓";position:absolute;top:7px;right:7px;display:grid;place-items:center;width:23px;height:23px;border-radius:50%;font-size:14px;font-weight:750;color:#111;background:#fff;box-shadow:0 1px 5px #0005}
+#poster-picker .poster-choice:active{opacity:.75}
+#poster-picker .poster-status{font-size:15px;text-align:center;margin:15px 0;color:var(--b);line-height:1.45}
+#poster-picker .poster-status:empty,#poster-picker [hidden]{display:none}
+#poster-picker :is(.poster-retry,.poster-more){width:100%;border:0;border-radius:12px;background:var(--l);color:var(--t);font-weight:600;min-height:44px;font-size:14px}
+#poster-picker .poster-more{margin-top:16px}
+@media(max-width:579px){
+  #poster-picker .poster-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
+  #poster-picker .poster-list{padding:13px}
+  #poster-picker .poster-choice{border-radius:9px}
+  #poster-picker header{padding:13px 14px}
+  #poster-picker #poster-title{font-size:19px}
+}
 #ke-panel .ke-confirm{text-align:center;padding:8px 0 0}
 #ke-panel .ke-confirm h2{font-size:20px;line-height:1.25;text-wrap:balance;overflow-wrap:anywhere}
 #ke-panel #ke-warning{margin:8px auto 20px;max-width:34ch;font-size:15px;line-height:1.45;color:var(--b);text-wrap:pretty}
@@ -4030,7 +4061,18 @@ html.kx-open,html.kx-open body{overflow:hidden}
 #m #ke-extra .ke-end{display:flex;justify-content:center;border-top:1px solid var(--l);padding:22px 0 3px}
 #m #ke-extra #ke-delete{color:var(--ke-red);border-radius:24px;background:rgba(222,48,59,.095);padding:0 22px;font-weight:600}
 #m #ke-delete svg{width:17px;height:17px}
-#m #kd-poster[aria-haspopup]{cursor:pointer}
+#m #kd-poster[aria-expanded]{cursor:pointer}
+#m #kd-poster-menu{grid-column:1/-1;grid-row:2;justify-self:start;margin-top:9px;width:fit-content;max-width:100%;overflow:hidden;border:1px solid var(--l);border-radius:14px;background:var(--c)}
+#m #kd-poster-menu[hidden]{display:none}
+#m #kd-poster-menu button{display:flex;align-items:center;width:100%;min-height:44px;gap:10px;padding:2px 15px 2px 13px;border:0;border-radius:0;background:transparent;color:var(--t);font:inherit;font-size:14px;font-weight:530;letter-spacing:-.015em;cursor:pointer}
+#m #kd-poster-menu button+button{border-top:1px solid var(--l)}
+#m #kd-poster-menu button svg{flex:none;color:var(--b)}
+#m #kd-poster-menu button:active,#m #kd-poster-menu button:focus-visible{background:var(--l);outline-offset:-3px}
+@media(hover:hover){#m #kd-poster-menu button:hover{background:var(--l)}}
+@media(prefers-reduced-motion:no-preference){
+  #m #kd-poster-menu:not([hidden]){animation:kd-unfold .14s ease-out;transform-origin:top left}
+  @keyframes kd-unfold{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
+}
 #m #kd-poster.ke-no-cover{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font-size:13px;border:1px dashed var(--m);color:var(--b)}
 @media(hover:hover){
   #m #ke-review:hover{color:var(--t)}
@@ -4963,11 +5005,11 @@ html.ks-lock{overflow:hidden}
       #m .kd-hero #tr-sound[hidden]{display:none}
       #vw .kd-dismiss{position:absolute;right:max(16px,env(safe-area-inset-right,0px));top:calc(12px + env(safe-area-inset-top,0px));z-index:1}
       .kd-content{position:relative;padding:0 var(--edge)}
-      .kd-summary{display:flex;align-items:flex-start;min-width:0;margin:6px 0 20px}
-      #kd-poster{width:clamp(89px,29vw,166px);aspect-ratio:2/3;padding:0;margin:0 clamp(12px,4vw,25px) 0 0;border-radius:12px;flex:none;cursor:zoom-in;display:block;position:relative;overflow:hidden;background:var(--c);border:1px solid #8886}
+      .kd-summary{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;min-width:0;margin:6px 0 20px}
+      #kd-poster{grid-column:1;grid-row:1;width:clamp(89px,29vw,166px);aspect-ratio:2/3;padding:0;margin:0 clamp(12px,4vw,25px) 0 0;border-radius:12px;flex:none;cursor:zoom-in;display:block;position:relative;overflow:hidden;background:var(--c);border:1px solid #8886}
       #kd-poster img{display:block;width:100%;height:auto;aspect-ratio:2/3;object-fit:cover}
       .kd-wide+.kd-content #kd-poster{margin-top:calc(-1 * clamp(39px,12vw,76px))}
-      .kd-description{min-width:0;flex:1;align-self:center;overflow-wrap:anywhere}
+      .kd-description{grid-column:2;grid-row:1;min-width:0;align-self:center;overflow-wrap:anywhere}
       #m .kd-description h2{margin:0;font-size:clamp(22px,6.45vw,36px);line-height:1.09;letter-spacing:-.043em;font-weight:740;text-wrap:balance}
       .kd-description p{margin:6px 0 0;font-size:clamp(14px,3.8vw,16px);color:var(--b);line-height:1.36}
       .kd-facts{display:flex;align-items:center;flex-wrap:wrap;row-gap:5px;margin-top:12px;font-size:clamp(13px,3.6vw,16px)}
@@ -5803,6 +5845,7 @@ panel.addEventListener('cancel',e=>{e.preventDefault();backInFilters();});
 panel.addEventListener('click',e=>{if(e.target===panel)closeFilters();});
 document.addEventListener('keydown',e=>{
   if (e.key!=='Escape') return;
+  if ($('#kd-poster-menu:not([hidden])')) {e.preventDefault();closePosterActions(true);return}
   if (filtering) {e.preventDefault();backInFilters();}
   else if ($('#frv-ov')) closeFriendReviewsModal();
   else if ($('#fpi-ov')) closeFriendItemModal();
@@ -8426,40 +8469,9 @@ function ITMDB() {
       #pv{display:block;appearance:none;border:0;padding:0;touch-action:manipulation}
       #pm button{cursor:pointer;min-height:44px}
       #pm button:hover,#pm button:focus-visible{background:var(--l)}
-      #poster-picker{
-        background:var(--bg);color:var(--t);border:1px solid var(--l);border-radius:22px;
-        padding:0;width:min(670px,calc(100vw - 24px));max-width:none;overflow:hidden;
-        box-shadow:0 12px 64px #0005;max-height:85vh;max-height:85dvh
-      }
-      #poster-picker[open]{display:flex;flex-direction:column}
-      #poster-picker::backdrop{background:#000a}
-      #poster-picker header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px;border-bottom:1px solid var(--l)}
-      #poster-picker header div{min-width:0}
-      #poster-title{font:inherit;font-size:21px;font-weight:720;letter-spacing:-.04em;margin:0}
-      #poster-picker header p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:2px 0 0;font-size:14px;color:var(--m)}
-      #poster-picker button{font:inherit;cursor:pointer;touch-action:manipulation}
-      #poster-picker button:focus-visible,#pv:focus-visible{outline:2px solid var(--t);outline-offset:2px}
-      #poster-picker .x{flex:none;width:38px;height:38px;font-size:14px}
-      .poster-list{padding:16px;overflow:auto;overscroll-behavior:contain}
-      .poster-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(126px,100%),1fr));gap:13px}
-      .poster-choice{display:block;min-width:0;position:relative;overflow:hidden;background:var(--l);border:0;border-radius:12px;padding:0;aspect-ratio:2/3}
-      .poster-choice img{display:block;width:100%;height:100%;object-fit:cover}
-      .poster-choice[aria-pressed=true]{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--t)}
-      .poster-choice[aria-pressed=true]::after{content:"✓";position:absolute;top:7px;right:7px;display:grid;place-items:center;width:25px;height:25px;border-radius:50%;font-size:15px;font-weight:800;color:#111;background:white;box-shadow:0 1px 5px #0005}
-      .poster-choice:active{opacity:.75}
-      .poster-status{font-size:15px;text-align:center;margin:15px 0;color:var(--m);line-height:1.55}
-      .poster-status:empty{display:none}
-      #poster-picker :is(.poster-retry,.poster-more){width:100%;border:0;border-radius:12px;background:var(--l);color:var(--t);font-weight:600;min-height:44px;font-size:14px}
-      .poster-more{margin-top:16px}
+      #pv:focus-visible{outline:2px solid var(--t);outline-offset:2px}
       .gm .gm-it{max-width:100%;white-space:normal;overflow-wrap:anywhere}
       .tmdb-tx .tmdb-extra{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      @media(max-width:500px){
-        .poster-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
-        .poster-list{padding:13px}
-        .poster-choice{border-radius:9px}
-        #poster-picker header{padding:14px}
-        #poster-title{font-size:19px}
-      }
     `;
     document.head.appendChild(st);
   }
@@ -9119,7 +9131,7 @@ async function openPosterPicker() {
   dialog.setAttribute('aria-labelledby','poster-title');
   dialog.innerHTML = `<header>
     <div><h2 id="poster-title">Portadas</h2><p>${E(title || item.title)}${item.year?' · '+E(item.year):''}</p></div>
-    <button class="x" type="button" aria-label="Cerrar portadas" autofocus>✕</button>
+    <button class="x" type="button" aria-label="Cerrar portadas" autofocus>${shelfIcon('<path d="M6 6l12 12M6 18 18 6"/>',19)}</button>
   </header>
   <div class="poster-list">
     <div class="poster-grid"></div>
@@ -9134,7 +9146,10 @@ async function openPosterPicker() {
     const rect = dialog.getBoundingClientRect();
     if (event.clientX<rect.left || event.clientX>rect.right || event.clientY<rect.top || event.clientY>rect.bottom) dialog.close();
   };
-  dialog.onclose = () => dialog.remove();
+  dialog.onclose = () => {
+    dialog.remove();
+    if (trigger.isConnected && ed===item)trigger.focus({preventScroll:true});
+  };
   dialog.onkeydown=e=>e.stopPropagation();
   dialog.oncancel=e=>{if(savingEditor)e.preventDefault()};
   dialog.showModal();
@@ -9178,6 +9193,8 @@ async function openPosterPicker() {
           button.remove();
           if (!grid.childElementCount) status('No se pudieron cargar las imágenes.',true);
         };
+        img.width=185;
+        img.height=278;
         img.src = posterUrl(path,'w185');
         button.appendChild(img);
         button.onclick = () => {
@@ -9707,6 +9724,7 @@ function paintReadPoster(item){
   const shared=titleSheet.shared;
   const empty=()=>{
     if(shared){button.remove();return}
+    closePosterActions();
     button.classList.add('ke-no-cover');
     button.setAttribute('aria-label','Elegir portada');
     button.innerHTML=shelfIcon('<rect x="4" y="2" width="16" height="20" rx="3"/><path d="M8 12h8m-4-4v8"/>',25)+'<span>Portada</span>';
@@ -9720,20 +9738,45 @@ function paintReadPoster(item){
   button.replaceChildren(img);
   img.src=item.cover;
 }
-function readPosterActions(){
-  if(!readingTitle() || !ed || savingEditor)return;
-  if(titleSheet.shared)return openMoviePoster();
-  if(!canChangeTitle())return;
-  if(!$('#kd-poster img'))return openPosterPicker();
-  const dialog=readPanel('Portada',`<div class="ke-options">
-    <button type="button" data-view-cover>${shelfIcon('<path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/>',20)}Ver portada</button>
-    <button type="button" data-cover>${shelfIcon('<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m3 17 5-5 4 4 4-5 5 5"/>',20)}Cambiar portada</button>
-    <button type="button" data-dismiss autofocus>Cancelar</button>
-  </div>`);
-  if(!dialog)return;
-  dialog.querySelector('[data-view-cover]').onclick=()=>{closeReadPanel(dialog);openMoviePoster()};
-  dialog.querySelector('[data-cover]').onclick=()=>{closeReadPanel(dialog);openPosterPicker()};
+function readPosterControl(item,shared){
+  if(shared)return item.cover?'<button type="button" id="kd-poster" onclick="openMoviePoster()"></button>':'';
+  return `<button type="button" id="kd-poster" onclick="readPosterActions()" aria-expanded="false" aria-controls="kd-poster-menu"></button>
+    <div id="kd-poster-menu" role="group" aria-label="Opciones de portada" hidden>
+      <button type="button" data-view-cover onclick="closePosterActions(true);openMoviePoster()">${shelfIcon('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',17)}Ver portada</button>
+      <button type="button" data-cover onclick="closePosterActions(true);openPosterPicker()">${shelfIcon('<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m3 17 5-5 4 4 4-5 5 5"/>',17)}Cambiar portada</button>
+    </div>`;
 }
+function closePosterActions(focus=false){
+  const menu=$('#kd-poster-menu');
+  if(!menu || menu.hidden)return;
+  menu.hidden=true;
+  const trigger=$('#kd-poster');
+  trigger.setAttribute('aria-expanded','false');
+  if(focus)trigger.focus({preventScroll:true});
+}
+function readPosterActions(){
+  if(!canChangeTitle())return;
+  const menu=$('#kd-poster-menu'),trigger=$('#kd-poster');
+  if(!menu || !trigger)return;
+  if(!menu.hidden)return closePosterActions();
+  if(!trigger.querySelector('img'))return openPosterPicker();
+  trigger.setAttribute('aria-expanded','true');
+  menu.hidden=false;
+  requestAnimationFrame(()=>{
+    if(menu.isConnected && !menu.hidden)menu.scrollIntoView({block:'nearest',inline:'nearest'});
+  });
+}
+// Cerrar con el clic ya resuelto evita mover el botón de destino entre pulsar y soltar.
+document.addEventListener('click',event=>{
+  if(!titleSheet || event.target.closest('#kd-poster,#kd-poster-menu'))return;
+  closePosterActions();
+},true);
+document.addEventListener('keydown',event=>{
+  if(event.key!=='Tab' || !$('#kd-poster-menu:not([hidden])'))return;
+  requestAnimationFrame(()=>{
+    if(!document.activeElement?.closest('#kd-poster,#kd-poster-menu'))closePosterActions();
+  });
+});
 function changeReadPoster(dialog,cover){
   if(!canChangeTitle() || !dialog.open)return;
   // En Explorar la elección pertenece al borrador hasta que se guarde el título.
@@ -9844,7 +9887,7 @@ function titleReadView(item,shared=false) {
   clearPaneTabs(panel);
   panel.classList.add('kd-reading');
   const meta=[item.type==='s'?'Serie':'',item.year,genreText(item)].filter(Boolean).join(' · ');
-  const cover=item.cover || !shared ? `<button type="button" id="kd-poster" onclick="readPosterActions()" ${shared?'':'aria-haspopup="dialog"'}></button>` : '';
+  const cover=readPosterControl(item,shared);
   panel.innerHTML=`<article class="sh kd-sheet">
     <div class="kd-hero">
       <div class="cvr"></div>
