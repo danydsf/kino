@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v96.5 · Mejora de tráileres';
+const VER = 'v96.6 · Fichas y valoraciones';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -1703,7 +1703,7 @@ function emptyPendingSeries(item) {
       s.eps.every(ep=>ep && ep.s==null && !ep.ratedAt))));
 }
 function removablePending(item,mine) {
-  if (!mine || mine.st!=='p' || mine.score!=null || mine.id==null || String(mine.id)==='') return false;
+  if (!mine || mine.st!=='p' || mine.score!=null || String(mine.rev||'').trim() || mine.id==null || String(mine.id)==='') return false;
   const eligible=(item?.type==='m' && mine.type==='m') ||
     (item?.type==='s' && tab==='news' && emptyPendingSeries(mine));
   return eligible && matchesSharedTitle(mine,item) &&
@@ -2717,7 +2717,7 @@ async function storePendingTitle(item,watch=false) {
     year: String(item.year || ''),
     genre: genreText(item),
     cast: String(item.cast || ''),
-    act: Array.isArray(item.act) ? JSON.parse(JSON.stringify(item.act)) : undefined,
+    act: AC(item),
     rev: '',
     score: null,
     m: null,
@@ -2740,7 +2740,7 @@ async function storePendingTitle(item,watch=false) {
     st: watch && item.type==='s' ? 'w' : 'p',
     t: Date.now()
   };
-  if (!newItem.act) delete newItem.act;
+  if (!newItem.act.length) delete newItem.act;
   return commitPendingChange(viewer,library,newItem,false);
 }
 
@@ -3982,22 +3982,41 @@ html.kx-open,html.kx-open body{overflow:hidden}
 #kx .kx-hit .kx-card{border:0}
 #kx button.kx-mark{display:grid;place-items:center;min-width:44px;min-height:46px;border-radius:12px}
 #kx button.kx-mark:active{background:var(--l)}
-#kx .kx-preview{max-width:570px;width:100%;margin-inline:auto;box-sizing:border-box;padding-top:7px;overflow-wrap:anywhere}
-#kx .kx-summary{display:flex;align-items:center;gap:17px}
-#kx .kx-summary .kx-art{width:34%;max-width:145px;flex-shrink:0;border-radius:13px}
-#kx .kx-summary h3{font-size:clamp(23px,7vw,29px);line-height:1.07;letter-spacing:-.043em}
-#kx .kx-summary p{margin:7px 0 0;font-size:15px;color:var(--m);line-height:1.35}
-#kx .kx-preview dl{margin:21px 0;padding:16px 0;border-block:1px solid var(--l);font-size:15px;line-height:1.4}
-#kx .kx-preview dl:empty{border:0;padding:0}
-#kx .kx-preview dl div{display:grid;grid-template-columns:clamp(86px,27%,120px) 1fr;gap:7px}
-#kx .kx-preview dl div+div{margin-top:9px}
-#kx .kx-preview dt{color:var(--m)}
-#kx .kx-preview dd{margin:0}
-#kx button.kx-action{display:flex;align-items:center;justify-content:center;gap:9px;color:var(--t);background:var(--l);min-height:51px;border-radius:16px;padding:10px 12px;width:100%;font-size:16px;font-weight:620;letter-spacing:-.02em;margin-top:10px}
-#kx button.kx-action[data-do=pending]{background:var(--t);color:var(--bg)}
-#kx button.kx-action:active{opacity:.7}
-
-@media(min-width:660px){#kx:has(.kx-preview){width:min(90vw,540px);height:auto;max-height:90dvh;padding-bottom:8px}}
+/* Edición de la ficha. El reproductor permanece en su sitio. */
+#ke-panel{position:fixed;inset:auto 0 0;margin:0 auto;width:min(100%,440px);max-width:100%;max-height:94vh;max-height:94dvh;overflow:auto;overscroll-behavior:contain;box-sizing:border-box;padding:16px clamp(14px,4.6vw,22px) calc(23px + env(safe-area-inset-bottom,0px));border-radius:26px 26px 0 0;background:var(--c);color:var(--t);border:1px solid var(--l);box-shadow:0 -16px 70px #0002}
+#ke-panel::backdrop{background:rgba(0,0,0,.54)}
+#ke-panel form{margin:0}
+#ke-panel header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:6px}
+#ke-panel h2{font-size:16px;margin:0;font-weight:650;letter-spacing:-.03em}
+#ke-panel button,#m .ke-tools button,#m .ke-shortcut{font:inherit;letter-spacing:-.018em;border:0;cursor:pointer;padding:0;min-height:44px;background:transparent;color:inherit;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#ke-panel button:active,#m .ke-tools button:active,#m .ke-shortcut:active{opacity:.68}
+#ke-panel button:disabled{opacity:.34;cursor:default}
+#ke-panel[aria-busy=true]{pointer-events:none;opacity:.76}
+#ke-panel header button{font-size:15px;justify-self:start;color:var(--b)}
+#ke-panel header .ke-save{justify-self:end;padding:0 15px;border-radius:22px;min-height:40px;font-weight:640;font-size:14px;background:var(--a);color:var(--on)}
+#ke-panel .ke-score{position:relative;display:grid;place-items:center;margin:20px auto 23px}
+#ke-panel #ke-score{width:min(5ch,72%);height:86px;padding:0 3px;text-align:center;border:none;border-radius:16px;background:none;color:var(--t);font:inherit;font-size:clamp(52px,15vw,68px);font-weight:680;line-height:1.04;letter-spacing:-.055em;font-variant-numeric:tabular-nums;appearance:none;box-shadow:none}
+#ke-panel #ke-score.ke-empty{width:148px;height:76px;margin:5px auto;border:1.5px dashed var(--m);font-size:24px;letter-spacing:-.03em}
+#ke-panel #ke-score::placeholder{color:var(--t);opacity:1}
+#ke-panel #ke-score.ke-empty::placeholder{color:var(--b)}
+#ke-panel #ke-score:focus{outline:none;background:var(--bg);border-color:var(--m)}
+#ke-panel .ke-clear{position:absolute;right:1%;width:44px;height:44px;display:grid;place-items:center;color:var(--b)}
+#ke-panel .ke-clear[hidden]{display:none}
+#ke-panel .ke-clear svg{background:var(--l);border-radius:50%;width:26px;height:26px;padding:6px}
+#ke-panel .ke-states{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-radius:30px;background:var(--bg);border:1px solid var(--l);padding:4px}
+#ke-panel .ke-states button{font-size:clamp(12.5px,3.54vw,15px);border-radius:24px;font-weight:550;color:var(--b)}
+#ke-panel .ke-states button[aria-pressed=true]{color:var(--on);background:var(--a);box-shadow:0 1px 6px #0001;font-weight:650}
+#ke-panel [role=status]{margin:14px 0 0;color:var(--b);font-size:14px;line-height:1.34;text-align:center;text-wrap:pretty;overflow-wrap:anywhere}
+#ke-panel [role=status]:empty{display:none}
+#ke-panel textarea{font:inherit;font-size:16px;display:block;margin:16px 0 0;width:100%;padding:14px;border:1px solid var(--l);border-radius:16px;background:var(--bg);color:var(--t)}
+#ke-panel .ke-options button{display:block;width:100%;min-height:52px;font-weight:540}
+#ke-panel .ke-options [data-remove]{color:#e14c50;border-block:1px solid var(--l);border-radius:0}
+#m .ke-tools{display:flex;align-items:center;justify-content:space-between;margin:16px 0 0;border-top:1px solid var(--l);padding-top:8px;color:var(--b);font-size:15px}
+#m #ke-more{display:grid;place-items:center;min-width:44px;border-radius:50%}
+#m .ke-shortcut{display:inline-flex;align-items:center;justify-content:center;gap:5px;font-weight:590;font-size:clamp(12px,3.5vw,15px);line-height:1.1;border-radius:23px;background:var(--a);color:var(--on);padding:0 12px}
+#m .ke-shortcut svg{flex-shrink:0}
+@media(min-width:660px){#ke-panel{inset:0;margin:auto;border-radius:26px;padding-bottom:24px}}
+@media(max-height:500px){#ke-panel{padding-block:10px}#ke-panel .ke-score{margin:7px auto}}
 
       /* Selector deslizante. El halo blanco se mantiene fuera del indicador. */
       .h800t-bar {
@@ -5329,11 +5348,11 @@ function shelfKey() {
   return list.loading || list.err ? null : list;
 }
 function shelfItems(scope) {
-  return typeof scope==='object' ? scope.items : D.filter(x=>matchTab(x) && (tab!=='w' || x.type==='s'));
+  return typeof scope==='object' ? scope.items : D.filter(matchTab);
 }
 function shelfOptions(scope) {
   if (typeof scope==='object') return scope;
-  const type=tab==='w' ? 's' : f;
+  const type=f;
   return {genre:gf,year:yf,platform:platformSelections.get(tab),type,sort:sortBy[type] || 'new',q};
 }
 function shelfTools() { return $(tab==='fp' ? '#friend-tools' : '#own-tools'); }
@@ -5454,7 +5473,7 @@ function searchShelf(value) {
 function chipTap(key) {
   if ($('#ks-types') && statsOwner()) return statSwitchType(key);
   const scope=shelfKey();
-  if (!scope || tab==='w' || isFriendWatching() || shelfOptions(scope).type===key) return;
+  if (!scope || isFriendWatching() || shelfOptions(scope).type===key) return;
   if (tab==='fp') scope.type=key;
   else f=key;
   mainTypeFilter.render(shelfTools().querySelector('.k-types'),key);
@@ -5465,7 +5484,7 @@ function orderShelf(key) {
   const scope=shelfKey();
   if (!scope || !(key in SORT_LABELS)) return;
   if (tab==='fp') scope.sort=key;
-  else sortBy[tab==='w' ? 's' : f]=key;
+  else sortBy[f]=key;
   refreshShelfResults();
 }
 
@@ -5475,7 +5494,7 @@ function updateShelfMeta(count,total) {
   const tools=shelfTools();
   if (!tools) return;
   const opt=shelfOptions(scope);
-  const suffix=tab==='w' || isFriendWatching() ? (count===1?'serie en curso':'series en curso') :
+  const suffix=tab==='w' ? (count===1?'título en curso':'títulos en curso') : isFriendWatching() ? (count===1?'serie en curso':'series en curso') :
     tab==='fp' ? (friendView.tab==='pending' ? (count===1?'pendiente':'pendientes') : (count===1?'valorada':'valoradas')) :
     count===1?'título':'títulos';
   const meta=tools.querySelector('.k-count');
@@ -5773,9 +5792,7 @@ document.addEventListener('keydown',e=>{
     if ($('#vw .kd-dismiss')) dismissMoviePoster();
     else if ($('#vw img')) { $('#vw').replaceChildren(); $('#pv')?.focus({preventScroll:true}); }
     else if ($('#kr-form')) closeQuickGrade();
-    else if (readingTitle()) cl();
-    else if (!$('#poster-picker') && !$('#gm') && !$('#tm') && $('#pm')?.style.display!=='block'
-      && !e.target.closest('input,textarea,select,[contenteditable]')) cancelSavedTitle();
+    else if (readingTitle() && !$('#poster-picker') && !$('#ke-panel')) {e.preventDefault();closeReadTitle();}
   }
   else if (curUser && tab==='fp' && !e.target.closest('input,textarea,select,[contenteditable]')) {
     if (friendView?.tab==='stats' && statsView && statsView.page!=='home') statGo('home');
@@ -6099,6 +6116,7 @@ function navigateShelf(key) {
     if (key==='t' && statsView && statsView.page!=='home') statGo('home');
     scrollTo({top:0,behavior:'auto'});return;
   }
+  if (key==='w' || tab==='w') f='all';
   tab=key;
   friendView=null;
   R();
@@ -6186,7 +6204,7 @@ function R() {
   }
   const tools=shelfTools();
   const types=tools.querySelector('.k-types');
-  types.hidden=tab==='w' || isFriendWatching();
+  types.hidden=isFriendWatching();
   tools.classList.toggle('is-watching',types.hidden);
   if (types.hidden) mainTypeFilter.clear();
   else mainTypeFilter.render(types,shelfOptions(scope).type);
@@ -6204,7 +6222,7 @@ const seriesProgressBadge = x => {
 };
 
 function paintOwnShelf() {
-  let effType = tab == 'w' ? 's' : f;
+  let effType = f;
   let curSort = sortBy[effType] || 'new';
   sort = curSort;
 
@@ -6225,13 +6243,13 @@ function paintOwnShelf() {
   );
 
   let emptyMsg = tab == 'w'
-    ? 'No tienes ninguna serie en curso. Abre una serie y cambia su estado a «Viendo».'
+    ? 'No tienes películas ni series en curso.'
     : 'Nada por aquí todavía. Pulsa + para añadir un título.';
 
   updateShelfMeta(L.length);
   let migCard = renderLocalMigrationCard();
 
-  if (q || yf || gf || (tab!=='w' && f!=='all' && D.some(matchTab))) emptyMsg='No hay títulos que coincidan con los filtros seleccionados.';
+  if (q || yf || gf || (f!=='all' && D.some(matchTab))) emptyMsg='No hay títulos que coincidan con los filtros seleccionados.';
   if (currentPlatform()) emptyMsg = platformScan?.scope === tab ? 'Buscando títulos disponibles…' :
     'No hay títulos que coincidan con los filtros seleccionados.';
   const host=$('#v'), prefix=BN()+migCard;
@@ -6248,8 +6266,16 @@ function paintOwnShelf() {
 
 const isFinished = x => x.st != 'p' && x.st != 'w';
 
-const RL = { p: 'Protagonista', c: 'Co-protagonista' };
-const AC = x => x.act || (x.cast || '').split(',').map(s => s.trim()).filter(Boolean).map(n => ({ n, r: '' }));
+function AC(item) {
+  const people=Array.isArray(item.act) ? item.act.map(x=>typeof x==='string'?x:x?.n) : [];
+  const cast=people.some(x=>String(x||'').trim()) ? people : String(item.cast||'').split(',');
+  const result=[], seen=new Set();
+  for (const raw of cast) {
+    const n=String(raw||'').trim(), key=n.toLowerCase();
+    if (n && !seen.has(key)) { seen.add(key); result.push({n}); }
+  }
+  return result;
+}
 
 const topUserBar = () => curUser
   ? `<button type="button" class="u-pill" aria-label="Abrir perfil" title="Perfil" onclick="openAccountTab()"><i class="u-av" style="background:${userGrad(curUser)}">${userInitial(curUser)}${avatarDotHtml()}</i><span>@${E(curUser.handle)}</span></button>`
@@ -6315,29 +6341,24 @@ function releaseStats(items,summaryOnly=false) {
 function statPeople(items,kind,topOnly=false) {
   const names=new Map();
   for (const item of items) {
-    const people=kind==='d'?String(item.dir||'').split('/').map(n=>({n})):
-      Array.isArray(item.act)?item.act:String(item.cast||'').split(',').map(n=>({n}));
+    const people=kind==='d'?String(item.dir||'').split('/').map(n=>({n})):AC(item);
     const seen=new Set();
     for (const credit of people) {
       const name=String(credit?.n||'').trim();
       const key=name.toLowerCase();
       if (!key || seen.has(key)) continue;
       seen.add(key);
-      if (!names.has(key)) names.set(key,{name,count:0,items:topOnly?null:[],roles:topOnly?null:[],p:0,c:0});
+      if (!names.has(key)) names.set(key,{name,count:0,items:topOnly?null:[]});
       const entry=names.get(key);
       entry.count++;
       if (topOnly) {
         if (!entry.sample && /^\d+$/.test(item.tmdbId||'')) entry.sample=item;
       } else {
         entry.items.push(item);
-        entry.roles.push(credit.r);
       }
-      if (credit.r==='p') entry.p++;
-      if (credit.r==='c') entry.c++;
     }
   }
-  const compare=(a,b)=>b.count-a.count ||
-    (3*b.p+b.c)-(3*a.p+a.c) || a.name.localeCompare(b.name,'es');
+  const compare=(a,b)=>b.count-a.count || a.name.localeCompare(b.name,'es');
   if (topOnly) {
     let best;
     for (const person of names.values()) if (!best || compare(person,best)<0) best=person;
@@ -6369,7 +6390,7 @@ function statCredits(item,detail=null) {
       return map;
     };
     return {d:lookup(type==='tv'?data.created_by:(data.credits.crew||[]).filter(p=>p.job==='Director')),
-      a:lookup(data.credits.cast)};
+      a:lookup(data.credits.cast),cast:titleOptions(data,type).a.slice(0,8)};
   }).catch(()=>null);
   if (statCreditCache.size>=24) statCreditCache.delete(statCreditCache.keys().next().value);
   statCreditCache.set(key,job);
@@ -6561,9 +6582,9 @@ function statHistory(out,items,kind) {
     out.innerHTML='<p class="ks-empty">Todavía no hay datos para esta selección.</p>';
     return;
   }
-  paintRows(out,people,(group,offset)=>group.map(({name,items,p,c},i)=>{
+  paintRows(out,people,(group,offset)=>group.map(({name,items},i)=>{
     const mean=statMean(items);
-    return `<details class="ks-history" data-index="${offset+i}" ontoggle="expandFilmography(this)"><summary><span>${E(name)}${p||c?`<small>${p} prot. · ${c} co-prot.</small>`:''}</span>
+    return `<details class="ks-history" data-index="${offset+i}" ontoggle="expandFilmography(this)"><summary><span>${E(name)}</span>
       <span>${statTitles(items.length)}${mean==null?'':`<small>Media ${fm(mean)}</small>`}</span>${statArrow()}</summary></details>`;
   }).join(''),'ks-people-list','',60);
 }
@@ -6571,9 +6592,9 @@ function expandFilmography(row) {
   if (!row.open || !row.isConnected || row.childElementCount>1 || statsView?.owner!==statsOwner()) return;
   const person=historyPeople.get(row.closest('#ks-content'))?.[row.dataset.index];
   if (!person) return;
-  const {items,roles}=person;
+  const {items}=person;
   row.insertAdjacentHTML('beforeend',items.map((item,i)=>`<button type="button" class="ks-film" data-id="${E(item.id)}" onclick="openStatTitle(this)">
-        <span>${E(item.title)}${RL[roles[i]]?` · ${E(RL[roles[i]])}`:''}</span><b>${fm(statScore(item))}</b></button>`).join(''));
+        <span>${E(item.title)}</span><b>${fm(statScore(item))}</b></button>`).join(''));
 }
 
 // Gráfico por año de estreno. Las fichas sin fecha sí cuentan en el total,
@@ -8643,7 +8664,6 @@ function tmdbSearch(val) {
 async function tmdbPick(tmdbId, mediaType, result = null) {
   if (!ed || !validTmdbId(tmdbId) || !['tv','movie'].includes(mediaType)) return;
   if (result && (String(result.id)!==String(tmdbId) || result.media_type!==mediaType)) return;
-  tmClose();
   gmClose();
   tge=null;
   clearTimeout(tmdbTimer);
@@ -8688,7 +8708,7 @@ async function tmdbPick(tmdbId, mediaType, result = null) {
       : (f.created_by || []).map(p => p.name);
     ed.dr = [...new Set(dirs)].map(n => ({ n, r: '' }));
 
-    ed.ca = options.a.slice(0,8).map(n => ({n,r:''}));
+    ed.ca = options.a.slice(0,8).map(n => ({n}));
     ed.act=ed.ca;
     ed.cast=ed.ca.map(a=>a.n).join(', ');
     ed.dir=ed.dr.map(d=>d.n).join(' / ');
@@ -9055,18 +9075,21 @@ function clearPoster() {
 }
 
 async function openPosterPicker() {
-  showPosterMenu(false);
-  const item=ed, trigger=$('#pv');
+  const reader=readingTitle();
+  if (!reader) showPosterMenu(false);
+  const item=ed, trigger=reader?$('#ke-more'):$('#pv');
   if (!item || tmdbSelection || $('#poster-picker')) return;
   if (legacyLinks.has(item)) {
     toast('Comprobando la ficha…');
     await legacyLinks.get(item);
   }
   if (ed!==item || tmdbSelection || !trigger.isConnected || $('#poster-picker')) return;
-  const title=$('#ft').value.trim(), id=item.tmdbId, key=catalogKey(item);
-  if (TMDB_API && (!key || titlePending(item))) return requestMainSelection();
+  const getTitle=()=>reader?item.title:$('#ft').value.trim();
+  const title=getTitle(), id=item.tmdbId, key=catalogKey(item);
+  if (reader && !key) return toast('Esta ficha aún no tiene identificador de TMDB.');
+  if (!reader && TMDB_API && (!key || titlePending(item))) return requestMainSelection();
   clearTimeout(tmdbTimer);
-  $('#tmdb-dd').style.display = 'none';
+  if (!reader) $('#tmdb-dd').style.display = 'none';
   trigger.focus({preventScroll:true});
   const dialog = document.createElement('dialog');
   dialog.id = 'poster-picker';
@@ -9089,13 +9112,15 @@ async function openPosterPicker() {
     if (event.clientX<rect.left || event.clientX>rect.right || event.clientY<rect.top || event.clientY>rect.bottom) dialog.close();
   };
   dialog.onclose = () => dialog.remove();
+  dialog.onkeydown=e=>e.stopPropagation();
+  dialog.oncancel=e=>{if(savingEditor)e.preventDefault()};
   dialog.showModal();
   const grid = dialog.querySelector('.poster-grid');
   const message = dialog.querySelector('.poster-status');
   const retry = dialog.querySelector('.poster-retry');
   const more = dialog.querySelector('.poster-more');
   const current = () => dialog.isConnected && dialog.open && ed===item && trigger.isConnected &&
-    !tmdbSelection && key===catalogKey(item) && title===$('#ft').value.trim();
+    !tmdbSelection && key===catalogKey(item) && title===getTitle();
   const status = (text,again=false) => {
     message.textContent = text;
     retry.hidden = !again;
@@ -9134,6 +9159,7 @@ async function openPosterPicker() {
         button.appendChild(img);
         button.onclick = () => {
           if (!current()) return;
+          if (reader) return changeReadPoster(dialog,posterUrl(path));
           item.cover = posterUrl(path);
           paintEditorPoster();
           dialog.close();
@@ -9245,7 +9271,7 @@ function openQuickGrade(button,i,j) {
   const form=document.createElement('form');
   form.id='kr-form';
   form.noValidate=true;
-  const pending=series.st==='p'?'Al puntuar, la serie saldrá de Pendientes.':'';
+  const pending=titleSheet.discover?'Al guardar se añadirá la serie a tu biblioteca.':series.st==='p'?'Al puntuar, la serie saldrá de Pendientes.':'';
   const originalDay=j>=0 && hasMark ? kinoDay(Number(s.eps[j].ratedAt)):'';
   const today=kinoDay(Date.now());
   form.innerHTML=`<label for="kr-grade">${label}</label>
@@ -9281,18 +9307,19 @@ function openQuickGrade(button,i,j) {
     const customDay=j>=0 && value!=null && chosen && chosen!==(hasMark?originalDay:today);
     if (value!=null && dateField && !dateField.validity.valid) return error('Revisa la fecha de la nota.');
     if (value===initial && !customDay && !(series.st==='p' && j>=0 && value!=null)) return closeQuickGrade();
-    const owner=titleSheet.owner;
-    const index=D.findIndex(x=>x.id===series.id && x.type==='s');
-    if (owner!==curUser?.id || index<0) return error('Cierra la ficha y vuelve a tu biblioteca.');
-    // Usar la copia más reciente. Nunca sobrescribir una edición remota de la misma nota.
-    const prev=D[index];
-    const draft=JSON.parse(JSON.stringify(prev));
+    const fresh=!!titleSheet.discover;
+    const index=fresh ? -1 : D.findIndex(x=>x.id===series.id && x.type==='s');
+    if (titleSheet.owner!==curUser?.id || (!fresh && index<0) || (fresh && findMyMatch(series))) return error('Cierra la ficha y vuelve a tu biblioteca.');
+    // Conservar los demás capítulos y temporadas si han cambiado en otro dispositivo.
+    const prev=fresh?{...series,st:'p'}:D[index];
+    const draft=fresh?newReadTitle(prev):JSON.parse(JSON.stringify(prev));
     prepareSeriesDraft(draft);
     if (!isSameTitle(prev,series) || (prev.tmdbId && series.tmdbId && String(prev.tmdbId)!==String(series.tmdbId))) return error('La serie ha cambiado. Vuelve a abrir la ficha.');
     if ((!draft.seasons.length || draft.seasons.every(x=>!x.eps.length && x.m==null)) && series.tmdbId) {
       draft.seasons=JSON.parse(JSON.stringify(series.seasons));
       draft.tmdbId=series.tmdbId;
     }
+    completeCast(draft,series);
     const target=draft.seasons[i];
     if (!target || (j>=0 && !target.eps[j]) || (quickMark(target,j)??null)!==(initial??null)) return error('La nota ha cambiado. Vuelve a abrir la ficha.');
     if (j>=0 && (target.eps[j].ratedAt??null)!==(s.eps[j].ratedAt??null)) return error('La fecha ha cambiado. Vuelve a abrir la ficha.');
@@ -9310,7 +9337,8 @@ function openQuickGrade(button,i,j) {
     const finished=!isFinished(prev) && isFinished(draft);
     if (finished) draft.t=now;
     if (statScore(draft)!==statScore(prev)) delete draft.ro;
-    const next=D.slice();next[index]=draft;
+    const next=D.slice();
+    if(fresh) next.push(draft); else next[index]=draft;
     if (!await saveEditor(next,true,draft)) {
       if (form.isConnected) error('No se pudo guardar. Vuelve a intentarlo.');
       return;
@@ -9318,6 +9346,13 @@ function openQuickGrade(button,i,j) {
     if (ed===series && form.isConnected && readingTitle()) {
       // Mantener el reproductor, el desplazamiento y todas las temporadas desplegadas.
       series.seasons=JSON.parse(JSON.stringify(draft.seasons));series.st=draft.st;series.m=draft.m;series.t=draft.t;
+      if(fresh){
+        titleSheet.id=series.id=draft.id;
+        titleSheet.discover=false;
+        $('#kd-edit').innerHTML=editLabel();
+        $('#ke-extra').innerHTML=extraActions(series);
+      }
+      titleSheet.initialState=readState(draft);
       const details=button.closest('details');
       closeQuickGrade(false);
       details.querySelector('summary').innerHTML=seasonHeadline(target,i);
@@ -9350,10 +9385,10 @@ function stampEpisodes(item,prev,now=Date.now()) {
 
 // Fichas personales. El editor trabaja sobre una copia.
 let titleSheet = null;
-const readingTitle = () => titleSheet !== null && !titleSheet.editing;
+const readingTitle = () => titleSheet !== null;
 function beginTitleSheet(item) {
   const panel=$('#m');
-  titleSheet = {id:item.id, owner:curUser?.id, editing:false, from:document.activeElement,
+  titleSheet = {id:item.id, initialState:readState(D.find(x=>x.id===item.id)||item), owner:curUser?.id, from:document.activeElement,
     background:[...document.querySelectorAll('#h,#v,#nv,.sample-bar')].filter(el=>!el.inert)};
   for (const el of titleSheet.background) el.inert=true;
   document.documentElement.classList.add('kd-lock');
@@ -9364,6 +9399,7 @@ function beginTitleSheet(item) {
 }
 function releaseTitleSheet() {
   if (!titleSheet) return;
+  $('#ke-panel')?.remove();
   const panel=$('#m'), old=titleSheet;
   titleSheet=null;
   document.documentElement.classList.remove('kd-lock');
@@ -9373,21 +9409,264 @@ function releaseTitleSheet() {
   if (old.from?.isConnected) old.from.focus({preventScroll:true});
 }
 
-function editSavedTitle() {
-  if (!readingTitle() || titleSheet.shared || !ed || titleSheet.owner!==curUser?.id || savingEditor) return;
-  titleSheet.editing=true;
-  const panel=$('#m');
-  panel.classList.remove('kd-reading');
-  panel.setAttribute('aria-label',ed.type==='s'?'Editar serie':'Editar película');
-  panel.scrollTop=0;
-  E2();
-  $('#kd-cancel')?.focus({preventScroll:true});
-}
-function cancelSavedTitle() {
-  if (!titleSheet?.editing || savingEditor) return;
-  const {id,owner}=titleSheet;
+// Panel de la ficha. Solo se escribe al confirmar. No se desmontan el vídeo ni las temporadas.
+function closeReadTitle() {
+  if (savingEditor) return;
+  const {back,reviewAfter}=titleSheet||{};
   cl();
-  if (owner===curUser?.id && D.some(x=>x.id===id && opensInReader(x))) op(id);
+  if (back) back();
+  else if (reviewAfter) checkFriendReviewsAfterSave(reviewAfter);
+}
+function editLabel(){
+  return titleSheet?.discover ? shelfIcon('<path d="M5 12h14M12 5v14"/>',18)+'Añadir' : accountIcons.edit+'Editar';
+}
+function extraActions(item) {
+  if (titleSheet?.discover) return '';
+  const review=String(item.rev||'').trim();
+  return `${review?`<section class="kd-section kd-review"><h3>Tu reseña</h3><p>${E(review)}</p></section>`:''}
+    <div class="ke-tools">
+      <button type="button" onclick="openReadReview()">${review?'Editar reseña':'Escribir reseña'}</button>
+      <button type="button" id="ke-more" aria-haspopup="dialog" aria-label="Más opciones" onclick="otherReadActions()">${shelfIcon('<path stroke-width="3.3" stroke-linecap="round" d="M4 12h.01M12 12h.01M20 12h.01"/>',22)}</button>
+    </div>`;
+}
+function canChangeTitle(){
+  return readingTitle() && !titleSheet.shared && ed && titleSheet.owner===curUser?.id && !savingEditor;
+}
+function readPanel(label,content) {
+  if (!canChangeTitle() || $('#ke-panel')) return;
+  const dialog=document.createElement('dialog');
+  dialog.id='ke-panel';
+  dialog.setAttribute('aria-label',label+' · '+ed.title);
+  dialog.innerHTML=content;
+  dialog.onkeydown=event=>event.stopPropagation();
+  dialog.oncancel=event=>{event.preventDefault();if(!savingEditor)dialog.close()};
+  dialog.onclick=event=>{
+    if (savingEditor) return;
+    if (event.target.closest('[data-dismiss]')) return dialog.close();
+    if (event.target!==dialog) return;
+    const rect=dialog.getBoundingClientRect();
+    if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)dialog.close();
+  };
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  document.body.append(dialog);
+  dialog.showModal();
+  return dialog;
+}
+function readPanelHeader(title) {
+  return `<header><button type="button" data-dismiss autofocus>Cancelar</button>
+    <h2>${E(title)}</h2><button class="ke-save" type="submit">Guardar</button></header>`;
+}
+function closeReadPanel(dialog){
+  dialog.close();
+  dialog.remove();
+}
+function completeCast(draft,item){
+  if (AC(draft).length) return;
+  const actors=AC(item);
+  if(actors.length){
+    draft.act=actors;
+    draft.cast=actors.map(a=>a.n).join(', ');
+  }
+}
+function scoreKey(x){
+  return x.type==='s'?'m':'score';
+}
+function readState(x) {
+  return [x.st||'v',n(x[scoreKey(x)]),x.type==='s'?JSON.stringify(x.seasons||[]):''].join('|');
+}
+function newReadTitle(item){
+  const copy=JSON.parse(JSON.stringify(item));
+  for (const key of ['ca','dr','gr','cd','tmdbPosters','_trIdx','_badYt','_badMp4','seasonSizes']) delete copy[key];
+  copy.id=Date.now();
+  while(D.some(x=>String(x.id)===String(copy.id)))copy.id++;
+  return copy;
+}
+// Aplicar solo el cambio solicitado a la última copia de la biblioteca.
+async function updateReadTitle(patch,dialog=null){
+  if (!canChangeTitle()) return;
+  const item=ed, sheet=titleSheet, fresh=!!sheet.discover;
+  const alert=text=>{
+    const message=dialog?.querySelector('[role=status]');
+    if(message)message.textContent=text;
+    else toast(text);
+  };
+  const index=fresh?-1:D.findIndex(x=>x.id===item.id), prev=D[index];
+  if (fresh && findMyMatch(item)) return alert('Ya está en tu biblioteca. Vuelve a abrir la ficha.');
+  if (!fresh && (!prev || !isSameTitle(prev,item) || (catalogKey(prev)&&catalogKey(item)&&catalogKey(prev)!==catalogKey(item))))
+    return alert('Ha cambiado la ficha. Vuelve a abrirla.');
+  if(!fresh && (('st' in patch && readState(prev)!==sheet.initialState) ||
+     ('rev' in patch && (prev.rev||'')!==(item.rev||'')) || ('cover' in patch && prev.cover!==item.cover)))
+    return alert('La ficha ha cambiado en otro dispositivo. Vuelve a abrirla.');
+  const draft=fresh?newReadTitle(item):{...prev};
+  if (!fresh && !catalogKey(prev) && catalogKey(item)) draft.tmdbId=item.tmdbId;
+  if (draft.type==='s' && !draft.seasons?.length && item.seasons?.length)
+    draft.seasons=JSON.parse(JSON.stringify(item.seasons));
+  completeCast(draft,item);
+  Object.assign(draft,patch);
+  const addedToViews=draft.st==='v' && (fresh || !isFinished(prev));
+  if(fresh || addedToViews)draft.t=Date.now();
+  if(!fresh && statScore(draft)!==statScore(prev))delete draft.ro;
+  const next=D.slice();
+  if(fresh)next.push(draft);
+  else next[index]=draft;
+  dialog?.setAttribute('aria-busy','true');
+  try {
+    if(!await saveEditor(next,true,draft))return alert('No se pudo guardar. Vuelve a intentarlo.');
+  } catch {
+    return alert('No se pudo guardar. Vuelve a intentarlo.');
+  } finally {dialog?.removeAttribute('aria-busy')}
+  if(ed!==item || sheet!==titleSheet || sheet.owner!==curUser?.id)return;
+  if(dialog)closeReadPanel(dialog);
+  Object.assign(item,patch,{id:draft.id,t:draft.t});
+  sheet.id=item.id;
+  sheet.initialState=readState(draft);
+  sheet.discover=false;
+  if(!sheet.back && (addedToViews || (!fresh && statScore(prev)==null && statScore(draft)!=null)))sheet.reviewAfter=draft;
+  if(draft.st!=='v')sheet.reviewAfter=null;
+  $('#kd-edit').innerHTML=editLabel();
+  $('#m .kd-facts').innerHTML=titleFacts(item);
+  if(fresh || 'rev' in patch)$('#ke-extra').innerHTML=extraActions(item);
+  if ('cover' in patch) {
+    if (!$('#kd-poster')) $('#m .kd-summary').insertAdjacentHTML('afterbegin','<button type="button" id="kd-poster" onclick="openMoviePoster()" aria-label="Ampliar portada"><img alt=""></button>');
+    $('#kd-poster img').src=item.cover;
+  }
+  R();
+  if ('st' in patch) {
+    $('#kd-edit')?.focus({preventScroll:true});
+    toast(draft.st==='p'?'Guardado en Pendientes':draft.st==='w'?'Guardado en Viendo':'Guardado en Vistas');
+  } else toast('Cambios guardados');
+}
+function quickPending(){
+  if (canChangeTitle() && titleSheet.discover) return updateReadTitle({st:'p',score:null,m:null});
+}
+function editSavedTitle() {
+  if(!canChangeTitle())return;
+  if ($('#kr-form')) return toast('Guarda o cancela primero la nota de la serie.');
+  const item=ed, series=item.type==='s', fresh=titleSheet.discover;
+  const key=scoreKey(item), original=n(item[key]), average=series?SA(item):null;
+  const progress=series && item.seasons.some(s=>s.m!=null||s.eps.some(hasEpisodeRating));
+  const complete=series && seriesStatus({...item,st:'w'})==='v';
+  let status=fresh?(tab==='w'?'w':'p'):(item.st||'v');
+  let previous=null, asking=false;
+  const dialog=readPanel(fresh?'Añadir':'Editar',`<form>
+    ${readPanelHeader('Tu nota')}
+    <div class="ke-score">
+      <input id="ke-score" aria-label="Tu nota, de 0 a 10" aria-describedby="ke-hint" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="Puntuar">
+      <button type="button" class="ke-clear" aria-label="Quitar nota">${shelfIcon('<path d="M6 6l12 12M6 18 18 6"/>',16)}</button>
+    </div>
+    <div class="ke-states" role="group" aria-label="Estado">
+      ${[['p','Pendiente'],['w','Viendo'],['v','Terminada']].map(([value,name])=>`<button type="button" data-state="${value}">${name}</button>`).join('')}
+    </div>
+    <p role="status" id="ke-hint"></p>
+  </form>`);
+  if(!dialog)return;
+  const form=dialog.querySelector('form'), field=$('#ke-score'), hint=$('#ke-hint');
+  const clear=dialog.querySelector('.ke-clear'), states=[...dialog.querySelectorAll('[data-state]')];
+  const submit=dialog.querySelector('.ke-save');
+  field.value=original==null?'':fm(original);
+  function number(){
+    const raw=field.value.trim();
+    if (!raw) return null;
+    const value=Number(raw.replace(',','.'));
+    return /^(?:\d{1,2}(?:[.,]\d{0,2})?|[.,]\d{1,2})$/.test(raw) && value<=10 ? value : NaN;
+  }
+  function paint(message=''){
+    const value=number(), automatic=value===null && average!=null;
+    const invalid=Number.isNaN(value);
+    const missing=status==='v' && value===null && !automatic;
+    field.placeholder=automatic?fm(average):'Puntuar';
+    field.setAttribute('aria-label',automatic?'Nota media de la serie, '+fm(average)+'. Introduce tu nota de 0 a 10':'Tu nota, de 0 a 10');
+    field.classList.toggle('ke-empty',value===null && !automatic);
+    field.setAttribute('aria-invalid',String(invalid));
+    clear.hidden=!field.value;
+    for(const button of states)button.setAttribute('aria-pressed',String(button.dataset.state===status));
+    submit.disabled=invalid||missing||asking;
+    hint.textContent=message || (invalid?'Escribe una nota de 0 a 10 con hasta dos decimales.':
+      missing?'Pon una nota para marcarla como terminada.':
+      original!=null && value===null ? (automatic?'Al guardar se usará la media de '+fm(average)+'.':'Al guardar se quitará tu nota de '+fm(original)+'.'):
+      automatic?'Media de la serie':'');
+  }
+  field.onfocus=()=>field.select();
+  field.oninput=()=>{
+    previous=null;asking=false;
+    const value=number();
+    if(Number.isFinite(value))status='v';
+    else if(value===null && status==='v' && average==null)status=progress?'w':'p';
+    paint();
+  };
+  clear.onclick=()=>{field.value='';field.oninput();field.focus()};
+  for(const button of states)button.onclick=()=>{
+    const chosen=button.dataset.state;
+    asking=false;
+    if(chosen==='p' && progress)return paint('La serie tiene notas de temporadas o capítulos. Puedes mantenerla en Viendo o Terminada.');
+    if(chosen==='w' && complete)return paint('Has puntuado todos los capítulos de esta serie.');
+    if(chosen==='v'){
+      if(!field.value && previous!=null)field.value=previous;
+      if(number()==null && average==null){
+        asking=true;field.focus();
+        return paint('Pon una nota para marcarla como terminada.');
+      }
+      status='v';
+    }else{
+      if(field.value)previous=field.value;
+      field.value='';
+      status=chosen;
+    }
+    paint();
+  };
+  form.onsubmit=event=>{
+    event.preventDefault();
+    if(submit.disabled || !canChangeTitle() || ed!==item)return;
+    const value=number();
+    if(Number.isNaN(value) || status==='v' && value==null && average==null)return paint();
+    updateReadTitle({[key]:status==='v'?value:null,st:status},dialog);
+  };
+  paint();
+}
+function openReadReview(){
+  const dialog=readPanel('Tu reseña',`<form>${readPanelHeader('Tu reseña')}<textarea aria-label="Reseña" rows="5"></textarea><p role="status"></p></form>`);
+  if(!dialog)return;
+  const field=dialog.querySelector('textarea');
+  field.value=ed.rev||'';
+  field.focus();
+  dialog.querySelector('form').onsubmit=e=>{e.preventDefault();updateReadTitle({rev:field.value.trim()},dialog)};
+}
+function otherReadActions(){
+  const dialog=readPanel('Más opciones',`<div class="ke-options">
+    <button type="button" data-cover>Cambiar portada</button>
+    <button type="button" data-remove>Eliminar de la biblioteca</button>
+    <button type="button" data-dismiss autofocus>Cancelar</button><p role="status"></p></div>`);
+  if(!dialog)return;
+  dialog.querySelector('[data-cover]').onclick=()=>{closeReadPanel(dialog);openPosterPicker()};
+  const remove=dialog.querySelector('[data-remove]');
+  const item=ed;
+  remove.onclick=async()=>{
+    if(!canChangeTitle() || item!==ed)return;
+    if(!remove.dataset.confirm){
+      remove.dataset.confirm='1';
+      remove.textContent='Confirmar eliminación';
+      dialog.querySelector('[role=status]').textContent='Se eliminará «'+item.title+'» junto con tus notas y tu reseña.';
+      return;
+    }
+    const id=item.id;
+    if(!D.some(x=>x.id===id && isSameTitle(x,item)))return;
+    dialog.setAttribute('aria-busy','true');
+    try{
+      if(await saveEditor(D.filter(x=>x.id!==id),true)){
+        if(ed!==item)return;
+        cx(id);
+        const back=titleSheet.back;
+        cl();R();
+        if(back)back();
+        toast('Eliminado de tu biblioteca');
+        return;
+      }
+    }finally{dialog.removeAttribute('aria-busy')}
+    dialog.querySelector('[role=status]').textContent='No se pudo eliminar. Vuelve a intentarlo.';
+  };
+}
+function changeReadPoster(dialog,cover){
+  return updateReadTitle({cover},dialog);
 }
 
 function moviePeople(item) {
@@ -9400,9 +9679,7 @@ function moviePeople(item) {
     people.push({name,kind});
   }
   String(item.dir||'').split('/').forEach(name=>add(name,'d'));
-  if (Array.isArray(item.act) && item.act.length) {
-    for(const a of item.act) add(typeof a==='string'?a:a?.n,'a');
-  } else String(item.cast||'').split(',').forEach(name=>add(name,'a'));
+  for (const {n} of AC(item)) add(n,'a');
   return people;
 }
 function moviePeopleMarkup(item) {
@@ -9419,10 +9696,18 @@ function moviePeopleMarkup(item) {
 }
 
 async function moviePortraits(item) {
-  const strip=$('#m .kd-people');
-  if (!strip || !TMDB_API || !catalogKey(item) || !navigator.onLine) return;
+  if (!TMDB_API || !catalogKey(item) || !navigator.onLine) return;
   const credits=await statCredits(item);
-  if (!credits || ed!==item || !strip.isConnected || !readingTitle()) return;
+  if (!credits || ed!==item || !readingTitle()) return;
+  let strip=$('#m .kd-people');
+  if (credits.cast?.length && !AC(item).length) {
+    item.act=credits.cast.map(n=>({n}));
+    item.cast=credits.cast.join(', ');
+    if (strip) strip.closest('section').outerHTML=moviePeopleMarkup(item);
+    else ($('#kd-seasons') || $('#m .wp-box'))?.insertAdjacentHTML('afterend',moviePeopleMarkup(item));
+    strip=$('#m .kd-people');
+  }
+  if (!strip?.isConnected) return;
   for (const face of strip.querySelectorAll('.kd-face')) {
     const path=credits[face.dataset.credit]?.get(face.dataset.name.toLocaleLowerCase('es'));
     if (!path) continue;
@@ -9466,8 +9751,10 @@ function dismissMoviePoster() {
 $('#vw').addEventListener('click',dismissMoviePoster,true);
 
 function titleFacts(item) {
-  const status=item.st==='p'?'Pendiente':item.st==='w'?'Viendo':'Vista';
-  const mark=status==='Vista'?'<path d="m4 12 5 5L20 6"/>':status==='Viendo'?'<circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4Z"/>':'<path d="M6 3h12v18l-6-4-6 4Z"/>';
+  if (titleSheet?.discover && ed===item)
+    return `<button type="button" class="ke-shortcut" onclick="quickPending()">${shelfIcon('<path d="M6 3h12v18l-6-4-6 4Z"/>',17)}Añadir a Pendientes</button>`;
+  const status=item.st==='p'?'Pendiente':item.st==='w'?'Viendo':'Terminada';
+  const mark=status==='Terminada'?'<path d="m4 12 5 5L20 6"/>':status==='Viendo'?'<circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4Z"/>':'<path d="M6 3h12v18l-6-4-6 4Z"/>';
   const rating=statScore(item);
   const scoreLabel=item.type==='s' && item.m==null ? 'Nota media' : 'Tu nota';
   const score=rating!=null?`<div class="kd-rating"><b>${fm(rating)}</b><span>${scoreLabel}</span></div>`:'';
@@ -9479,15 +9766,14 @@ function titleReadView(item,shared=false) {
   clearPaneTabs(panel);
   panel.classList.add('kd-reading');
   const meta=[item.type==='s'?'Serie':'',item.year,genreText(item)].filter(Boolean).join(' · ');
-  const review=String(item.rev||'').trim();
   const cover=item.cover?`<button type="button" id="kd-poster" onclick="openMoviePoster()" aria-label="Ampliar portada"><img alt="" src="${E(item.cover)}"></button>`:'';
   panel.innerHTML=`<article class="sh kd-sheet">
     <div class="kd-hero">
       <div class="cvr"></div>
       <div class="kd-actions">
-        <button type="button" id="kd-close" class="kd-round" onclick="cl()" aria-label="Cerrar ficha">${shelfIcon('<path d="M6 6l12 12M6 18 18 6"/>',22)}</button>
+        <button type="button" id="kd-close" class="kd-round" onclick="closeReadTitle()" aria-label="Cerrar ficha">${shelfIcon('<path d="M6 6l12 12M6 18 18 6"/>',22)}</button>
         ${kinoShare.button()}
-        ${shared?'':`<button type="button" id="kd-edit" class="kd-round" onclick="editSavedTitle()">${accountIcons.edit}Editar</button>`}
+        ${shared?'':`<button type="button" id="kd-edit" class="kd-round" onclick="editSavedTitle()">${editLabel()}</button>`}
       </div>
       <button type="button" id="tr-sound" class="kd-round" hidden></button>
     </div>
@@ -9505,7 +9791,7 @@ function titleReadView(item,shared=false) {
       <section class="wp-box kd-section" aria-label="Dónde ver"></section>
       ${!shared && item.type==='s'?`<section class="kd-section" id="kd-seasons" aria-label="Temporadas y capítulos">${seasonReader(item)}</section>`:''}
       ${moviePeopleMarkup(item)}
-      ${!shared && review?`<section class="kd-section kd-review"><h3>Tu reseña</h3><p>${E(review)}</p></section>`:''}
+      ${!shared?`<footer id="ke-extra">${extraActions(item)}</footer>`:''}
     </div>
   </article>`;
   const poster=$('#kd-poster');
@@ -9885,78 +10171,49 @@ const kinoExplore = (() => {
         error(text+' Puedes seguir buscando en TMDB.',false);
       }
     }
-    let detail=null, committing=false;
-    const tools=el('.kx-tools');
-    const backBtn=document.createElement('button');
-    backBtn.type='button';backBtn.dataset.do='back';backBtn.hidden=true;
-    backBtn.setAttribute('aria-label','Volver a Explorar');
-    backBtn.innerHTML=shelfIcon('<path d="M15 5l-7 7 7 7"/>');
-    el('.kx-top').prepend(backBtn);
-    function backToSearch(){
-      if(!detail||committing)return;
-      const {origin}=detail;
-      detail=null;note();backBtn.hidden=true;tools.hidden=false;scroll.hidden=false;
-      el('.kx-preview')?.remove();
-      (origin?.isConnected?origin:field).focus({preventScroll:true});
-    }
-    function preview(item,data,origin){
-      detail={item,data,origin,y:scroll.scrollTop};
-      note();field.blur();tools.hidden=true;scroll.hidden=true;backBtn.hidden=false;
-      const panel=document.createElement('div'),series=item.type==='s';
-      panel.className='kx-preview kx-scroll';
-      const credits=[[series?'Creación':'Dirección',item.dir],['Reparto',item.cast],
-        ['Temporadas',series&&item.seasons?.length]].filter(([,v])=>v);
-      panel.innerHTML=`<div class="kx-summary"><span class="kx-art">${NAV_ICONS[series?'w':'l']}</span>
-        <div><h3>${E(item.title)}</h3><p>${[E(item.year),series?'Serie':'Película'].filter(Boolean).join(' · ')}</p>
-        <p>${E(genreText(item))}</p></div></div>
-        <dl>${credits.map(([k,v])=>`<div><dt>${k}</dt><dd>${E(v)}</dd></div>`).join('')}</dl>
-        <button type="button" class="kx-action" data-do="pending">${NAV_ICONS.p}Guardar en Pendientes</button>
-        ${series?`<button type="button" class="kx-action" data-do="watch">${NAV_ICONS.w}Guardar en Viendo</button>`:''}
-        <button type="button" class="kx-action" data-do="rate">${shelfIcon('<path d="m15 5 4 4M4 20l5-1L21 7 17 3 5 15Z"/>',19)}Puntuar</button>`;
-      if(item.cover){
-        const img=new Image();img.alt='';img.onerror=()=>img.remove();img.src=item.cover;
-        panel.querySelector('.kx-art').append(img);
+    let committing=false;
+    function fullTitle(item,data){
+      const snapshot={owner,type,expanded,query:field.value,y:scroll.scrollTop};
+      leave();
+      if(item.id) op(item.id);
+      else {
+        clearTrailerWarmup();parkTrailerHost();closeFilters();
+        delete item.seasonSizes;
+        ed=item;
+        beginTitleSheet(item);
+        titleSheet.discover=true;
+        titleReadView(item);
+        tmdbAutoTrailer(item,data);
       }
-      dialog.append(panel);backBtn.focus({preventScroll:true});
+      if(!readingTitle())return;
+      titleSheet.back=()=>{if(curUser?.id===snapshot.owner)show(snapshot)};
+      const back=$('#kd-close');
+      back.setAttribute('aria-label','Volver a Explorar');
+      back.innerHTML=shelfIcon('<path d="M15 5l-7 7 7 7"/>',22);
     }
-    async function add(item,watch=false,quick=false){
+    async function addPending(item){
       if(committing||!current())return;
       if(own(item)){note('Este título ya está en tu biblioteca.');return}
       committing=true;dialog.setAttribute('aria-busy','true');field.readOnly=true;note('Guardando…');
       const seq=epoch;
       try{
-        const saved=await storePendingTitle(item,watch);
+        const saved=await storePendingTitle(item);
         if(!saved){if(current())note('No se pudo guardar. Vuelve a intentarlo.');return}
         if(!current())return;
-        if(!quick)leave();
         R();
-        if(!quick)toast(watch?'Serie guardada en Viendo':'Guardado en Pendientes');
-        else if(current()&&seq===epoch){
+        if(current()&&seq===epoch){
           main.querySelector('.kx-results')?.replaceWith(grid(results,true));
           note('Guardado en Pendientes');
         }
       }catch{if(current())note('No se pudo guardar. Vuelve a intentarlo.')}
       finally{committing=false;field.readOnly=false;dialog.removeAttribute('aria-busy')}
     }
-    function rate(){
-      const {item,data}=detail;
-      const snapshot={owner,type,expanded,query:field.value,y:detail.y};
-      const match=own(item);
-      leave();
-      if(match){op(match.id);return}
-      delete item.seasonSizes;
-      ed=item;$('#m').scrollTop=0;
-      if(data)tmdbAutoTrailer(item,data);
-      E2();
-      const back=$('#kx-back');
-      if(back)back.onclick=()=>{if(ed===item&&!savingEditor&&curUser?.id===snapshot.owner){cl();show(snapshot)}};
-    }
     async function pick(row,origin){
-      if(detail||committing||selecting||!current()||!row)return;
+      if(committing||selecting||!current()||!row)return;
       const quick=origin?.classList.contains('kx-mark');
       if(row.sourceUser&&!allowedFriend(row)){renderFriends();return}
       const saved=own(row);
-      if(saved){leave();op(saved.id);return}
+      if(saved)return fullTitle(saved);
       const seq=epoch,valid=()=>current()&&seq===epoch&&(!row.sourceUser||allowedFriend(row));
       selecting=true;dialog.setAttribute('aria-busy','true');note('Cargando ficha…');
       try{
@@ -9985,11 +10242,16 @@ const kinoExplore = (() => {
         }
         if(!valid())return;
         const match=own(item);
-        if(match){leave();op(match.id);return}
-        Object.assign(item,{id:0,rev:'',score:null,m:null,st:item.type==='s'?(tab==='w'?'w':'p'):'',t:Date.now()});
+        if(match)return fullTitle(match);
+        Object.assign(item,{id:0,rev:'',score:null,m:null,st:'',t:Date.now()});
+        delete item.ro;
+        if(item.type==='s'){
+          prepareSeriesDraft(item);
+          item.seasons=item.seasons.map(s=>({m:null,eps:s.eps.map(()=>({s:null}))}));
+        }
         item.seasonSizes=(item.seasons||[]).map(s=>s.eps.length);
-        if(quick)await add(item,false,true);
-        else preview(item,data,origin);
+        if(quick)await addPending(item);
+        else fullTitle(item,data);
       }catch{
         if(valid())note('No se pudo abrir la ficha. Toca el título para reintentar.');
       }finally{
@@ -9999,7 +10261,7 @@ const kinoExplore = (() => {
     field.oninput=load;
     field.onkeydown=e=>{if(e.key==='Enter'&&results.length===1){e.preventDefault();pick(results[0])}};
     dialog.onkeydown=e=>e.stopPropagation();
-    dialog.oncancel=e=>{e.preventDefault();if(!committing)detail?backToSearch():leave()};
+    dialog.oncancel=e=>{e.preventDefault();if(!committing)leave()};
     dialog.onclick=e=>{
       if(committing)return;
       const button=e.target.closest('button');
@@ -10011,11 +10273,6 @@ const kinoExplore = (() => {
         return;
       }
       if(rows.has(button))return void pick(rows.get(button),button);
-      if(detail){
-        if(button.dataset.do==='back')return backToSearch();
-        if(button.dataset.do==='rate')return rate();
-        if(['pending','watch'].includes(button.dataset.do))return void add(detail.item,button.dataset.do==='watch');
-      }
       if(button.dataset.do==='close')return leave();
       if(button.dataset.do==='expand'){expanded=!expanded;load()}
       if(button.dataset.do==='retry')load();
@@ -10337,7 +10594,7 @@ function E2() {
   renderWithTabs($('#m'),`<div class="sh">
 ${fromExplore ? `<button type="button" id="kx-back">${shelfIcon('<path d="M15 5l-7 7 7 7"/>')}Explorar</button>` : ''}
 <div class="feature-head">
-<div class="hd">${!x.id && catalogKey(x) ? kinoShare.button() : ''}<button type="button" id="tr-sound" hidden></button>${titleSheet?.editing ? '<button type="button" id="kd-cancel" class="kd-cancel" onclick="cancelSavedTitle()">Cancelar</button>' : '<button type="button" aria-label="Cerrar ficha" class="x" onclick="cl()">✕</button>'}</div>
+<div class="hd">${!x.id && catalogKey(x) ? kinoShare.button() : ''}<button type="button" id="tr-sound" hidden></button><button type="button" aria-label="Cerrar ficha" class="x" onclick="cl()">✕</button></div>
 <div class="feature-info tmdb-w">${fromExplore?`<textarea id="ft" class="ttl" aria-label="Título" rows="1" readonly>${E(x.title)}</textarea>`:`<textarea id="ft" class="ttl" rows="1" placeholder="Título" oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px';tmdbSearch(this.value)" onkeydown="if(event.key=='Enter'){event.preventDefault();$('#tmdb-dd').style.display='none';this.blur()}else if(event.key=='Escape'){$('#tmdb-dd').style.display='none'}">${E(x.title)}</textarea><div id="tmdb-dd" class="tmdb-dd"></div>`}</div>
 <input id="feature-score" class="feature-score" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" spellcheck="false" placeholder="Puntuar" aria-label="Tu nota de 0 a 10">
 <div class="cvr"><div class="pw">
@@ -10367,7 +10624,7 @@ ${fromExplore?`<dl class="kx-auto">${facts}</dl>`:`<p class="su" style="margin:1
 <p id="gh" class="su" style="font-size:12px;margin:4px 0 0;display:${x.gr.length > 1 ? 'block' : 'none'}">El género destacado es el <b>principal</b> para los filtros. Toca otro para cambiarlo.</p>
 <p class="su" style="margin:12px 0 4px">Actores principales</p>${scopedCatalog(x)
   ? `<div class="tb gtb" onclick="gmOpen(event,'a')"><span id="tga">${TG('a')}</span><button type="button" id="faca" class="gadd" aria-label="Añadir intérprete del reparto">+</button></div>`
-  : `<div class="tb" onclick="$('#faca').focus()"><span id="tga">${TG('a')}</span><input id="faca" onkeydown="ak(event,'a')" onblur="ab('a')" enterkeyhint="done" autocomplete="off"></div>`}<p id="th" class="su" style="font-size:12px;margin:4px 0 0;display:${x.ca.length ? 'block' : 'none'}">Toca un nombre para elegir su rol (<b>protagonista</b> en tono intenso, <b>co-protagonista</b> en tono medio)${scopedCatalog(x) ? '' : ' o editarlo'}. Arrástralo para cambiar el orden.</p>
+  : `<div class="tb" onclick="$('#faca').focus()"><span id="tga">${TG('a')}</span><input id="faca" onkeydown="ak(event,'a')" onblur="ab('a')" enterkeyhint="done" autocomplete="off"></div>`}
 `}
 <label>Reseña<textarea id="fr" rows="3">${E(x.rev)}</textarea></label>
 ${statusControl}
@@ -10414,11 +10671,11 @@ const ty = t => {
   setEditorType(t);
   E2();
 };
-const cl = () => { kinoShare.finish(); dismissMoviePoster(); releaseTitleSheet(); clearPaneTabs($('#m')); clearTimeout(tmdbTimer); tmdbSelection = null; titleObserver?.disconnect(); parkTrailerHost(); tmClose(); gmClose(); $('#m').innerHTML = ''; ed = null; tge = null; };
+const cl = () => { kinoShare.finish(); dismissMoviePoster(); releaseTitleSheet(); clearPaneTabs($('#m')); clearTimeout(tmdbTimer); tmdbSelection = null; titleObserver?.disconnect(); parkTrailerHost(); gmClose(); $('#m').innerHTML = ''; ed = null; tge = null; };
 
 const LK = { a: 'ca', d: 'dr', g: 'gr' };
 const TG = k => ed[LK[k]].map((a, i) => {
-  let r = k == 'a' ? a.r : (k == 'g' && i === 0 ? 'p' : '');
+  let r = k == 'g' && i === 0 ? 'p' : '';
   if (k !== 'g' && tge && tge.k == k && tge.i == i) {
     return `<span class="tag ${r} ed"><input id="te" class="te" value="${E(a.n)}" size="${Math.max(a.n.length, 3)}" autocomplete="off" autocapitalize="words" oninput="this.size=Math.max(this.value.length,3)" onkeydown="if(event.key=='Enter'){event.preventDefault();tec()}else if(event.key=='Escape'){tec(false)}" onblur="tec()"></span>`;
   }
@@ -10426,7 +10683,6 @@ const TG = k => ed[LK[k]].map((a, i) => {
 }).join('');
 const tg = k => {
   $('#tg' + k).innerHTML = TG(k);
-  if (k == 'a') $('#th').style.display = ed.ca.length ? 'block' : 'none';
   if (k == 'g') $('#gh').style.display = ed.gr.length > 1 ? 'block' : 'none';
 };
 const ra = (k, i) => { ed[LK[k]].splice(i, 1); tg(k); };
@@ -10484,7 +10740,6 @@ function gmOpen(e,kind='g') {
     gmClose();
     return;
   }
-  tmClose();
   gmCatState = null;
   gmAnchor = kind==='a' ? $('#tga').parentElement : $('.gtb');
   let d = document.createElement('div');
@@ -10509,11 +10764,6 @@ function gmPick(v) {
   tg('g');
   gmClose();
 }
-const cy = i => {
-  let a = ed.ca[i];
-  a.r = a.r == 'p' ? 'c' : a.r == 'c' ? '' : 'p';
-  tg('a');
-};
 const ab = k => {
   let i = $('#fac' + k);
   if (!i || !ed || i.tagName !== 'INPUT') return;
@@ -10557,35 +10807,9 @@ const tec = ok => {
   if ($('#tg' + k)) tg(k);
 };
 
-function tmClose() {
-  let t = document.getElementById('tm');
-  if (t) t.remove();
-}
-const tmSet = (i, r) => {
-  tmClose();
-  if (ed && ed.ca[i]) { ed.ca[i].r = r; tg('a'); }
-};
-const tmEdit = i => { tmClose(); te('a', i); };
-const tmOpen = (el, i) => {
-  tmClose();
-  let a = ed.ca[i], r = el.getBoundingClientRect(), d = document.createElement('div');
-  d.id = 'tm';
-  d.className = 'tm';
-  d.dataset.i = i;
-  const row = (t, v) => `<button onclick="tmSet(${i},'${v}')">${t}${(a.r || '') == v ? '<span>✓</span>' : ''}</button>`;
-  d.innerHTML = row('Protagonista', 'p') + row('Co-protagonista', 'c') + row('Sin rol', '') + (scopedCatalog(ed) ? '' : `<button onclick="tmEdit(${i})">Editar nombre</button>`);
-  document.body.appendChild(d);
-  let w = d.offsetWidth, h = d.offsetHeight;
-  let left = Math.min(Math.max(8, r.left), innerWidth - w - 8);
-  let top = r.bottom + 6;
-  if (top + h > innerHeight - 8) top = Math.max(8, r.top - h - 6);
-  d.style.left = left + 'px';
-  d.style.top = top + 'px';
-};
-
 (() => {
   const m = $('#m');
-  let s = null, dragged = false, tapSame = false, tmPrev = -1;
+  let s = null, dragged = false;
 
   const place = e => {
     let cont = s.cont;
@@ -10631,7 +10855,6 @@ const tmOpen = (el, i) => {
     s.ph = ph;
     s.ox = s.x - r.left;
     s.oy = s.y - r.top;
-    tmClose();
     gmClose();
   };
 
@@ -10655,9 +10878,6 @@ const tmOpen = (el, i) => {
   };
 
   document.addEventListener('pointerdown', e => {
-    let t = document.getElementById('tm');
-    tmPrev = t ? +t.dataset.i : -1;
-    if (t && !e.target.closest('#tm')) t.remove();
     let g = document.getElementById('gm');
     if (g && !e.target.closest('#gm') && !e.target.closest('.gtb')) gmClose();
   }, true);
@@ -10667,7 +10887,6 @@ const tmOpen = (el, i) => {
     if (!el || e.target.closest('button') || (e.pointerType == 'mouse' && e.button)) return;
     dragged = false;
     s = { el, k: el.dataset.k, i: +el.dataset.i, x: e.clientX, y: e.clientY, drag: 0 };
-    tapSame = el.dataset.k == 'a' && tmPrev === s.i;
   });
 
   window.addEventListener('pointermove', e => {
@@ -10684,7 +10903,7 @@ const tmOpen = (el, i) => {
   window.addEventListener('pointerup', () => finish(false));
   window.addEventListener('pointercancel', () => finish(true));
   m.addEventListener('touchmove', e => { if (s && s.drag) e.preventDefault(); }, { passive: false });
-  m.addEventListener('scroll', () => { tmClose(); gmClose(); });
+  m.addEventListener('scroll', () => { gmClose(); });
   m.addEventListener('contextmenu', e => { if (e.target.closest('.tag[data-k]')) e.preventDefault(); });
 
   m.addEventListener('click', e => {
@@ -10702,7 +10921,7 @@ const tmOpen = (el, i) => {
         ed.gr.unshift(ed.gr.splice(i, 1)[0]);
         tg('g');
       }
-    } else if (!tapSame) tmOpen(t, i);
+    }
   }, true);
 })();
 
@@ -10720,7 +10939,7 @@ async function saveEditor(next,quick=false,series=null) {
       try {
         await updateSyncQueue(owner.id, q=>markCloudChange(q,owner.id,String(series.id),false), next);
       } catch {
-        toast('No se pudo guardar la serie');
+        toast('No se pudo guardar el título');
         return false;
       }
     } else if (!await save(next)) return false;
@@ -10733,14 +10952,8 @@ async function saveEditor(next,quick=false,series=null) {
       });
     } else if (series) cw(series);
     if (quick) return true;
-    // Volver a la ficha solo si sigue existiendo tras confirmar la escritura.
-    const reopen = editor===ed && titleSheet?.editing && next.find(x=>x.id===titleSheet.id && opensInReader(x));
     if (editor===ed) cl();
     R();
-    if (reopen) {
-      panel.inert=false;
-      op(reopen.id);
-    }
     return true;
   } finally {
     panel.inert=false;
@@ -12371,7 +12584,7 @@ const kinoShare = (() => {
       type:series?'s':'m',title,tmdbId:Number(id),
       year:(f.first_air_date || f.release_date || '').slice(0,4),
       dir:[...new Set(people.map(person=>person.name).filter(Boolean))].join(' / '),
-      act:options.a.slice(0,8).map(n=>({n,r:''})),cast:options.a.slice(0,8).join(', '),
+      act:options.a.slice(0,8).map(n=>({n})),cast:options.a.slice(0,8).join(', '),
       genre:options.g.join(', '),cover:path?posterUrl(path):'',trBackdrop:filePath(f.backdrop_path),
       seasons,seasonSizes:seasons.map(x=>x.eps.length),trOriginalTitle:original,
       trWikiId:f.external_ids?.wikidata_id||'',trailers,trailer:trailers[0]||'',
