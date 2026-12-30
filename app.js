@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v96.6 · Fichas y valoraciones';
+const VER = 'v96.6 · Corrección de diseño en fichas de pelícuals/series';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -3988,8 +3988,8 @@ html.kx-open,html.kx-open body{overflow:hidden}
 #ke-panel form{margin:0}
 #ke-panel header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:6px}
 #ke-panel h2{font-size:16px;margin:0;font-weight:650;letter-spacing:-.03em}
-#ke-panel button,#m .ke-tools button,#m .ke-shortcut{font:inherit;letter-spacing:-.018em;border:0;cursor:pointer;padding:0;min-height:44px;background:transparent;color:inherit;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-#ke-panel button:active,#m .ke-tools button:active,#m .ke-shortcut:active{opacity:.68}
+#ke-panel button,#m #ke-extra button,#m .ke-shortcut{font:inherit;letter-spacing:-.018em;border:0;cursor:pointer;padding:0;min-height:44px;background:transparent;color:inherit;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#ke-panel button:active,#m #ke-extra button:active,#m .ke-shortcut:active{opacity:.68}
 #ke-panel button:disabled{opacity:.34;cursor:default}
 #ke-panel[aria-busy=true]{pointer-events:none;opacity:.76}
 #ke-panel header button{font-size:15px;justify-self:start;color:var(--b)}
@@ -4009,10 +4009,33 @@ html.kx-open,html.kx-open body{overflow:hidden}
 #ke-panel [role=status]{margin:14px 0 0;color:var(--b);font-size:14px;line-height:1.34;text-align:center;text-wrap:pretty;overflow-wrap:anywhere}
 #ke-panel [role=status]:empty{display:none}
 #ke-panel textarea{font:inherit;font-size:16px;display:block;margin:16px 0 0;width:100%;padding:14px;border:1px solid var(--l);border-radius:16px;background:var(--bg);color:var(--t)}
-#ke-panel .ke-options button{display:block;width:100%;min-height:52px;font-weight:540}
-#ke-panel .ke-options [data-remove]{color:#e14c50;border-block:1px solid var(--l);border-radius:0}
-#m .ke-tools{display:flex;align-items:center;justify-content:space-between;margin:16px 0 0;border-top:1px solid var(--l);padding-top:8px;color:var(--b);font-size:15px}
-#m #ke-more{display:grid;place-items:center;min-width:44px;border-radius:50%}
+:root{--ke-red:#b7202b}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--ke-red:#ff7378}}
+:root[data-theme=dark]{--ke-red:#ff7378}
+#ke-panel .ke-options button{display:flex;align-items:center;gap:14px;padding-inline:8px;width:100%;min-height:54px;font-weight:510;border-radius:0}
+#ke-panel .ke-options button+button{border-top:1px solid var(--l)}
+#ke-panel .ke-options [data-dismiss]{justify-content:center;color:var(--b);font-size:15px;margin-bottom:-8px}
+#ke-panel .ke-options svg{color:var(--b)}
+#ke-panel .ke-confirm{text-align:center;padding:8px 0 0}
+#ke-panel .ke-confirm h2{font-size:20px;line-height:1.25;text-wrap:balance;overflow-wrap:anywhere}
+#ke-panel #ke-warning{margin:8px auto 20px;max-width:34ch;font-size:15px;line-height:1.45;color:var(--b);text-wrap:pretty}
+#ke-panel .ke-confirm>div{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#ke-panel .ke-confirm button{font-weight:600;background:var(--l);border-radius:24px}
+#ke-panel .ke-confirm [data-remove]{background:#bc242e;color:#fff}
+#m #ke-extra .kd-review{padding:9px 0}
+#m #ke-extra .ke-review-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;column-gap:12px}
+#m #ke-extra .kd-review p{margin:3px 0 10px}
+#m #ke-extra button{display:inline-flex;align-items:center;justify-content:center;gap:7px;line-height:1.2;font-size:15px;font-weight:540}
+#m #ke-review{color:var(--b)}
+#m #ke-extra .ke-end{display:flex;justify-content:center;border-top:1px solid var(--l);padding:22px 0 3px}
+#m #ke-extra #ke-delete{color:var(--ke-red);border-radius:24px;background:rgba(222,48,59,.095);padding:0 22px;font-weight:600}
+#m #ke-delete svg{width:17px;height:17px}
+#m #kd-poster[aria-haspopup]{cursor:pointer}
+#m #kd-poster.ke-no-cover{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font-size:13px;border:1px dashed var(--m);color:var(--b)}
+@media(hover:hover){
+  #m #ke-review:hover{color:var(--t)}
+  #m #ke-extra #ke-delete:hover{background:rgba(222,48,59,.15)}
+}
 #m .ke-shortcut{display:inline-flex;align-items:center;justify-content:center;gap:5px;font-weight:590;font-size:clamp(12px,3.5vw,15px);line-height:1.1;border-radius:23px;background:var(--a);color:var(--on);padding:0 12px}
 #m .ke-shortcut svg{flex-shrink:0}
 @media(min-width:660px){#ke-panel{inset:0;margin:auto;border-radius:26px;padding-bottom:24px}}
@@ -4950,8 +4973,8 @@ html.ks-lock{overflow:hidden}
       .kd-facts{display:flex;align-items:center;flex-wrap:wrap;row-gap:5px;margin-top:12px;font-size:clamp(13px,3.6vw,16px)}
       .kd-rating,.kd-status{display:inline-flex;align-items:center}
       .kd-rating{margin:0 10px 0 0}
-      .kd-rating b{font-size:clamp(26px,7vw,37px);letter-spacing:-.045em;line-height:1.08;margin-right:8px;font-variant-numeric:tabular-nums}
-      .kd-rating span{color:var(--b);white-space:nowrap}
+      .kd-rating b{font-size:clamp(26px,7vw,37px);letter-spacing:-.045em;line-height:1.08;font-variant-numeric:tabular-nums}
+      .kd-rating span{margin-left:8px;color:var(--b);white-space:nowrap}
       .kd-status{white-space:nowrap}
       .kd-rating+.kd-status{padding-left:11px;border-left:1px solid var(--m)}
       .kd-status svg{margin-right:5px}
@@ -5031,7 +5054,7 @@ html.ks-lock{overflow:hidden}
         #m .kd-cancel{padding:0 12px}
         .kd-rating{margin-right:7px}
         .kd-rating+.kd-status{padding-left:7px}
-        .kd-rating b{font-size:25px;margin-right:6px}
+        .kd-rating b{font-size:25px}
         .kd-status svg{width:16px;margin-right:3px}
         #m .kd-brand{width:33px;height:33px;margin-right:7px}
         .kd-brand+span b{font-size:14px}
@@ -9077,13 +9100,13 @@ function clearPoster() {
 async function openPosterPicker() {
   const reader=readingTitle();
   if (!reader) showPosterMenu(false);
-  const item=ed, trigger=reader?$('#ke-more'):$('#pv');
-  if (!item || tmdbSelection || $('#poster-picker')) return;
+  const item=ed, trigger=reader?$('#kd-poster'):$('#pv');
+  if (!item || !trigger || tmdbSelection || $('#poster-picker') || (reader && !canChangeTitle())) return;
   if (legacyLinks.has(item)) {
     toast('Comprobando la ficha…');
     await legacyLinks.get(item);
   }
-  if (ed!==item || tmdbSelection || !trigger.isConnected || $('#poster-picker')) return;
+  if (ed!==item || tmdbSelection || !trigger.isConnected || $('#poster-picker') || (reader && !canChangeTitle())) return;
   const getTitle=()=>reader?item.title:$('#ft').value.trim();
   const title=getTitle(), id=item.tmdbId, key=catalogKey(item);
   if (reader && !key) return toast('Esta ficha aún no tiene identificador de TMDB.');
@@ -9105,9 +9128,9 @@ async function openPosterPicker() {
     <button class="poster-retry" type="button" hidden>Reintentar</button>
   </div>`;
   $('#m').appendChild(dialog);
-  dialog.querySelector('.x').onclick = () => dialog.close();
+  dialog.querySelector('.x').onclick = () => {if(!savingEditor)dialog.close()};
   dialog.onclick = event => {
-    if (event.target!==dialog) return;
+    if (event.target!==dialog || savingEditor) return;
     const rect = dialog.getBoundingClientRect();
     if (event.clientX<rect.left || event.clientX>rect.right || event.clientY<rect.top || event.clientY>rect.bottom) dialog.close();
   };
@@ -9421,12 +9444,17 @@ function editLabel(){
   return titleSheet?.discover ? shelfIcon('<path d="M5 12h14M12 5v14"/>',18)+'Añadir' : accountIcons.edit+'Editar';
 }
 function extraActions(item) {
-  if (titleSheet?.discover) return '';
+  if (titleSheet?.discover || titleSheet?.shared) return '';
   const review=String(item.rev||'').trim();
-  return `${review?`<section class="kd-section kd-review"><h3>Tu reseña</h3><p>${E(review)}</p></section>`:''}
-    <div class="ke-tools">
-      <button type="button" onclick="openReadReview()">${review?'Editar reseña':'Escribir reseña'}</button>
-      <button type="button" id="ke-more" aria-haspopup="dialog" aria-label="Más opciones" onclick="otherReadActions()">${shelfIcon('<path stroke-width="3.3" stroke-linecap="round" d="M4 12h.01M12 12h.01M20 12h.01"/>',22)}</button>
+  return `<section class="kd-section kd-review">
+      <div class="ke-review-row">
+        ${review?'<h3>Tu reseña</h3>':''}
+        <button type="button" id="ke-review" aria-haspopup="dialog" onclick="openReadReview()">${accountIcons.edit}${review?'Editar reseña':'Escribir reseña'}</button>
+      </div>
+      ${review?`<p>${E(review)}</p>`:''}
+    </section>
+    <div class="ke-end">
+      <button type="button" id="ke-delete" aria-haspopup="dialog" onclick="confirmReadRemoval()">${accountIcons.trash}Eliminar</button>
     </div>`;
 }
 function canChangeTitle(){
@@ -9526,10 +9554,8 @@ async function updateReadTitle(patch,dialog=null){
   $('#kd-edit').innerHTML=editLabel();
   $('#m .kd-facts').innerHTML=titleFacts(item);
   if(fresh || 'rev' in patch)$('#ke-extra').innerHTML=extraActions(item);
-  if ('cover' in patch) {
-    if (!$('#kd-poster')) $('#m .kd-summary').insertAdjacentHTML('afterbegin','<button type="button" id="kd-poster" onclick="openMoviePoster()" aria-label="Ampliar portada"><img alt=""></button>');
-    $('#kd-poster img').src=item.cover;
-  }
+  if ('rev' in patch)$('#ke-review')?.focus({preventScroll:true});
+  if ('cover' in patch)paintReadPoster(item);
   R();
   if ('st' in patch) {
     $('#kd-edit')?.focus({preventScroll:true});
@@ -9631,41 +9657,93 @@ function openReadReview(){
   field.focus();
   dialog.querySelector('form').onsubmit=e=>{e.preventDefault();updateReadTitle({rev:field.value.trim()},dialog)};
 }
-function otherReadActions(){
-  const dialog=readPanel('Más opciones',`<div class="ke-options">
-    <button type="button" data-cover>Cambiar portada</button>
-    <button type="button" data-remove>Eliminar de la biblioteca</button>
-    <button type="button" data-dismiss autofocus>Cancelar</button><p role="status"></p></div>`);
+function confirmReadRemoval(){
+  if(!canChangeTitle() || titleSheet.discover || !ed.id)return;
+  const item=ed, sheet=titleSheet, id=item.id;
+  const losses=[];
+  if(item.type==='s' && (item.m!=null || item.seasons?.some(s=>s.m!=null || s.eps?.some(ep=>ep.s!=null))))losses.push('todas tus notas de esta serie');
+  else if(item.type==='m' && item.score!=null)losses.push('tu nota');
+  if(String(item.rev||'').trim())losses.push('tu reseña');
+  const warning=losses.length?'También perderás '+losses.join(' y ')+'.':'';
+  const dialog=readPanel('Confirmar eliminación',`<div class="ke-confirm">
+    <h2>¿Eliminar «${E(item.title)}»?</h2>
+    <p id="ke-warning">Se quitará de tu biblioteca. ${warning}</p>
+    <div><button type="button" data-dismiss autofocus>Cancelar</button>
+      <button type="button" data-remove>Eliminar</button></div>
+    <p role="status"></p></div>`);
   if(!dialog)return;
-  dialog.querySelector('[data-cover]').onclick=()=>{closeReadPanel(dialog);openPosterPicker()};
-  const remove=dialog.querySelector('[data-remove]');
-  const item=ed;
-  remove.onclick=async()=>{
-    if(!canChangeTitle() || item!==ed)return;
-    if(!remove.dataset.confirm){
-      remove.dataset.confirm='1';
-      remove.textContent='Confirmar eliminación';
-      dialog.querySelector('[role=status]').textContent='Se eliminará «'+item.title+'» junto con tus notas y tu reseña.';
+  dialog.setAttribute('aria-describedby','ke-warning');
+  const message=dialog.querySelector('[role=status]');
+  dialog.querySelector('[data-remove]').onclick=async()=>{
+    if(!canChangeTitle() || titleSheet!==sheet || ed!==item || !dialog.open)return;
+    const index=D.findIndex(x=>x.id===id);
+    const current=D[index];
+    if(!current || !isSameTitle(current,item) || (catalogKey(current) && catalogKey(item) && catalogKey(current)!==catalogKey(item)) ||
+       readState(current)!==sheet.initialState || (current.rev||'')!==(item.rev||'')){
+      message.textContent='La ficha ha cambiado. Vuelve a abrirla antes de eliminarla.';
       return;
     }
-    const id=item.id;
-    if(!D.some(x=>x.id===id && isSameTitle(x,item)))return;
+    const next=D.slice();
+    next.splice(index,1);
     dialog.setAttribute('aria-busy','true');
     try{
-      if(await saveEditor(D.filter(x=>x.id!==id),true)){
-        if(ed!==item)return;
-        cx(id);
-        const back=titleSheet.back;
-        cl();R();
-        if(back)back();
-        toast('Eliminado de tu biblioteca');
+      if(!await saveEditor(next,true,current,true)){
+        message.textContent='No se pudo eliminar. Vuelve a intentarlo.';
         return;
       }
     }finally{dialog.removeAttribute('aria-busy')}
-    dialog.querySelector('[role=status]').textContent='No se pudo eliminar. Vuelve a intentarlo.';
+    if(ed!==item || titleSheet!==sheet || sheet.owner!==curUser?.id)return;
+    closeReadPanel(dialog);
+    cl();R();
+    if(sheet.back)sheet.back();
+    toast('Eliminado de tu biblioteca');
   };
 }
+
+// El botón conserva el foco al cerrar el visor o el selector de TMDB.
+function paintReadPoster(item){
+  const button=$('#kd-poster');
+  if(!button || ed!==item || !readingTitle())return;
+  const shared=titleSheet.shared;
+  const empty=()=>{
+    if(shared){button.remove();return}
+    button.classList.add('ke-no-cover');
+    button.setAttribute('aria-label','Elegir portada');
+    button.innerHTML=shelfIcon('<rect x="4" y="2" width="16" height="20" rx="3"/><path d="M8 12h8m-4-4v8"/>',25)+'<span>Portada</span>';
+  };
+  if(!item.cover)return empty();
+  button.classList.remove('ke-no-cover');
+  button.setAttribute('aria-label',shared?'Ver portada':'Opciones de portada');
+  const img=new Image();
+  img.alt='';
+  img.onerror=()=>{if(button.contains(img))empty()};
+  button.replaceChildren(img);
+  img.src=item.cover;
+}
+function readPosterActions(){
+  if(!readingTitle() || !ed || savingEditor)return;
+  if(titleSheet.shared)return openMoviePoster();
+  if(!canChangeTitle())return;
+  if(!$('#kd-poster img'))return openPosterPicker();
+  const dialog=readPanel('Portada',`<div class="ke-options">
+    <button type="button" data-view-cover>${shelfIcon('<path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/>',20)}Ver portada</button>
+    <button type="button" data-cover>${shelfIcon('<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m3 17 5-5 4 4 4-5 5 5"/>',20)}Cambiar portada</button>
+    <button type="button" data-dismiss autofocus>Cancelar</button>
+  </div>`);
+  if(!dialog)return;
+  dialog.querySelector('[data-view-cover]').onclick=()=>{closeReadPanel(dialog);openMoviePoster()};
+  dialog.querySelector('[data-cover]').onclick=()=>{closeReadPanel(dialog);openPosterPicker()};
+}
 function changeReadPoster(dialog,cover){
+  if(!canChangeTitle() || !dialog.open)return;
+  // En Explorar la elección pertenece al borrador hasta que se guarde el título.
+  if(titleSheet.discover || ed.cover===cover){
+    const changed=ed.cover!==cover;
+    ed.cover=cover;
+    closeReadPanel(dialog);
+    if(changed)paintReadPoster(ed);
+    return;
+  }
   return updateReadTitle({cover},dialog);
 }
 
@@ -9756,8 +9834,8 @@ function titleFacts(item) {
   const status=item.st==='p'?'Pendiente':item.st==='w'?'Viendo':'Terminada';
   const mark=status==='Terminada'?'<path d="m4 12 5 5L20 6"/>':status==='Viendo'?'<circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4Z"/>':'<path d="M6 3h12v18l-6-4-6 4Z"/>';
   const rating=statScore(item);
-  const scoreLabel=item.type==='s' && item.m==null ? 'Nota media' : 'Tu nota';
-  const score=rating!=null?`<div class="kd-rating"><b>${fm(rating)}</b><span>${scoreLabel}</span></div>`:'';
+  const average=item.type==='s' && item.m==null;
+  const score=rating!=null?`<div class="kd-rating"><b>${fm(rating)}</b>${average?'<span>Nota media</span>':''}</div>`:'';
   const state=`<span class="kd-status">${shelfIcon(mark,19)}${status}</span>`;
   return score+state;
 }
@@ -9766,7 +9844,7 @@ function titleReadView(item,shared=false) {
   clearPaneTabs(panel);
   panel.classList.add('kd-reading');
   const meta=[item.type==='s'?'Serie':'',item.year,genreText(item)].filter(Boolean).join(' · ');
-  const cover=item.cover?`<button type="button" id="kd-poster" onclick="openMoviePoster()" aria-label="Ampliar portada"><img alt="" src="${E(item.cover)}"></button>`:'';
+  const cover=item.cover || !shared ? `<button type="button" id="kd-poster" onclick="readPosterActions()" ${shared?'':'aria-haspopup="dialog"'}></button>` : '';
   panel.innerHTML=`<article class="sh kd-sheet">
     <div class="kd-hero">
       <div class="cvr"></div>
@@ -9794,12 +9872,7 @@ function titleReadView(item,shared=false) {
       ${!shared?`<footer id="ke-extra">${extraActions(item)}</footer>`:''}
     </div>
   </article>`;
-  const poster=$('#kd-poster');
-  if(poster) {
-    const img=poster.querySelector('img');
-    img.onerror=()=>poster.remove();
-    if(img.complete && !img.naturalWidth) poster.remove();
-  }
+  paintReadPoster(item);
   panel.scrollTop=0;
   $('#kd-close').focus({preventScroll:true});
   trailerSession(item).muted=true;
@@ -10927,17 +11000,17 @@ const tec = ok => {
 
 // Cerrar la ficha solo cuando IndexedDB haya confirmado la escritura.
 let savingEditor = false;
-async function saveEditor(next,quick=false,series=null) {
+async function saveEditor(next,quick=false,item=null,remove=false) {
   const owner=curUser, editor=ed, library=D;
   savingEditor=true;
   const panel=$('#m');
   panel.inert=true;
   try {
-    const upload=series && CLOUD_ENABLED && owner && cloudSession?.access_token && cloudSession.user?.id===owner.id;
+    const upload=item && CLOUD_ENABLED && owner && cloudSession?.access_token && cloudSession.user?.id===owner.id;
     if (upload) {
-      // Si se cierra la app tras confirmar, la misma transacción ya dejó la serie en la cola.
+      // La biblioteca y la cola de sincronización se actualizan juntas.
       try {
-        await updateSyncQueue(owner.id, q=>markCloudChange(q,owner.id,String(series.id),false), next);
+        await updateSyncQueue(owner.id, q=>markCloudChange(q,owner.id,String(item.id),remove), next);
       } catch {
         toast('No se pudo guardar el título');
         return false;
@@ -10950,7 +11023,7 @@ async function saveEditor(next,quick=false,series=null) {
         if (owner===curUser && (ok===false || syncState==='offline'))
           toast('Guardado en este dispositivo. Falta sincronizar.');
       });
-    } else if (series) cw(series);
+    } else if (item) queueCloudChange(item.id,remove);
     if (quick) return true;
     if (editor===ed) cl();
     R();
