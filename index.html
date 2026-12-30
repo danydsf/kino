@@ -4,16 +4,20 @@
   <meta charset="utf-8">
   <title>Kino</title>
   <script>
-    // Empezar la descarga junto con los estilos. El arranque espera al final del documento.
-    (function () {
-      var stamp = new URL(location.href).searchParams.get('kino_refresh');
-      var link = document.createElement('link');
-      link.id = 'kino-source';
-      link.rel = 'preload';
-      link.as = 'script';
-      link.href = 'app.js?v=96.8' + (stamp ? '&r=' + encodeURIComponent(stamp) : '');
-      document.head.appendChild(link);
-    })();
+    // Al publicar cambios, actualiza la versión aquí para renovar los recursos.
+    const kinoVersion='97';
+    const kinoStamp=new URL(location.href).searchParams.get('kino_refresh');
+    function kinoResource(file) {
+      return file+'?v='+kinoVersion+(kinoStamp?'&r='+encodeURIComponent(kinoStamp):'');
+    }
+    const kinoScripts=['app', 'social', 'biblioteca', 'estadisticas', 'catalogo', 'trailers', 'fichas', 'compartir'];
+    for (const name of kinoScripts) {
+      const preload=document.createElement('link');
+      preload.rel='preload';
+      preload.as='script';
+      preload.href=kinoResource(name+'.js');
+      document.head.appendChild(preload);
+    }
   </script>
   <meta name="kino-trends-base" content="https://kino-tendencias.b25f5j6svy.workers.dev/">
   <meta name="kino-share-base" content="https://kino-compartir.b25f5j6svy.workers.dev/">
@@ -28,6 +32,16 @@
   <meta name="theme-color" content="#f5f5f6" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
   <link rel="stylesheet" href="styles.css?v=4">
+  <script>
+    const kinoStyles=document.createElement('link');
+    kinoStyles.rel='stylesheet';
+    kinoStyles.href=kinoResource('kino.css');
+    const stylesReady=new Promise(resolve=>{
+      kinoStyles.onload=()=>resolve(true);
+      kinoStyles.onerror=()=>resolve(false);
+    });
+    document.head.appendChild(kinoStyles);
+  </script>
 </head>
 <body>
   <header id="h" style="display:none">
@@ -83,10 +97,19 @@
         location.replace(url.href);
       };
       setTimeout(offerRetry, 10000);
-      var main = document.createElement('script');
-      main.src = document.getElementById('kino-source').href;
-      main.onerror = offerRetry;
-      document.body.appendChild(main);
+      // Descarga en paralelo, ejecución en orden y arranque tras cargar todos los archivos.
+      const scripts=kinoScripts.map(name=>new Promise((resolve,reject)=>{
+        const script=document.createElement('script');
+        script.async=false;
+        script.src=kinoResource(name+'.js');
+        script.onload=()=>script.dataset.ready ? resolve() : reject(new Error(name));
+        script.onerror=reject;
+        document.body.appendChild(script);
+      }));
+      Promise.all([stylesReady,...scripts]).then(([styled])=>{
+        if (!styled) return offerRetry();
+        return startKino();
+      }).catch(offerRetry);
     })();
   </script>
 </body>
