@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v96.7 · Mejora de diseño en las portadas de películas y series';
+const VER = 'v96.8 · Mejora de diseño en las portadas de películas y series';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
