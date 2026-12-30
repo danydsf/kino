@@ -519,13 +519,13 @@ const kinoShare = (() => {
     if(sheet?.open)sheet.close();
     ++incoming;
   }
-  function present(item) {
+  function present(item,data=null) {
     clearTrailerWarmup(); parkTrailerHost(); closeFilters();
     ed=item;
     beginTitleSheet(item);
     titleSheet.shared=true;
+    tmdbAutoTrailer(item,data);
     titleReadView(item,true);
-    tmdbAutoTrailer(item);
     refresh();
   }
   function refresh() {
@@ -594,7 +594,7 @@ const kinoShare = (() => {
       const item=data && publicItem(data,kind,id);
       if(!item) throw new Error('Catálogo');
       dialog.close();dialog.remove();
-      present(item);
+      present(item,data);
     } catch {
       if(!dialog.open)return;
       status.textContent='No se pudo abrir la ficha. Comprueba tu conexión o vuelve a intentarlo.';
