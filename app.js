@@ -12,7 +12,7 @@ const CLOUD_ENABLED = !!(SUPABASE_URL.trim() && SUPABASE_KEY.trim());
 const SB_URL = SUPABASE_URL.trim().replace(/\/+$/, '');
 const SB_KEY = SUPABASE_KEY.trim();
 
-const VER = 'v96.2 · Mejoras de rendimiento';
+const VER = 'v96.3 · Corrección de errores en "Compartir" · Historias de Instagram';
 const TR_VER = 11;
 
 const AVATAR_COLORS = [
@@ -4741,6 +4741,8 @@ html.kx-open,html.kx-open body{overflow:hidden}
   border-radius:12px;box-shadow:0 0 0 1px #8883;user-select:auto;-webkit-user-select:auto;-webkit-touch-callout:default}
 #ks-sheet .ks-feedback a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;
   padding:0 22px;margin-top:10px;font-size:15px;font-weight:650;border-radius:22px;background:var(--a);color:var(--on)}
+#ks-sheet .ks-feedback a{max-width:100%;padding:8px 16px;box-sizing:border-box;line-height:1.2}
+#ks-sheet .ks-feedback small{font-size:12px;line-height:1.35;font-weight:450;text-wrap:pretty}
 #ks-sheet .ks-raw{margin-top:10px;font-size:16px}
 #ks-save{margin:0;border-radius:14px}
 #ks-public-note{margin-top:7px}
@@ -10837,6 +10839,25 @@ const kinoShare = (() => {
         return navigator.clipboard.write([data]).then(()=>true,()=>false);
       } catch {return Promise.resolve(false);}
     }
+    function iphoneStory(note) {
+      const apple=/iPhone|iPad|iPod/.test(navigator.userAgent) ||
+        (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+      const appID=document.querySelector('meta[property="fb:app_id"]')?.content.trim();
+      const key=catalogKey(info);
+      if(!apple || bridge || demo || !key || !/^[1-9]\d{4,23}$/.test(appID))return false;
+      const path=coverPath(info.cover);
+      const poster=/^\/[\w-]{1,110}\.(?:jpe?g|png|webp)$/i.test(path) ? path : '';
+      const link=document.createElement('a');
+      // Solo viajan tipo, ID de TMDB y nombre de portada. La app vuelve a
+      // comprobar que esa imagen pertenece a la ficha antes de utilizarla.
+      link.href='kinoig'+appID+'://story/'+key+poster;
+      link.textContent='Continuar en Kino para iPhone';
+      link.rel='noreferrer';
+      const hint=document.createElement('small');
+      hint.textContent='Requiere la app de Kino para iOS.';
+      note.append(document.createElement('br'),link,hint);
+      return true;
+    }
     function showPreview(file,message,openWeb=false) {
       clearPreview();
       const panel=document.createElement('div'), pic=document.createElement('img');
@@ -10848,12 +10869,12 @@ const kinoShare = (() => {
       const note=get('.ks-feedback');
       note.before(panel);
       tell(message);
-      if(openWeb) {
+      if(!iphoneStory(note) && openWeb) {
         const link=document.createElement('a');
         link.href=matchMedia('(pointer:coarse)').matches
-          ? 'https://www.instagram.com/create/story/' : 'https://www.instagram.com/direct/inbox/';
+          ? 'https://www.instagram.com/' : 'https://www.instagram.com/direct/inbox/';
         link.target='_blank';link.rel='noopener noreferrer';
-        link.textContent='Abrir Instagram';
+        link.textContent='Abrir Instagram para pegar';
         note.append(document.createElement('br'),link);
       }
       note.scrollIntoView({block:'nearest'});
@@ -10873,7 +10894,7 @@ const kinoShare = (() => {
           if(!dialog.open || current!==info)return;
           const mobile=matchMedia('(pointer:coarse)').matches;
           const hint=success
-            ? (mobile?'Historia copiada. En Instagram, pégala en una historia con «Aa» si aparece «Pegar».':'Imagen copiada. Pégala en un mensaje de Instagram.')
+            ? (mobile?'Imagen copiada. En Instagram, crea una historia y elige «Pegar» si aparece.':'Imagen copiada. Pégala en un mensaje de Instagram.')
             : (mobile?'Mantén pulsada la imagen para copiarla y pegarla en Instagram.':'Haz clic derecho en la imagen para copiarla y pegarla en Instagram.');
           showPreview(file,hint,success);
           return;
@@ -10893,7 +10914,10 @@ const kinoShare = (() => {
         else showPreview(file,'No se pudo enviar la imagen a Instagram. Vuelve a intentarlo.');
       } catch {
         image=null;
-        if(dialog.open && current===info)tell('No se pudo preparar la portada. Comprueba la conexión y vuelve a pulsar Instagram.');
+        if(dialog.open && current===info) {
+          tell('No se pudo preparar la portada. Comprueba la conexión y vuelve a pulsar Instagram.');
+          iphoneStory(get('.ks-feedback'));
+        }
       } finally {target.removeAttribute('aria-busy');}
     }
     async function openNative(key) {
