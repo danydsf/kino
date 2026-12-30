@@ -4742,7 +4742,6 @@ html.kx-open,html.kx-open body{overflow:hidden}
 #ks-sheet .ks-feedback a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;
   padding:0 22px;margin-top:10px;font-size:15px;font-weight:650;border-radius:22px;background:var(--a);color:var(--on)}
 #ks-sheet .ks-feedback a{max-width:100%;padding:8px 16px;box-sizing:border-box;line-height:1.2}
-#ks-sheet .ks-feedback small{font-size:12px;line-height:1.35;font-weight:450;text-wrap:pretty}
 #ks-sheet .ks-raw{margin-top:10px;font-size:16px}
 #ks-save{margin:0;border-radius:14px}
 #ks-public-note{margin-top:7px}
@@ -10754,10 +10753,11 @@ const kinoShare = (() => {
         (!ClipboardItem.supports || ClipboardItem.supports('image/png')));
     } catch {return false;}
   }
-  async function storyImage(info,url,format) {
+  async function storyImage(info,url,format,stillOpen=null) {
     let qr=null;
     if(url)try{qr=makeQR(url);}catch{}
     const images=await artwork(info);
+    if(stillOpen && !stillOpen())return null;
     if(!images.poster)throw new Error('Portada');
     const canvas=document.createElement('canvas');
     try {
@@ -10784,6 +10784,32 @@ const kinoShare = (() => {
     const get=s=>dialog.querySelector(s);
     const tell=message=>{const el=get('.ks-feedback');if(el)el.textContent=message;};
     let info, direct, publicLink, image, previewURL, busy=false;
+    const fileSharing=!bridge && window.isSecureContext && typeof File==='function' &&
+      typeof navigator.share==='function' && typeof navigator.canShare==='function';
+    let warmTimer, preparing, shareFile, unsupported=false;
+    function resetWebStory() {
+      clearTimeout(warmTimer);
+      preparing=shareFile=null;
+      unsupported=false;
+    }
+    function prepareWebStory() {
+      if(preparing)return preparing;
+      const owner=info;
+      const name='Kino-'+(catalogKey(owner)||'historia').replace('/','-')+'.jpg';
+      preparing=storyImage(owner,direct,'image/jpeg',()=>dialog.open && info===owner)
+        .then(blob=>{
+          if(!dialog.open || info!==owner || !blob)return null;
+          const file=new File([blob],name,{type:'image/jpeg'});
+          try { unsupported=!navigator.canShare({files:[file]}); }
+          catch { unsupported=true; }
+          shareFile=file;
+          return file;
+        }).catch(()=>{
+          if(info===owner)preparing=null;
+          return null;
+        });
+      return preparing;
+    }
     const title=()=>info.title+(info.year?' ('+info.year+')':'')+' · Kino';
     function destination(key) {
       if(key==='wa')return publicLink?'https://wa.me/?text='+encodeURIComponent(publicLink):'';
@@ -10795,7 +10821,7 @@ const kinoShare = (() => {
       get('.ks-story-result')?.remove();
     }
     function menu() {
-      clearPreview();
+      clearPreview();resetWebStory();
       image=null;
       info=card(item);
       direct=address(info);
@@ -10813,7 +10839,16 @@ const kinoShare = (() => {
           (direct?symbol('copy','Copiar enlace',link,'ks-ico ks-link'):'')+
         '</div>'+feedback;
       get('[data-ks=close]').setAttribute('aria-label','Cerrar');
-      get('[data-ks=story]').title=bridge?'Enviar a Historias de Instagram':'Preparar historia y copiar la imagen';
+      get('[data-ks=story]').title=bridge?'Enviar a Historias de Instagram':
+        fileSharing?'Compartir la imagen y elegir Instagram':'Preparar historia y copiar la imagen';
+      // Preparar solo dentro de Compartir. Con el JPEG listo, incluso Safari
+      // puede abrir el selector durante el mismo toque, sin esperar a la red.
+      if(fileSharing && matchMedia('(pointer:coarse)').matches &&
+        !navigator.connection?.saveData && (direct || !legacyLinks.has(item))) {
+        warmTimer=setTimeout(()=>{
+          if(dialog.open && !busy && !preparing)prepareWebStory();
+        },180);
+      }
     }
     async function copy() {
       if(!publicLink)return;
@@ -10839,25 +10874,6 @@ const kinoShare = (() => {
         return navigator.clipboard.write([data]).then(()=>true,()=>false);
       } catch {return Promise.resolve(false);}
     }
-    function iphoneStory(note) {
-      const apple=/iPhone|iPad|iPod/.test(navigator.userAgent) ||
-        (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
-      const appID=document.querySelector('meta[property="fb:app_id"]')?.content.trim();
-      const key=catalogKey(info);
-      if(!apple || bridge || demo || !key || !/^[1-9]\d{4,23}$/.test(appID))return false;
-      const path=coverPath(info.cover);
-      const poster=/^\/[\w-]{1,110}\.(?:jpe?g|png|webp)$/i.test(path) ? path : '';
-      const link=document.createElement('a');
-      // Solo viajan tipo, ID de TMDB y nombre de portada. La app vuelve a
-      // comprobar que esa imagen pertenece a la ficha antes de utilizarla.
-      link.href='kinoig'+appID+'://story/'+key+poster;
-      link.textContent='Continuar en Kino para iPhone';
-      link.rel='noreferrer';
-      const hint=document.createElement('small');
-      hint.textContent='Requiere la app de Kino para iOS.';
-      note.append(document.createElement('br'),link,hint);
-      return true;
-    }
     function showPreview(file,message,openWeb=false) {
       clearPreview();
       const panel=document.createElement('div'), pic=document.createElement('img');
@@ -10869,10 +10885,9 @@ const kinoShare = (() => {
       const note=get('.ks-feedback');
       note.before(panel);
       tell(message);
-      if(!iphoneStory(note) && openWeb) {
+      if(openWeb) {
         const link=document.createElement('a');
-        link.href=matchMedia('(pointer:coarse)').matches
-          ? 'https://www.instagram.com/' : 'https://www.instagram.com/direct/inbox/';
+        link.href='https://www.instagram.com/';
         link.target='_blank';link.rel='noopener noreferrer';
         link.textContent='Abrir Instagram para pegar';
         note.append(document.createElement('br'),link);
@@ -10885,6 +10900,33 @@ const kinoShare = (() => {
       const target=get('[data-ks=story]');
       target.setAttribute('aria-busy','true');
       try {
+        if(fileSharing && !unsupported) {
+          // No esperar a otra promesa si el archivo ya está en memoria.
+          const file=shareFile || await prepareWebStory();
+          if(!dialog.open || current!==info)return;
+          if(!file)throw new Error('Portada');
+          if(!unsupported) {
+            const retry='Imagen lista. Toca de nuevo Instagram para abrir el menú de compartir.';
+            const manual=matchMedia('(pointer:coarse)').matches
+              ? 'Mantén pulsada la imagen para compartirla o copiarla en Instagram.'
+              : 'Haz clic derecho en la imagen para copiarla y pegarla en Instagram.';
+            if(navigator.userActivation?.isActive===false){tell(retry);return;}
+            try {
+              // La ficha va en el QR. Una sola imagen, sin texto ni URL aparte,
+              // evita excluir destinos que solo aceptan archivos multimedia.
+              await navigator.share({files:[file]});
+              if(dialog.open && current===info)dialog.close();
+            } catch(error) {
+              if(!dialog.open || current!==info)return;
+              if(error?.name==='AbortError'){tell('');return;}
+              if(error?.name==='NotAllowedError')showPreview(file,retry+' '+manual);
+              else showPreview(file,'El dispositivo no pudo compartir la imagen. '+manual);
+            }
+            return;
+          }
+        }
+        // Navegadores sin envío de archivos. Mantener la copia y la imagen
+        // visible para poder pegarla incluso si se deniega el portapapeles.
         image ||= storyImage(info,direct,bridge?'image/jpeg':'image/png');
         const copied=bridge?null:pasteImage(image);
         const file=await image;
@@ -10894,7 +10936,7 @@ const kinoShare = (() => {
           if(!dialog.open || current!==info)return;
           const mobile=matchMedia('(pointer:coarse)').matches;
           const hint=success
-            ? (mobile?'Imagen copiada. En Instagram, crea una historia y elige «Pegar» si aparece.':'Imagen copiada. Pégala en un mensaje de Instagram.')
+            ? (mobile?'Imagen copiada. En Instagram, crea una historia y elige «Pegar» si aparece.':'Imagen copiada. Puedes pegarla en Instagram si admite imágenes.')
             : (mobile?'Mantén pulsada la imagen para copiarla y pegarla en Instagram.':'Haz clic derecho en la imagen para copiarla y pegarla en Instagram.');
           showPreview(file,hint,success);
           return;
@@ -10916,7 +10958,6 @@ const kinoShare = (() => {
         image=null;
         if(dialog.open && current===info) {
           tell('No se pudo preparar la portada. Comprueba la conexión y vuelve a pulsar Instagram.');
-          iphoneStory(get('.ks-feedback'));
         }
       } finally {target.removeAttribute('aria-busy');}
     }
@@ -10932,7 +10973,7 @@ const kinoShare = (() => {
     }
     dialog.addEventListener('keydown',e=>{if(e.key==='Escape')e.stopPropagation();});
     dialog.addEventListener('close',()=>{
-      clearPreview();image=null;sheet=null;dialog.remove();
+      clearPreview();resetWebStory();image=null;sheet=null;dialog.remove();
       document.documentElement.classList.remove('ks-lock');
       if(trigger?.isConnected)trigger.focus({preventScroll:true});
     },{once:true});
@@ -10946,6 +10987,7 @@ const kinoShare = (() => {
       if(!key)return;
       if(key==='close'){dialog.close();return;}
       if(busy){e.preventDefault();return;}
+      clearTimeout(warmTimer);
       if(key==='test' && beta && direct){window.open(address(info,true),'_blank','noopener,noreferrer');return;}
       clearPreview();tell('');
       get('.ks-raw').hidden=true;
