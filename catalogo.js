@@ -707,6 +707,7 @@ async function trailerReferences(wikidataId, series, job, tmdbId) {
   }
   return {
     ids: [...new Set(ids.filter(id => /^\d{4,13}$/.test(id)).map(String))].slice(0, series ? 12 : 40),
+    homepage:trValues(claims,'P856').find(v=>studioURL(v)),
     videos, imdb: trValues(claims, 'P345').find(id => /^tt\d+$/.test(id))
   };
 }
@@ -1148,13 +1149,23 @@ async function tmdbPick(tmdbId, mediaType, result = null) {
 // Comparte los resultados entre la precarga, la ficha abierta y las reaperturas.
 // La caché guarda referencias. Los bytes del vídeo solo los gestiona el navegador.
 const trailerJobs = new Map(), trailerMemo = new Map();
-const trailerKey = x => JSON.stringify(['trailers', TR_VER, curUser?.id, x.type, x.title, x.year, x.tmdbId || '']);
+const previousTrailerKey = x => JSON.stringify(['trailers', TR_VER, curUser?.id, x.type, x.title, x.year, x.tmdbId || '']);
+// Mismo título en biblioteca, buscador y enlaces, aunque cambie la traducción.
+const trailerKey = x => catalogKey(x) ? JSON.stringify(['trailers',TR_VER,curUser?.id,catalogKey(x)]) : previousTrailerKey(x);
+
+async function savedTrailer(item) {
+  const keys=[...new Set([trailerKey(item),previousTrailerKey(item)])];
+  const rows=await Promise.all(keys.map(key=>dbGet(key).catch(()=>null)));
+  const index=rows.findIndex(row=>freshTrailers(row) && (!row.tmdbId || !catalogKey(item) ||
+    String(row.tmdbId)===String(item.tmdbId)) && trailerUrls(row).some(url=>supportedMedia(url) && !failedRecently(item,url)));
+  if(index>0)dbPut(keys[0],rows[index]).catch(()=>{});
+  return rows[index];
+}
 
 function freshTrailers(data) {
   if (!data || data._trv !== TR_VER || !data._trChecked) return false;
   const age = Date.now() - data._trChecked;
-  if (trailerUrls(data).length) return age >= 0 && age < 7 * 86400000;
-  return data._trSources === 74 && age >= 0 && age < 60000;
+  return age >= 0 && age < 7 * 86400000 && trailerUrls(data).length>0;
 }
 
 function applyTrailers(item, { excludedEditions, tmdbId, ...found }) {
@@ -1189,11 +1200,17 @@ async function getTrailerMatches(item, selected, job) {
   // con ID de tienda ya se están resolviendo en lote por esos identificadores.
   const done=()=>outdated() || job.hasSource();
   const emit=({urls,links})=>{
-    if (!done() && urls.length) publish({mp4Trailers:urls,trStoreLinks:links});
+    if (!outdated() && urls.length) publish({mp4Trailers:urls,trStoreLinks:links});
   };
   const early=(async()=>{
-    if(item.type==='m' && !movieIndex && movieIndexTask)await Promise.race([movieIndexTask,waitForTrailer(90)]);
-    if (done() || movieStoreIds(item).length || appleTimes.length>=17)return;
+    if(item.type==='m' && !movieIndex && movieIndexTask)await Promise.race([movieIndexTask,waitForTrailer(200)]);
+    // Si la búsqueda exacta termina vacía, probar el nombre original sin esperar
+    // a Wikidata. Las tiendas adicionales y la búsqueda por nombre comparten cuota.
+    if(movieStoreIds(item).length) {
+      await Promise.race([job.primary || job.quick,waitForTrailer(1410)]);
+      if(appleCount()>=15)return;
+    }
+    if (done() || appleCount()>=18)return;
     await fetchAppleTrailers(item,selected?.original_title || selected?.original_name ||
         item.trOriginalTitle,[],job,emit,true);
   })().catch(()=>{job.incomplete=true;});
@@ -1237,7 +1254,7 @@ async function getTrailerMatches(item, selected, job) {
   // Una sola ficha en español proporciona imagen, vídeos e identificadores.
   // Si ya tenemos el identificador de Wikidata no hay que esperar a TMDB.
   const detail = (selected ? Promise.resolve(selected)
-    : path && (![73,74].includes(item._trSources) || !knownWiki || !item.trBackdrop || !item.trailers?.length)
+    : path && (item._trSources!==75 || !knownWiki || !item.trBackdrop || !item.trailers?.length)
       ? fetchTmdb(path + '?language=es-ES&append_to_response=videos,external_ids')
       : Promise.resolve(null)).then(data => {
         if(data && !isCatalogDetail(data,type,id))return null;
@@ -1246,6 +1263,9 @@ async function getTrailerMatches(item, selected, job) {
         record(data);
         return data;
       });
+  const official=detail.then(data=>{
+    if (path && !done() && data?.homepage) return studioLookup(item,data.homepage,job);
+  }).catch(()=>{});
   const refs=(async()=>{
     const wiki=knownWiki || (await detail)?.external_ids?.wikidata_id ||
       (path && !done() ? await wikiFromTmdb(id,type==='tv',job) : '');
@@ -1268,7 +1288,7 @@ async function getTrailerMatches(item, selected, job) {
     // Algunas series solo publican un avance en la ficha de su primera temporada.
     record(await fetchTmdb(path + '/season/1/videos?language=es-ES&include_video_language=es,en,null'));
   });
-  const { ids = [], videos: files = [], imdb } = await refs || {};
+  const { ids = [], videos: files = [], imdb, homepage } = await refs || {};
   if(done())return;
   const indexed=movieStoreIds(item);
   const extraIds=ids.filter(id=>!indexed.includes(Number(id)));
@@ -1291,7 +1311,10 @@ async function getTrailerMatches(item, selected, job) {
   // Cada respuesta válida puede iniciar la reproducción, aunque falten otras tiendas.
   await Promise.allSettled([
     (async()=>{
-      if(indexed.length && !extraIds.length)await Promise.race([job.quick,waitForTrailer(285)]);
+      // No duplicar la búsqueda de una película que ya se consulta por ID.
+      if(item.type==='m' && !extraIds.length) {
+        await early;
+      }
       if(done())return;
       await fetchAppleTrailers(item, original, extraIds, job, result=>{
         apple=result.urls;
@@ -1303,7 +1326,7 @@ async function getTrailerMatches(item, selected, job) {
     classic && title && !apple.length ? archiveTrailer(item, title, imdb, job).then(urls => {
       if (urls.length) { archive = urls; update(); }
     }) : null,
-    alternatives, detail, early
+    alternatives, detail, early, official, path && homepage ? studioLookup(item,homepage,job) : null
   ]);
 }
 
@@ -1314,7 +1337,6 @@ function tmdbAutoTrailer(item, selected = null, force = false) {
   // Los resultados de la portada se pueden usar dentro del propio toque.
   const prepared = !force && availableTrailer(item);
   if (prepared) { applyTrailers(item,prepared); keepDirectReference(item,prepared); return; }
-  if (!force && freshTrailers(item) && !trailerUrls(item).length && inlineChoices(item).length)return;
   const key = trailerKey(item);
   const account = curUser?.id;
   const title = item.title, type = item.type;
@@ -1332,11 +1354,6 @@ function tmdbAutoTrailer(item, selected = null, force = false) {
     mountTrailerSlot(item);
   };
   if (force) state.retried = true;
-  const memo = trailerMemo.get(key);
-  if (!force && freshTrailers(memo) && !trailerUrls(memo).length && inlineChoices(memo).length) {
-    applyTrailers(item, memo);
-    return;
-  }
   let job = trailerJobs.get(key);
   if (!job || force || job.outdated()) {
     job = { listeners: new Map(), found: {}, failed: state.failed };
@@ -1356,29 +1373,28 @@ function tmdbAutoTrailer(item, selected = null, force = false) {
     // Diferir el inicio permite suscribir al primer consumidor antes de publicar.
     const snapshot = { ...item };
     job.promise = Promise.resolve().then(async () => {
-      const cached = !force && await Promise.race([dbGet(key).catch(()=>null),waitForTrailer(80)]);
+      const cached = !force && await Promise.race([savedTrailer(snapshot),waitForTrailer(65)]);
       if (job.outdated()) return;
-      if (freshTrailers(cached) && (!trailerUrls(cached).length || trailerUrls(cached).some(u=>!failedRecently(item,u) && supportedMedia(u)))) job.publish(cached);
+      if (cached) job.publish(cached);
       else {
         if (!navigator.onLine) return;
-        if (cached?.trWikiId) snapshot.trWikiId ||= cached.trWikiId;
-        if (cached?.tmdbId) snapshot.tmdbId ||= cached.tmdbId;
         if (snapshot.type === 'm') {
           // Una resolución lenta no retrasa la búsqueda clásica ni el reproductor de reserva.
           const quick = job.quick = fastMovieTrailer(snapshot,job).catch(() => false);
           await Promise.race([quick,waitForTrailer(50)]);
           if (job.outdated()) return;
           if (!trailerUrls(job.found).length && !directTrailers(snapshot).some(u => !job.failed.has(u))) {
-            await Promise.all([quick, getTrailerMatches(snapshot,selected,job)]);
+            await Promise.allSettled([quick, getTrailerMatches(snapshot,selected,job)]);
           } else await quick;
         } else await getTrailerMatches(snapshot,selected,job);
         // Una cuota agotada o un proveedor caído no equivalen a un catálogo vacío.
         if (job.outdated() || (job.incomplete && !job.hasSource())) return;
-        if(!job.hasSource() && !inlineChoices(job.found).length)return;
+        // No perpetuar un resultado de YouTube por una caída temporal del catálogo.
+        if(!job.hasSource())return;
         const playable=trailerUrls(job.found).filter(u=>!job.failed.has(u) && !failedRecently(item,u) && supportedMedia(u));
         if (trailerUrls(job.found).length && !playable.length)return;
         job.found.mp4Trailers=playable;
-        job.publish({ _trv: TR_VER, _trSources: 74, _trChecked: Date.now() });
+        job.publish({ _trv: TR_VER, _trSources: 75, _trChecked: Date.now() });
         dbPut(key, job.found).catch(() => {});
       }
       trailerMemo.set(key, job.found);
@@ -1392,12 +1408,16 @@ function tmdbAutoTrailer(item, selected = null, force = false) {
     job.failed = state.failed;
     const mode = trailerMode();
     state.allowInline = false;
+    // Si todas las consultas terminan antes, finally libera el reproductor al instante.
+    // Una búsqueda directa en curso tiene margen incluso con red móvil.
+    const limited=/2g|3g/.test(navigator.connection?.effectiveType || '');
+    const deadline=limited ? 2350 : 1750;
     if (mode !== 'direct') {
       choiceTimer = setTimeout(() => {
         if (!valid() || activeTrailer) return;
         state.allowInline = true;
         mountTrailerSlot(item);
-      }, mode==='tap' ? 170 : item.type==='s' ? 480 : movieStoreIds(item).length ? 720 : 560);
+      }, mode==='tap' ? 170 : deadline);
     }
   }
   job.listeners.set(notify, valid);
@@ -1590,6 +1610,6 @@ async function openPosterPicker() {
   load();
 }
 
-// Fin integración TMDB + Tráiler
+//Fin integración TMDB + Tráiler
 
 document.currentScript.dataset.ready='1';
