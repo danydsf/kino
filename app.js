@@ -8030,24 +8030,7 @@ function updateTrailerCredit() {
     list.refreshApple?.();
     return;
   }
-  if (!appleStorePage(link)) { previous?.remove();return; }
-  if (previous?.querySelector('a')?.href===link)return;
-  previous?.remove();
-  const credit=document.createElement('div'), anchor=document.createElement('a'), badge=document.createElement('img');
-  credit.className='wp-credit';
-  credit.textContent='Tráiler de';
-  anchor.href=link;
-  anchor.rel='noopener noreferrer';
-  anchor.target='_blank';
-  anchor.title='Fuente del tráiler · Apple TV ('+new URL(link).pathname.slice(1,3).toUpperCase()+')';
-  badge.alt='Apple TV';
-  badge.src='https://image.tmdb.org/t/p/w92'+watchBrands.find(b=>b.key==='appletv').logo;
-  badge.onerror=()=>badge.replaceWith(document.createTextNode('Apple TV'));
-  anchor.append(badge);
-  credit.append(anchor);
-  box.append(credit);
 }
-
 
 // Cada cuenta elige cómo proceder si no se encuentra un vídeo directo.
 // Ninguno de estos modos envía al usuario a la página del reproductor.
