@@ -3,9 +3,10 @@
 <head>
   <meta charset="utf-8">
   <title>Kino</title>
+  <meta name="kino-trailers-base" content="https://kino-trailers.b25f5j6svy.workers.dev">
   <script>
     // Al publicar cambios, actualiza la versión aquí para renovar los recursos.
-    const kinoVersion='97.3';
+    const kinoVersion='97.4';
     const kinoStamp=new URL(location.href).searchParams.get('kino_refresh');
     function kinoResource(file) {
       return file+'?v='+kinoVersion+(kinoStamp?'&r='+encodeURIComponent(kinoStamp):'');
