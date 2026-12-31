@@ -348,7 +348,7 @@ function watchTarget(service, item, entry, type, id, links) {
   let exact = override || (confirmed?.brand===service.key && confirmed.href) ||
     additionalWatchLinks[ref]?.[service.key] || links[service.key];
   if (service.key === 'appletv' && !override && activeTrailer?.item===item) {
-    const href=item.trStoreLinks?.[activeTrailer.key];
+    const href=activeTrailer.publicSource?.page || item.trStoreLinks?.[activeTrailer.key];
     if (appleStorePage(href) && new URL(href).pathname.startsWith('/es/')) exact=href;
   }
   if (!exact && service.key === 'appletv' && type === 'movie') {
@@ -629,7 +629,8 @@ function pickTrailers(videos, title = '', origTitle = '', site = 'YouTube') {
     let typeScore = t === 'trailer' ? 30 : t === 'teaser' ? 20 : 10;
     let langScore = lang === 'es' ? 6 : lang === 'en' ? 3 : 0;
     if (lang === 'es' && v.iso_3166_1 === 'ES') langScore += 2;
-    let offScore = v.official ? 2 : 0;
+    // Entre avances de la misma obra, preferir los oficiales y de alta definición.
+    let offScore = (v.official ? 16 : 0) + (v.size>=2160 ? 5 : v.size>=1080 ? 4 : 0);
 
     let sequelPenalty = 0;
     for (let marker of sequelMarkers) {
@@ -1333,6 +1334,7 @@ async function getTrailerMatches(item, selected, job) {
 function tmdbAutoTrailer(item, selected = null, force = false) {
   if (!item?.title || (typeof isDemo!=='undefined' && isDemo))return;
   const state = trailerSession(item);
+  if(!force && (state.publicHold || startPublicLookup(item,selected)))return;
   if (state.lookup || (!force && directTrailers(item).length)) return;
   // Los resultados de la portada se pueden usar dentro del propio toque.
   const prepared = !force && availableTrailer(item);
@@ -1347,6 +1349,7 @@ function tmdbAutoTrailer(item, selected = null, force = false) {
     if (!valid()) return;
     if (found) {
       applyTrailers(item,found);
+      if(!state.publicKey && catalogKey(item))startPublicLookup(item,selected);
       // Persistir la referencia en cuanto se descubre: no esperar a que
       // se agoten las demás búsquedas ni a que el usuario guarde la ficha.
       if (found.mp4Trailers?.length && !found._trChecked)keepDirectReference(item,found);
@@ -1411,11 +1414,12 @@ function tmdbAutoTrailer(item, selected = null, force = false) {
     // Si todas las consultas terminan antes, finally libera el reproductor al instante.
     // Una búsqueda directa en curso tiene margen incluso con red móvil.
     const limited=/2g|3g/.test(navigator.connection?.effectiveType || '');
-    const deadline=limited ? 2350 : 1750;
+    const deadline=state.publicPending ? (limited?3200:2500) : (limited?2350:1750);
     if (mode !== 'direct') {
       choiceTimer = setTimeout(() => {
         if (!valid() || activeTrailer) return;
         state.allowInline = true;
+        state.publicDeadline = true;
         mountTrailerSlot(item);
       }, mode==='tap' ? 170 : deadline);
     }
