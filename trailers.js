@@ -41,6 +41,7 @@ const studioTrailers = {
   ],
   // https://www.mortalkombatmovie.com/toolkit/
   'm/931285': [
+    'https://d2bu9v0mnky9ur.cloudfront.net/mortalkombat2/toolkit/WRMO0408000D_DOM_TRAILER_2_UHD_224_UHD_no_slate_rev_1.mp4',
     'https://d2bu9v0mnky9ur.cloudfront.net/mortalkombat2/toolkit/dom_trlr_2_txtd_1080p_2398_mortalkombat2_1080p_no_slate_MOV_rev_1.mp4',
   ],
   // https://www.onebattleafteranothermovie.com/toolkit/
@@ -79,6 +80,20 @@ const studioTrailers = {
     'https://d2bu9v0mnky9ur.cloudfront.net/dune3/toolkit/dne945_dune_3_dom_trlr_5_online_no_gb_1080.mp4',
     'https://d2bu9v0mnky9ur.cloudfront.net/dune3/dom_trlr_1_no_gb_txtd_1080p_2398_dune3_1080p_no_slate_MOV-rev-1.mp4',
   ],
+  // https://www.mickey17movie.com/toolkit/
+  'm/696506': [
+    'https://d2bu9v0mnky9ur.cloudfront.net/mickey17/toolkit/trailer2_yt.mp4',
+    'https://d2bu9v0mnky9ur.cloudfront.net/mickey17/toolkit/trailer_updated_v3.mp4',
+  ],
+  // https://www.joker.movie/toolkit/ (Joker: Folie à Deux)
+  'm/889737': [
+    'https://d2bu9v0mnky9ur.cloudfront.net/joker/toolkit/trailer2.mp4',
+    'https://d2bu9v0mnky9ur.cloudfront.net/joker/toolkit/trailer1.mp4',
+  ],
+  // https://www.themeg.movie/toolkit/
+  'm/615656': [
+    'https://d2bu9v0mnky9ur.cloudfront.net/meg2/toolkit/dom_online_trailer_1_txtd_1080p_2398_meg2_1080p_no_slate_MOV-rev-1.mp4',
+  ],
 };
 
 // Algunas distribuidoras ofrecen el propio vídeo en el campo «trailer» de
@@ -90,7 +105,8 @@ const studioDomains=[
   'amazonmgmstudios.com','mgm.com','20thcenturystudios.com','20thcenturystudios.es',
   'searchlightpictures.com','disney.com','disney.es','pixar.com','marvel.com','starwars.com',
   'dreamworks.com','illumination.com','a24films.com','neonrated.com','hbo.com',
-  'diamondfilms.es','filmax.com','deaplaneta.com','acontracorrientefilms.com'
+  'diamondfilms.es','filmax.com','deaplaneta.com','acontracorrientefilms.com',
+  'bteam.es','tripictures.com','vertigofilms.es','universalpicturesinternational.com','fantasticbeasts.com'
 ];
 function studioURL(value, asset=false) {
   try {
@@ -181,6 +197,165 @@ function trailerUrls(item) {
 
 // Solo referencias de catálogo. Los archivos de vídeo se reproducen desde su origen.
 const mediaProbe=document.createElement('video');
+// Referencias públicas en Cloudflare. El estado vive fuera de la ficha y de Supabase.
+// Solo se consulta una obra al abrirla o cuando existe una intención de abrirla.
+const kinoVideoBase=document.querySelector('meta[name="kino-trailers-base"]')?.content?.replace(/\/+$/,'');
+const publicVideos=new Map(), videoRequests=new Map();
+const nativeHLS=!!(mediaProbe.canPlayType('application/vnd.apple.mpegurl') ||
+  mediaProbe.canPlayType('application/x-mpegURL'));
+const canLoadHLS=!!window.MediaSource && !!window.MediaSource.isTypeSupported?.('video/mp4; codecs="avc1.42E01E"');
+function publicClip(row,key){
+  try{
+    if(!row || typeof row.url!=='string'||row.url.length>900)return;
+    const url=new URL(row.url);
+    if(url.protocol!=='https:' ||url.username||url.password||url.port||url.hash)return;
+    const hls=/\.m3u8$/i.test(url.pathname);
+    if(hls && !nativeHLS && !canLoadHLS)return;
+    let page;
+    if(url.hostname==='play-edge.itunes.apple.com'){
+      if(!/^\/WebObjects\/MZPlayLocal\.woa\/hls\/(?:subscription\/)?playlist\.m3u8$/.test(url.pathname))return;
+      if(url.pathname.includes('subscription/') && url.searchParams.get('isExternal')!=='true')return;
+      if(![...url.searchParams.keys()].every(k=>['a','id','l','cc','aec','brandId','svcId','isExternal'].includes(k)))return;
+      if(!/^\d{5,15}$/.test(url.searchParams.get('a'))||!/^\d{5,15}$/.test(url.searchParams.get('id')))return;
+      if(!appleStorePage(row.page) || !new URL(row.page).pathname.includes(key.startsWith('tv/')?'/show/':'/movie/'))return;
+      page=row.page;
+    }else if(!studioURL(url.href,true) || url.search || !/\.(?:m4v|mp4|webm|mov|m3u8)$/i.test(url.pathname))return;
+    if(!hls && !supportedMedia(url.href))return;
+    return {url:url.href,page,width:Number(row.width)||0,height:Number(row.height)||0,
+      preview:row.kind==='preview',hls,lang:row.lang};
+  }catch{}
+}
+function knownVideos(key){
+  const found=publicVideos.get(key);
+  if(found?.until>Date.now())return found.rows;
+  if(found)publicVideos.delete(key);
+}
+function getPublicVideos(key){
+  if(!kinoVideoBase || !/^(?:movie|tv)\/[1-9]\d{0,7}$/.test(key) || navigator.onLine===false ||
+    (typeof isDemo!=='undefined' && isDemo))return Promise.resolve([]);
+  const old=knownVideos(key);
+  if(old)return Promise.resolve(old);
+  if(videoRequests.has(key))return videoRequests.get(key);
+  const control=new AbortController();
+  const timer=setTimeout(()=>control.abort(),6400);
+  const save=(rows,ttl)=>{
+    if(publicVideos.size>=96)publicVideos.delete(publicVideos.keys().next().value);
+    publicVideos.set(key,{rows,until:Date.now()+ttl});
+    return rows;
+  };
+  const task=fetch(kinoVideoBase+'/v1/'+key,{credentials:'omit',referrerPolicy:'no-referrer',
+    redirect:'error',signal:control.signal}).then(async res=>{
+    if(!res.ok || !res.headers.get('content-type')?.includes('application/json') ||
+       Number(res.headers.get('content-length'))>20000)throw Error();
+    const data=await res.json();
+    if(data?.key!==key || !Array.isArray(data.sources))throw Error();
+    const rows=data.sources.slice(0,6).map(row=>publicClip(row,key)).filter(Boolean);
+    return save(rows,rows.length?900000:60000);
+  }).catch(()=>save([],8000)).finally(()=>{clearTimeout(timer);videoRequests.delete(key);});
+  videoRequests.set(key,task);
+  return task;
+}
+function attachPublicVideos(item,state,rows){
+  const limited=navigator.connection?.saveData || /[23]g/.test(navigator.connection?.effectiveType||'');
+  // La lista adaptativa se ajusta sola. Para archivos fijos evitar un 4K pesado en ahorro.
+  const rank=x=>(x.preview?0:1e10)+(limited&&x.height>1080&&!x.hls?-1e9:0)+
+    (x.height>=1080?1e8:0)+x.width*x.height+(x.lang==='es-ES'?1:0);
+  state.publicRows=[...rows].sort((a,b)=>rank(b)-rank(a));
+}
+function startPublicLookup(item,selected){
+  const key=catalogKey(item),state=trailerSession(item);
+  if(!key||!kinoVideoBase||state.publicKey===key||navigator.onLine===false)return false;
+  state.publicKey=key;
+  state.publicRows=[];
+  const old=knownVideos(key);
+  if(old){attachPublicVideos(item,state,old);return false;}
+  const owner=curUser?.id,valid=()=>ed===item && curUser?.id===owner && trailerState.get(item)===state &&
+    catalogKey(item)===key && state.publicKey===key;
+  const studio=studioTrailers[item.type+'/'+item.tmdbId];
+  const pending=state.publicPending=getPublicVideos(key);
+  let release,limit;
+  function showAfterWait(){
+    state.publicHold=false;
+    const wasWaiting=state.preparedVideo;
+    if(!state.lookup && !state.publicFallback && !directTrailers(item).length && !state.retried && !inlineRun){
+      state.publicFallback=true;
+      tmdbAutoTrailer(item,selected);
+    }
+    mountTrailerSlot(item);
+    if(wasWaiting && state.preparedVideo){
+      discardVideo(wasWaiting);
+      state.preparedVideo=null;
+    }
+  }
+  if(!studio?.length&&!window.KINO_TRAILERS?.[key]){
+    state.publicHold=true;
+    if(warmTrailer?.key===trailerKey(item) && warmTrailer.vid){
+      state.preparedVideo=warmTrailer.vid;
+      warmTrailer.vid=null;
+    }
+    state.publicDeadline=false;
+    state.publicFallback=false;
+    limit=setTimeout(()=>{
+      if(!valid())return;
+      state.publicDeadline=true;
+      if(!state.lookup && !activeTrailer)mountTrailerSlot(item);
+    },2800);
+    // Dejar pasar las fuentes locales si el Worker tarda o no está configurado.
+    release=setTimeout(()=>{
+      if(valid())showAfterWait();
+    },previewPaths(item).length ? 680 : 320);
+  }
+  pending.then(rows=>{
+    clearTimeout(release);
+    clearTimeout(limit);
+    if(!valid()){
+      if(state.preparedVideo)discardVideo(state.preparedVideo);
+      state.preparedVideo=null;
+      return;
+    }
+    state.publicPending=null;
+    state.publicHold=false;
+    attachPublicVideos(item,state,rows);
+    showAfterWait();
+  });
+  return !!state.publicHold;
+}
+function chooseTrailerAudio(video){
+  try{
+    const audio=Array.from(video.audioTracks||[]);
+    const prefer=audio.find(t=>/^es[-_]ES$/i.test(t.language)) || audio.find(t=>/^es$/i.test(t.language));
+    if(prefer && !prefer.enabled)prefer.enabled=true;
+  }catch{}
+}
+// Solo los navegadores sin HLS nativo cargan esta dependencia local, y solo al reproducir.
+let desktopEngine;
+function playAdaptive(run){
+  if(!desktopEngine)desktopEngine=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src=kinoResource('kino-hls.js');
+    script.onload=()=>window.Hls?.isSupported()?resolve(window.Hls):reject();
+    script.onerror=()=>reject();
+    document.head.appendChild(script);
+  }).catch(()=>{desktopEngine=null;throw Error('HLS');});
+  desktopEngine.then(Engine=>{
+    if(activeTrailer!==run)return;
+    const hls=run.hls=new Engine({maxBufferLength:18,maxMaxBufferLength:35,backBufferLength:6,
+      startLevel:-1,abrEwmaDefaultEstimate:navigator.connection?.saveData?700000:5500000,
+      enableWebVTT:false,enableCEA708Captions:false,renderTextTracksNatively:false,
+      audioPreference:{lang:'es-ES'}});
+    hls.on(Engine.Events.ERROR,(_,error)=>{
+      if(error.fatal && activeTrailer===run)trailerFailed(run,error.type===Engine.ErrorTypes.NETWORK_ERROR);
+    });
+    hls.on(Engine.Events.MANIFEST_PARSED,()=>{
+      if(activeTrailer===run)startTrailerPlayback(run);
+    });
+    hls.loadSource(run.key);
+    hls.attachMedia(run.vid);
+  }).catch(()=>{if(activeTrailer===run)trailerFailed(run);});
+}
+
+
+
 function supportedMedia(url) {
   const path=url.split(/[?#]/,1)[0];
   if (/\.m3u8$/i.test(path))return !!(mediaProbe.canPlayType('application/vnd.apple.mpegurl') ||
@@ -494,9 +669,23 @@ const moviePreviews={
     ["Video221/v4/28/ac/5e/28ac5e2f-f9b3-6388-1ea4-30e0ca543bc4/mzvf_441363603407039213.640x460.h264lc.U.p.m4v","/es/movie/hoppers/id1890647802?uo=4"],
     ["Video221/v4/f9/2a/01/f92a01e9-0333-19f0-b216-d6e946747c5b/mzvf_17191174843772804073.640x460.h264lc.U.p.m4v","/us/movie/hoppers/id1889443764?uo=4"]]
 };
+// Fichas antiguas sin identificador. Solo se elige el avance cuando coinciden
+// el año completo y el título. Nunca se escribe el ID inferido en la biblioteca.
+const legacyMoviePreview = new Map([
+  [1084244, ['Toy Story 5']],
+  [1228710, ['Star Wars: The Mandalorian and Grogu', 'Star Wars: The Mandalorian y Grogu',
+             'The Mandalorian & Grogu', 'The Mandalorian y Grogu']],
+  [109445, ['Frozen', 'Frozen: El reino del hielo', 'Frozen: Una aventura congelada']],
+  [1241982, ['Vaiana 2', 'Moana 2']],
+  [1022789, ['Del revés 2', 'Del revés 2 (Inside Out 2)', 'Inside Out 2', 'Intensa-Mente 2', 'Intensamente 2']],
+  [863, ['Toy Story 2', 'Toy Story 2: Los juguetes vuelven a la carga']]
+].flatMap(([id,names])=>names.map(name=>[moviePreviews[id][0]+'/'+movieTitleKey(name),id])));
 function previewPaths(item) {
-  if (item?.type!=='m' || !validTmdbId(item.tmdbId))return [];
-  const group=moviePreviews[item.tmdbId];
+  if (item?.type!=='m') return [];
+  let id=item.tmdbId;
+  if (!id) id=legacyMoviePreview.get(String(item.year).trim()+'/'+movieTitleKey(item.title));
+  if (!validTmdbId(id)) return [];
+  const group=moviePreviews[id];
   const year=parseInt(item.year,10);
   if (!group || (year && Math.abs(year-group[0])>1))return [];
   return group.slice(1);
@@ -519,10 +708,16 @@ function directTrailers(item) {
   if (studio.length > 1 && (navigator.connection?.saveData || /[23]g/.test(navigator.connection?.effectiveType || ''))) {
     if ([1170608,1061474,574475].includes(Number(id))) studio.reverse();
     if (Number(id) === 346698) studio.unshift(studio.pop());
+    if (Number(id) === 931285) studio.reverse();
   }
   const previews=previewPaths(item).map(([path])=>previewAddress(path));
-  const failed = trailerSession(item).failed;
-  return [...new Set([...custom, ...studio, ...previews, ...trailerUrls(item)])].filter(url => !failed.has(url) && !failedRecently(item,url) && supportedMedia(url));
+  const state=trailerSession(item);
+  const remote=state.publicKey===key ? state.publicRows||[] : [];
+  const urls=remote.map(r=>r.url);
+  // Mantener las alternativas directas locales al final. No persistir estas URL en la ficha.
+  const choices=[...custom,...urls,...studio,...previews,...trailerUrls(item)];
+  return [...new Set(choices)].filter(url=>!state.failed.has(url) && !failedRecently(item,url) &&
+    (supportedMedia(url) || (canLoadHLS && urls.includes(url) && /\.m3u8(?:[?#]|$)/i.test(url))));
 }
 
 function trailerVideo(url, preload) {
@@ -537,14 +732,15 @@ function trailerVideo(url, preload) {
   vid.setAttribute('disableremoteplayback', '');
   vid.preload = preload;
   vid.controls=false;
-  vid.src = url;
+  if(!nativeHLS && /\.m3u8(?:[?#]|$)/i.test(url))vid.dataset.adaptive='1';
+  else vid.src = url;
   return vid;
 }
 
 function discardVideo(vid) {
   if (!vid) return;
   vid.onloadedmetadata = vid.onresize = vid.onerror = vid.onloadeddata = vid.onplaying = vid.onclick = vid.onkeydown = null;
-  vid.ontouchstart = vid.ontouchend = null;
+  vid.ontouchstart = vid.ontouchend = vid.onprogress = null;
   vid.pause();
   vid.remove();
   vid.removeAttribute('src');
@@ -557,6 +753,7 @@ function stopTrailer() {
   if (run) {
     clearTimeout(run.timer);
     delete run.host.dataset.ready;
+    run.hls?.destroy();
     discardVideo(run.vid);
     trailerControl(null);
   }
@@ -628,8 +825,13 @@ function startTrailerPlayback(run) {
   if (vid.readyState<2 && run.blocked)run.watchStart?.();
   syncNativeControl(run,false);
   vid.play().then(() => syncNativeControl(run)).catch(err => {
-    if (run !== activeTrailer || run.attempt !== attempt || err.name === 'AbortError') return;
-    if (err.name === 'NotSupportedError') return trailerFailed(run);
+    if (run !== activeTrailer || run.attempt !== attempt) return;
+    if (err.name === 'AbortError') {
+      // WebKit puede interrumpir play() al mover un vídeo precargado a la ficha.
+      if (vid.paused && run.host.isConnected) syncNativeControl(run,true);
+      return;
+    }
+    if (err.name === 'NotSupportedError') return trailerFailed(run,vid.error?.code===2);
     if (!vid.muted) {
       state.muted = vid.muted = true;
       return startTrailerPlayback(run);
@@ -639,10 +841,23 @@ function startTrailerPlayback(run) {
 }
 
 
-function trailerFailed(run) {
+function trailerFailed(run,temporary=false) {
   if (run !== activeTrailer || ed !== run.item) return;
-  run.state.failed.add(run.key);
-  forgetBadSource(run.item,run.key);
+  const {state,key,item}=run;
+  if (temporary && run.linked && !state.restart?.has(key) && navigator.onLine!==false) {
+    // Solo una reconexión por URL y ficha. Desechar también el elemento de vídeo.
+    (state.restart ||= new Set()).add(key);
+    state.choice=key;
+    stopTrailer();
+    mountTrailerSlot(item);
+    return;
+  }
+  state.failed.add(key);
+  // Un corte de red no debe impedir el siguiente intento al reabrir la ficha.
+  if (!temporary && !run.linked) forgetBadSource(item,key);
+  if (run.publicSource && !temporary) {
+    publicVideos.delete(catalogKey(item));
+  }
   run.state.choice = '';
   stopTrailer();
   if (!directTrailers(ed).length && !run.state.retried && !run.state.lookup) {
@@ -696,40 +911,44 @@ function bindTrailer(run) {
     disableNativeCaptions(vid);
     trailerRatio($('#m .cvr'),vid.videoWidth,vid.videoHeight);
   };
-  vid.onloadedmetadata = vid.onresize = adapt;
+  vid.onloadedmetadata = () => {chooseTrailerAudio(vid);adapt();};
+  vid.onresize = adapt;
   if (vid.readyState >= 1) adapt();
   vid.onloadeddata = ready;
   vid.onplaying = () => {
     ready();
     syncNativeControl(run,false);
   };
-  vid.onerror = () => { if (vid.error) trailerFailed(run); };
+  vid.onerror = () => { if (vid.error) trailerFailed(run,vid.error.code===2); };
   vid.muted = state.muted;
   if (vid.readyState >= 2) ready();
   else {
-    // Si ni siquiera llegan los metadatos, probar otra fuente. Dar tiempo
-    // al búfer cuando sí hay progreso, sobre todo con ahorro de datos.
     const limited=navigator.connection?.saveData || /2g/.test(navigator.connection?.effectiveType || '');
+    const timeout=limited?7000:run.linked?6000:3600;
+    let start,progress;
+    vid.onprogress=()=>{progress=performance.now();};
     const check=()=>{
-      if(run!==activeTrailer)return;
+      if(run!==activeTrailer || run.blocked)return;
       if(vid.readyState>=2)return ready();
+      // iOS puede suspender el vídeo al apagar la pantalla o cambiar de app.
+      if(document.hidden)return run.watchStart();
       const elapsed=performance.now()-start;
+      const moving=performance.now()-progress<2500;
       const next=directTrailers(item).length>1 || inlineChoices(item).some(c=>!c.clip);
-      if((next && !vid.readyState) || elapsed>=8500)return trailerFailed(run);
-      run.timer=setTimeout(check,Math.max(300,9000-elapsed));
+      if (elapsed>=14000 || (!moving && ((next && !vid.readyState) || elapsed>=8500))) {
+        return trailerFailed(run,true);
+      }
+      run.timer=setTimeout(check,1000);
     };
-    let start;
     run.watchStart=()=>{
       clearTimeout(run.timer);
-      start=performance.now();
-      // Evitar que una respuesta lenta de la tienda descarte un vídeo
-      // confirmado antes de recibir siquiera los metadatos.
-      const linked=previewPaths(item).some(([path])=>previewAddress(path)===run.key);
-      run.timer=setTimeout(check,limited?7000:linked?6000:3600);
+      start=progress=performance.now();
+      run.timer=setTimeout(check,timeout);
     };
     run.watchStart();
   }
-  startTrailerPlayback(run);
+  if(vid.dataset.adaptive)playAdaptive(run);
+  else startTrailerPlayback(run);
 }
 
 // Solo se prepara un elemento. El mismo vídeo pasa de la tarjeta a la ficha.
@@ -746,7 +965,7 @@ function clearTrailerWarmup() {
 
 function allowWarmup() {
   if (typeof isDemo!=='undefined' && isDemo)return false;
-  return !ed && curUser && ownTab() && !document.hidden && !$('#kx') && navigator.onLine &&
+  return !window.kinoLaunch && !ed && curUser && ownTab() && !document.hidden && !$('#kx') && navigator.onLine &&
     !navigator.connection?.saveData && !/2g/.test(navigator.connection?.effectiveType || '');
 }
 
@@ -778,6 +997,16 @@ function prewarmTrailer(id,intent=true,touch=false) {
   }
   const warm=warmTrailer;
   warm.intent ||= intent;
+  if(intent && !warm.publicTask && catalogKey(item)){
+    const ref=catalogKey(item);
+    warm.publicTask=getPublicVideos(ref).then(rows=>{
+      if(warm!==warmTrailer || !allowWarmup() || catalogKey(warm.item)!==ref)return;
+      const state=trailerSession(warm.item);
+      state.publicKey=ref;
+      attachPublicVideos(warm.item,state,rows);
+      // Preparar referencias solamente. El navegador no descarga la lista ni el vídeo aquí.
+    });
+  }
   if (warm.vid && !warm.vid.error) {
     if (intent)warm.vid.preload='auto';
     return;
@@ -785,7 +1014,7 @@ function prewarmTrailer(id,intent=true,touch=false) {
   const prepare=()=>{
     if (warm!==warmTrailer || !allowWarmup())return;
     if (warm.vid?.error) {
-      if(navigator.onLine && warm.vid.error.code===4)forgetBadSource(warm.item,warm.vid.src);
+      // Un fallo de precarga en segundo plano no invalida el intento visible.
       discardVideo(warm.vid);
       warm.vid=null;
     }
@@ -793,7 +1022,9 @@ function prewarmTrailer(id,intent=true,touch=false) {
     const source=availableTrailer(item);
     if(source)applyTrailers(warm.item,source);
     const url=directTrailers(warm.item)[0];
-    if(!url)return;
+    if(!url || /\.m3u8(?:[?#]|$)/i.test(url) ||
+       (kinoVideoBase && catalogKey(item) && previewPaths(item).length && !studioTrailers[item.type+'/'+item.tmdbId] &&
+        !knownVideos(catalogKey(item))))return;
     warm.vid=trailerVideo(url,warm.intent?'auto':'metadata');
     warm.vid.onloadeddata=()=>{if(warm.vid)warm.vid.preload='metadata';};
   };
@@ -846,6 +1077,7 @@ function scheduleTrailerWarmup() {
 }
 
 window.addEventListener('scroll', scheduleTrailerWarmup, { passive: true });
+window.addEventListener('kino:opened',scheduleTrailerWarmup,{once:true});
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) clearTrailerWarmup();
   else scheduleTrailerWarmup();
@@ -971,6 +1203,7 @@ function disneyEdition(item) {
   return entry && (!year || Math.abs(year-entry.year)<=1) ? entry : null;
 }
 
+const additionalStoreIds={"1325734":1894322862,"1273221":1896778146,"1290821":1887719240,"83533":1886831919,"615656":1698279887,"889737":1765330069,"753342":1720014471,"696506":1792699025,"257088":1061908431,"10466":596985600,"78":594314564,"8461":601619831,"680493":1891969060,"467244":1725669686,"1317288":1858074797,"829":208600546,"510":278291787,"14537":895968268,"149":1808717064,"10234":525935270};
 function movieStoreIds(item) {
   if(item.type!=='m')return [];
   const edition=disneyEdition(item);
@@ -978,6 +1211,7 @@ function movieStoreIds(item) {
   if(edition && !keys)return edition.ids;
   const ids=Array.isArray(keys)?keys.filter(id=>Number.isSafeInteger(id) && id>0):[];
   if(edition)return [...new Set([...edition.ids,...ids])].filter(id=>id!==942711805);
+  if(additionalStoreIds[item.tmdbId])ids.unshift(additionalStoreIds[item.tmdbId]);
   const known=recentMovie(item);
   return known ? [...new Set([known.id,...ids])] : ids;
 }
@@ -1484,12 +1718,38 @@ function showInlineChoice(item, host, cvr, options) {
     mountTrailerSlot(item);
   };
   if (!choice) {
-    if (state.tried?.size && !state.lookup) {
+    if ((state.tried?.size || state.failed.size) && !state.lookup) {
       trailerNote(cvr, 'No se pudo reproducir el vídeo.', 'Reintentar', () => {
-        state.tried.clear();
+        if (item!==ed || !host.isConnected || activeTrailer || inlineRun) return;
+        for (const url of state.failed) badSources.delete(trailerKey(item)+'\n'+url);
+        state.failed.clear();
+        state.restart?.clear();
+        state.tried?.clear();
         state.unavailable?.clear();
+        state.retried=false;
+        state.youtubeRetry='';
+        state.publicKey='';
+        state.publicRows=[];
+        state.publicDeadline=false;
+        publicVideos.delete(catalogKey(item));
+        tmdbAutoTrailer(item);
         start();
       });
+      // Solo tras fallar el marco incrustado. El usuario decide si abre
+      // el reproductor oficial en una hoja nativa dentro de la aplicación.
+      if (state.youtubeRetry && trailerMode()!=='direct') {
+        const link=document.createElement('a');
+        if(window.kinoIOS && (state.unavailable?.has('YouTube'))) {
+          link.href='kino://app/youtube/'+state.youtubeRetry;
+          link.textContent='Ver en Kino';
+        }else{
+          link.href='https://www.youtube.com/watch?v='+state.youtubeRetry;
+          link.rel='noopener noreferrer';
+          if(!window.kinoIOS)link.target='_blank';
+          link.textContent='Abrir en YouTube';
+        }
+        $('#tr-note')?.append(link);
+      }
     }
     return;
   }
@@ -1567,18 +1827,24 @@ async function startInlineTrailer(item, host, cvr, choice) {
   const failed = wholeSite => {
     if (!valid()) return;
     (state.tried ||= new Set()).add(site + '/' + key);
-    if (wholeSite) (state.unavailable ||= new Set()).add(site);
+    if (youtube && !choice.clip) state.youtubeRetry ||= key;
+    if (wholeSite) {
+      (state.unavailable ||= new Set()).add(site);
+      if (youtube && !choice.clip) state.youtubeRetry=key;
+    }
     stopInlineTrailer();
     mountTrailerSlot(item);
   };
   const display = (muted, blocked = false) => {
     if (!valid()) return;
+    if(blocked)clearTimeout(run.timer);
     state.muted = run.muted = !!muted;
     trailerControl(blocked ? 'play' : muted ? 'off' : 'on', () => {
       if (!valid() || !run.player) return;
       const next = blocked ? false : !muted;
       clearTimeout(run.retry);
       run.retried = false;
+      if(blocked && !run.started)run.timer=setTimeout(checkPlayback,12000);
       if (youtube) {
         next ? run.player.mute() : run.player.unMute();
         if (!next) run.player.playVideo();
@@ -1631,7 +1897,9 @@ async function startInlineTrailer(item, host, cvr, choice) {
   if (youtube) {
     params.set('rel','0');
     params.set('enablejsapi','1');
-    params.set('origin',location.origin);
+    if (location.protocol==='kino:' && window.kinoIOS?.appID) {
+      params.set('origin','https://'+window.kinoIOS.appID);
+    } else if (/^https?:$/.test(location.protocol)) params.set('origin',location.origin);
     // Nunca se fuerza la carga de subtítulos con cc_load_policy=1.
     params.set('cc_load_policy','0');
     if (state.muted) params.set('mute','1');
@@ -1645,7 +1913,13 @@ async function startInlineTrailer(item, host, cvr, choice) {
   frame.src = (youtube ? 'https://www.youtube-nocookie.com/embed/' : 'https://player.vimeo.com/video/') + key + '?' + params;
   frame.onerror = () => failed(false);
   host.append(frame);
-  run.timer = setTimeout(() => failed(true),12000);
+  // La carga del iframe no es una reproducción. Si se queda en búfer probar otro avance.
+  const checkPlayback=()=>{
+    if(!valid() || run.started)return;
+    if(document.hidden){run.timer=setTimeout(checkPlayback,2000);return;}
+    failed(!run.ready);
+  };
+  run.timer = setTimeout(checkPlayback,12000);
   try {
     const Player = await playerLibrary(site);
     if (!valid()) return;
@@ -1653,7 +1927,7 @@ async function startInlineTrailer(item, host, cvr, choice) {
       run.player = new Player(frame, { events: {
         onReady: ({target:p}) => {
           if (!valid()) return;
-          clearTimeout(run.timer);
+          run.ready=true;
           disableYouTubeCaptions(p);
           if (run.muted) p.mute();
           else if (p.isMuted?.()) p.unMute();
@@ -1670,22 +1944,23 @@ async function startInlineTrailer(item, host, cvr, choice) {
         onStateChange: ({target:p,data}) => {
           if (!valid() || data !== 1) return;
           clearTimeout(run.retry);
+          clearTimeout(run.timer);
           run.started = true;
           disableYouTubeCaptions(p);
           display(p.isMuted?.() ?? run.muted);
         },
         onAutoplayBlocked: event => retryMuted(event.target),
-        onError: event => failed(event.data === 153)
+        onError: event => failed(Number(event.data) === 153)
       }});
     } else {
       const player = run.player = new Player(frame);
-      player.on('playing', () => { if (valid()) run.started = true; });
+      player.on('playing', () => { if (valid()){clearTimeout(run.timer);run.started=true;} });
       player.on('error', e => {
         if (e?.name !== 'NotAllowedError' && (!e?.method || ['play','loadVideo'].includes(e.method))) failed(false);
       });
       await player.ready();
       if (!valid()) return;
-      clearTimeout(run.timer);
+      run.ready=true;
       display(run.muted);
       player.disableTextTrack?.().catch(()=>{});
       player.on('texttrackchange', track => {
@@ -1719,11 +1994,12 @@ function populateTrailerSlot(item) {
   const current = activeTrailer?.state === state && list.includes(activeTrailer.key);
   const key = list.includes(state.choice) ? state.choice : current ? activeTrailer.key : list[0];
   if (activeTrailer && (!current || activeTrailer.key !== key)) parkTrailerHost();
-  const hold = state.lookup && !state.allowInline && !state.requested;
+  if(state.publicHold && !current)return;
+  const hold = ((state.lookup && !state.allowInline) || (state.publicPending && !state.publicDeadline)) && !state.requested;
   const options = !key && !hold ? inlineChoices(item) : [];
   const image = /^\/[\w.-]+$/.test(item.trBackdrop || '') ?
     'https://image.tmdb.org/t/p/w780' + item.trBackdrop : '';
-  if (!key && !options.length && !image && !state.tried?.size && !state.lookup) {
+  if (!key && !options.length && !image && !state.tried?.size && !state.failed.size && !state.lookup) {
     $('#trw-host')?.remove();
     $('#tr-note')?.remove();
     return;
@@ -1757,7 +2033,11 @@ function populateTrailerSlot(item) {
     return;
   }
   let vid;
-  if (warmTrailer?.vid?.src === key && !warmTrailer.vid.error) {
+  if(state.preparedVideo?.src===key && !state.preparedVideo.error){
+    vid=state.preparedVideo;
+    state.preparedVideo=null;
+    vid.preload='auto';
+  } else if (warmTrailer?.vid?.src === key && !warmTrailer.vid.error) {
     vid = warmTrailer.vid;
     warmTrailer.vid = null;
     vid.preload = 'auto';
@@ -1770,7 +2050,8 @@ function populateTrailerSlot(item) {
   // la disponibilidad de las plataformas ni guardar la película por duplicado.
   const source=previewPaths(item).find(([path])=>previewAddress(path)===key);
   if (source) item.trStoreLinks={...item.trStoreLinks,[key]:'https://itunes.apple.com'+source[1]};
-  const run = activeTrailer = { item, state, host, key, vid };
+  const publicSource=state.publicRows?.find(x=>x.url===key);
+  const run = activeTrailer = { item, state, host, key, vid, linked:!!source, publicSource };
   bindTrailer(run);
 }
 
