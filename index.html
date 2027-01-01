@@ -3,10 +3,12 @@
 <head>
   <meta charset="utf-8">
   <title>Kino</title>
+  <link rel="preload" href="styles.css?v=4" as="style">
+  <link rel="preconnect" href="https://image.tmdb.org">
   <meta name="kino-trailers-base" content="https://kino-trailers.b25f5j6svy.workers.dev">
   <script>
     // Al publicar cambios, actualiza la versión aquí para renovar los recursos.
-    const kinoVersion='97.4';
+    const kinoVersion='97.5';
     const kinoStamp=new URL(location.href).searchParams.get('kino_refresh');
     function kinoResource(file) {
       return file+'?v='+kinoVersion+(kinoStamp?'&r='+encodeURIComponent(kinoStamp):'');
@@ -32,24 +34,26 @@
   <link rel="apple-touch-icon" href="assets/icon-180.png">
   <meta name="theme-color" content="#f5f5f6" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="styles.css?v=4">
   <script>
+    const baseStyles=document.createElement('link');
+    baseStyles.rel='stylesheet';
+    baseStyles.href='styles.css?v=4';
     const kinoStyles=document.createElement('link');
     kinoStyles.rel='stylesheet';
     kinoStyles.href=kinoResource('kino.css');
-    const stylesReady=new Promise(resolve=>{
-      kinoStyles.onload=()=>resolve(true);
-      kinoStyles.onerror=()=>resolve(false);
-    });
-    document.head.appendChild(kinoStyles);
+    const stylesReady=Promise.all([baseStyles,kinoStyles].map(link=>new Promise(resolve=>{
+      link.onload=()=>resolve(true);
+      link.onerror=()=>resolve(false);
+      document.head.appendChild(link);
+    }))).then(results=>results.every(Boolean));
   </script>
 </head>
 <body>
   <header id="h" style="display:none">
     <div id="h-top">
       <button type="button" class="lgw" id="lg" aria-label="Kino, ir al inicio" onclick="home()">
-        <img class="lg k" alt="" src="assets/logo-dark.png">
-        <img class="lg w" alt="" src="assets/logo-light.png">
+        <img class="lg k" alt="" width="768" height="432" decoding="async" src="kino-dark.webp" onerror="this.onerror=null;this.src='assets/logo-dark.png'">
+        <img class="lg w" alt="" width="768" height="432" decoding="async" src="kino-light.webp" onerror="this.onerror=null;this.src='assets/logo-light.png'">
       </button>
       <button type="button" id="u-pill" class="u-pill" aria-label="Abrir perfil" onclick="openAccountTab()"></button>
     </div>
@@ -97,7 +101,13 @@
         url.searchParams.set('kino_refresh', Date.now());
         location.replace(url.href);
       };
-      setTimeout(offerRetry, 10000);
+      const bootLimit=setTimeout(offerRetry,10000);
+      // Renovar la caché en paralelo a la sesión sin esperar a la red de Supabase.
+      if('serviceWorker' in navigator){
+        addEventListener('load',()=>{
+          navigator.serviceWorker.register('sw.js?v='+kinoVersion,{updateViaCache:'none'}).catch(()=>{});
+        },{once:true});
+      }
       // Descarga en paralelo, ejecución en orden y arranque tras cargar todos los archivos.
       const scripts=kinoScripts.map(name=>new Promise((resolve,reject)=>{
         const script=document.createElement('script');
@@ -109,7 +119,7 @@
       }));
       Promise.all([stylesReady,...scripts]).then(([styled])=>{
         if (!styled) return offerRetry();
-        return startKino();
+        return startKino().then(()=>clearTimeout(bootLimit));
       }).catch(offerRetry);
     })();
   </script>
