@@ -230,31 +230,255 @@ function knownVideos(key){
   if(found?.until>Date.now())return found.rows;
   if(found)publicVideos.delete(key);
 }
+// Referencias públicas de Apple TV ya comprobadas en el catálogo del Worker.
+// Guardamos los identificadores, la resolución y la página pública. No hay segmentos ni claves.
+const directIndex={
+  "movie/696506":["/es/movie/mickey-17/umc.cmc.4sy8d2jaavdrnbbyh56dao7nf","cc=ES&a=1792699025&id=998363104&l=es-ES&aec=HD",1920,1036,"es-ES",0,0],
+  "movie/889737":["/es/movie/joker-folie-a-deux/umc.cmc.22cryc7ylk2o3bd7jz8hhttbp","cc=ES&a=1765330069&id=904515866&l=es-ES&aec=HD",1920,1008,"es-ES",0,0],
+  "movie/615656":["/es/movie/megalodon-2-la-fosa/umc.cmc.6zpoy25mtti4ykhr1sq8p26o3","cc=ES&a=1698279887&id=606086445&l=es-ES&aec=HD",1920,802,"es-ES",0,0],
+  "movie/10020":["/es/movie/la-bella-y-la-bestia/umc.cmc.4m0m5cwqgetm1xtoyncr9m7d4","cc=ES&a=402475819&id=48629140&l=es-ES&aec=HD",1920,1080,"es-ES",0,0],
+  "movie/1003596":["/us/movie/avengers-doomsday/umc.cmc.70ebylrgczn3z1iuv866gu8te","cc=US&svcId=tvs.vds.1354396&a=6794416017&isExternal=true&brandId=tvs.sbd.1000634&id=1462952459&l=en-US&aec=HD",1920,810,"en",0,1],
+  "movie/10138":["/es/movie/iron-man-2/umc.cmc.1y2bgb9s3j4an0b1bra6ekv3s","cc=ES&a=774364233&id=43676260&l=es-ES&aec=HD",1916,812,"es-ES",0,0],
+  "movie/10144":["/es/movie/la-sirenita/umc.cmc.44zn5mij4tcnfk95hxexjm5x8","cc=ES&a=686390442&id=48070157&l=es-ES&aec=HD",1916,1076,"es-ES",0,0],
+  "movie/10193":["/es/movie/toy-story-3/umc.cmc.5eyei47zjeao0u3wdwn5lv93c","cc=ES&a=403689230&id=48628609&l=es-ES&aec=HD",1912,1072,"es-ES",0,0],
+  "movie/10198":["/es/movie/tiana-y-el-sapo/umc.cmc.3xn63ajjx99xf0wjde2y6sd7q","cc=ES&a=398417672&id=48633961&l=es-ES&aec=HD",1920,1080,"es-ES",0,0],
+  "movie/1022787":["/us/movie/elio/umc.cmc.2pwi96m6gp3ir1vvusjzyc0p4","cc=US&a=1829021601&id=1158531820&l=en-US&aec=HD",1920,802,"en",0,0],
+  "movie/1022789":["/es/movie/del-reves-2/umc.cmc.1i9m3zsyxnwssydez7vjeax6l","cc=ES&a=1760145675&id=891641284&l=es-ES&aec=HD",1920,802,"es-ES",0,0],
+  "movie/1022796":["/es/movie/wish-el-poder-de-los-deseos/umc.cmc.2ym9dda8exfouyv59cmmfxzuy","cc=ES&a=1725249823&id=740110456&l=es-ES&aec=HD",1920,752,"es-ES",1,0],
+  "movie/10234":["/gb/movie/funny-games/umc.cmc.316xg0j226s8wkz4v7knhztrd","cc=GB&a=525935270&id=1152144914&l=en-GB&aec=HD",1914,1032,"und",0,0],
+  "movie/102651":["/es/movie/malefica/umc.cmc.20rj042a7i2msdwww1c80pxoz","cc=ES&a=876761326&id=44595464&l=es-ES&aec=HD",1904,792,"es-ES",0,0],
+  "movie/102899":["/es/movie/ant-man/umc.cmc.5v0c1mtw53zkyw8a0hf8xglwm","cc=ES&a=1012791308&id=44182975&l=es-ES&aec=HD",1916,1032,"es-ES",0,0],
+  "movie/10340":["/es/movie/la-dama-y-el-vagabundo/umc.cmc.1zb2nq3r3yjbysv69c7nc2sue","cc=ES&a=484815304&id=48528107&l=es-ES&aec=HD",1916,1076,"es-ES",0,0],
+  "movie/10466":["/us/movie/the-money-pit/umc.cmc.51kqbnv0825dreo9749yh8vrz","cc=US&a=772733884&id=43675776&l=en-US&aec=HD",1916,1036,"en-US",0,0],
+  "movie/10545":["/es/movie/el-jorobado-de-notre-dame/umc.cmc.156bnrnzdegdl4ysr8y5ovse3","cc=ES&a=574958508&id=48340262&l=es-ES&aec=HD",1912,1032,"es-ES",0,0],
+  "movie/10674":["/es/movie/mulan/umc.cmc.77brsbjadcf6s3i7g8cc6az36","cc=ES&a=472589778&id=180123884&l=es-ES&aec=HD",1912,1030,"es-ES",0,0],
+  "movie/10693":["/es/movie/peter-pan/umc.cmc.6hxeen2bwkehiwgwprcaxgf7l","cc=ES&a=580575127&id=48327180&l=es-ES&aec=HD",1436,1076,"es-ES",0,0],
+  "movie/1084242":["/es/movie/zootropolis-2/umc.cmc.6qp1q2seteiudk0w59ao7hk5t","cc=ES&a=1867765945&id=1248710912&l=es-ES&aec=HD",1920,800,"es-ES",0,0],
+  "movie/1084244":["/es/movie/toy-story-5/umc.cmc.1kglq78ta10an5gbdv55t7myw","cc=ES&a=6795511180&id=1460924569&l=es-ES&aec=HD",1920,1036,"es-ES",0,0],
+  "movie/10882":["/es/movie/la-bella-durmiente/umc.cmc.3ri98xki588ft79xbfgn3yrhh","cc=ES&a=903970828&id=44562353&l=es-ES&aec=HD",1916,748,"es-ES",1,0],
+  "movie/1089":["/us/movie/point-break/umc.cmc.xmw67i1eh8yv86pkhougfr33","cc=US&a=1691619399&id=588277094&l=en-US&aec=HD",1912,804,"en-US",0,0],
+  "movie/10898":["/es/movie/la-sirenita-2-regreso-al-mar/umc.cmc.3p5rb77jxhe5vzu7dbc0u3020","cc=ES&a=702631604&id=48042223&l=es-ES&aec=HD",1908,1072,"es-ES",0,0],
+  "movie/109445":["/es/movie/frozen-el-reino-del-hielo/umc.cmc.4b17gber8k76h90rzlulvrbcl","cc=ES&a=942711805&id=44343726&l=es-ES&aec=HD",1916,852,"es-ES",0,0],
+  "movie/10957":["/es/movie/taron-y-el-caldero-magico/umc.cmc.mz205l2skxm0u1j2zs9j1yse","cc=ES&a=350571369&id=1197281057&l=es-ES&aec=HD",3840,2160,"und",0,0],
+  "movie/11":["/es/movie/star-wars-una-nueva-esperanza/umc.cmc.2o65qvudvwq1l1rqjlbyfszwn","cc=ES&a=978965566&id=44270509&l=es-ES&aec=HD",1912,812,"es-ES",0,0],
+  "movie/11224":["/es/movie/la-cenicienta/umc.cmc.79wcks09an35qbglv7i1imbmc","cc=ES&a=552218265&id=42267305&l=es-ES&aec=HD",1452,1076,"es-ES",0,0],
+  "movie/11360":["/es/movie/dumbo/umc.cmc.5l5te302410nyy0se0qlbc6m4","cc=ES&a=611730138&id=48223867&l=es-ES&aec=HD",1430,1072,"es-ES",0,0],
+  "movie/118340":["/es/movie/guardianes-de-la-galaxia/umc.cmc.71igdwen6ko2dlhwaw12vbdh","cc=ES&a=900226030&id=44568797&l=es-ES&aec=HD",1916,796,"es-ES",0,0],
+  "movie/11886":["/es/movie/robin-hood/umc.cmc.2f3jb9jb6cmlj6n7nhrgrqwc7","cc=ES&a=464040608&id=55598752&l=es-ES&aec=HD",1878,1072,"es-ES",0,0],
+  "movie/12":["/es/movie/buscando-a-nemo/umc.cmc.6mbogy74hds0btkz7rj83hzhq","cc=ES&a=397690229&id=42249225&l=es-ES&aec=HD",1920,1080,"es-ES",0,0],
+  "movie/12092":["/es/movie/alicia-en-el-pais-de-las-maravillas/umc.cmc.60xt9qc8qcbh9vooo01ln8jtz","cc=ES&a=419264753&id=48620009&l=es-ES&aec=HD",1422,1080,"es-ES",0,0],
+  "movie/12230":["/es/movie/101-dalmatas/umc.cmc.66qyx82pfnj2gf092d2ehrrqk","cc=ES&a=556314119&id=42287850&l=es-ES&aec=HD",1432,1072,"es-ES",0,0],
+  "movie/1228710":["/es/movie/star-wars-the-mandalorian-and-grogu/umc.cmc.31m58rsmdk9f165zgt7vawkxk","cc=ES&a=6784284383&id=1422811992&l=es-ES&aec=HD",1920,802,"es-ES",0,0],
+  "movie/1241982":["/es/movie/vaiana-2/umc.cmc.6a0vv8bp0aa4fij9rn6fak8lt","cc=ES&a=1790686239&id=982148587&l=es-ES&aec=HD",1920,958,"es-ES",0,0],
+  "movie/1273221":["/es/movie/scary-movie/umc.cmc.2azf6utmnr12puijx4cgb9msz","cc=ES&a=1896778146&id=1404492449&l=es-ES&aec=HD",1914,798,"es-ES",0,0],
+  "movie/1286656":["/us/movie/i-play-rocky/umc.cmc.1dh4ec9fzf2c4eny88xwhq29i","cc=US&a=6828031084&id=1539648732&l=en-US&aec=HD",1916,954,"en-US",0,0],
+  "movie/1290821":["/es/movie/shelter-el-protector/umc.cmc.3rzdwa40sl1nan40g9loyd4c3","cc=ES&a=1887719240&id=1530161325&l=es-ES&aec=HD",1920,804,"es-ES",0,0],
+  "movie/1317288":["/us/movie/marty-supreme/umc.cmc.2dzsje8605ufrvacjnxcr0gak","cc=US&a=1858074797&id=1241902873&l=en-US&aec=HD",3836,1600,"en-US",0,0],
+  "movie/1325734":["/es/movie/el-drama/umc.cmc.800hz5l60pxczajvkkkdrttx","cc=ES&a=1894322862&id=1456138625&l=es-ES&aec=HD",1920,1036,"es-ES",0,0],
+  "movie/1327819":["/es/movie/hoppers/umc.cmc.3134whtbg7mm804sgls7iosi3","cc=ES&a=1890647802&id=1321432501&l=es-ES&aec=HD",1920,1038,"es-ES",0,0],
+  "movie/140607":["/es/movie/star-wars-el-despertar-de-la-fuerza/umc.cmc.61i3yveu7xby4chfkqved19ka","cc=ES&a=1064334572&id=48799573&l=es-ES&aec=HD",1916,796,"es-ES",0,0],
+  "movie/14160":["/es/movie/up/umc.cmc.7hyl1e1p1ihe8aiij3fzjwwyc","cc=ES&a=392166920&id=48639486&l=es-ES&aec=HD",1920,1080,"es-ES",0,0],
+  "movie/14537":["/us/movie/harakiri/umc.cmc.dm5rxaoii0bot86ft54y4xvk","cc=US&a=895968268&id=43490166&l=en-US&aec=HD",1916,818,"ja-JP",0,0],
+  "movie/149":["/us/movie/akira/umc.cmc.1qw1vvytz94vebdipefc4y3ey","cc=US&a=1808717064&id=1201564808&l=en-US&aec=HD",1916,1076,"ja-JP",1,0],
+  "movie/150540":["/es/movie/del-reves/umc.cmc.e8rnwzv7klnnt9d5gq9m45nv","cc=ES&a=1015128362&id=44184453&l=es-ES&aec=HD",1916,1076,"es-ES",0,0],
+  "movie/150689":["/es/movie/cenicienta/umc.cmc.2s4e3wlxcqs4eaeyy1zl4xoly","cc=ES&a=971358402&id=44289757&l=es-ES&aec=HD",1916,796,"es-ES",0,0],
+  "movie/166426":["/es/movie/piratas-del-caribe-la-venganza-de-salazar/umc.cmc.37lq5ervii5a58xc47u2j304w","cc=ES&a=1234761223&id=45662045&l=es-ES&aec=HD",1920,804,"es-ES",0,0],
+  "movie/1726":["/es/movie/iron-man/umc.cmc.219lnb4s678o8roez3o905h7r","cc=ES&a=389903124&id=48642601&l=es-ES&aec=HD",1916,812,"es-ES",0,0],
+  "movie/1771":["/es/movie/capitan-america-el-primer-vengador/umc.cmc.621ts42h8b35wrzkmdlqiozsw","cc=ES&a=775713996&id=43675469&l=es-ES&aec=HD",1916,812,"es-ES",0,0],
+  "movie/177572":["/es/movie/big-hero-6/umc.cmc.3x3ioa5prp4cjp9nnccadzdrx","cc=ES&a=932589457&id=44363004&l=es-ES&aec=HD",1916,800,"es-ES",0,0],
+  "movie/181808":["/es/movie/star-wars-los-ultimos-jedi/umc.cmc.7f19yhpg0i8vk8of1ydhs7g1v","cc=ES&a=1316742816&id=49918725&l=es-ES&aec=HD",1920,804,"es-ES",0,0],
+  "movie/181812":["/es/movie/star-wars-el-ascenso-de-skywalker/umc.cmc.71hlilqgd8utz8c4nlpl6ol7m","cc=ES&a=1490521180&id=776774047&l=es-ES&aec=HD",1920,804,"es-ES",0,0],
+  "movie/1891":["/es/movie/star-wars-el-imperio-contraataca/umc.cmc.3vabzkcmuoxxm3r3ng9q4rgh9","cc=ES&a=975948289&id=63323274&l=es-ES&aec=HD",1916,812,"es-ES",0,0],
+  "movie/1892":["/es/movie/star-wars-el-retorno-del-jedi/umc.cmc.3ggalukb7xb5pf1gfgdlwkcx","cc=ES&a=976106311&id=44270092&l=es-ES&aec=HD",1916,812,"es-ES",0,0],
+  "movie/1893":["/es/movie/star-wars-la-amenaza-fantasma/umc.cmc.1x8mput5lh4l0u6vue0hbmhs3","cc=ES&a=975117786&id=63017929&l=es-ES&aec=HD",1912,812,"es-ES",0,0],
+  "movie/1894":["/es/movie/star-wars-el-ataque-de-los-clones/umc.cmc.27tj6w4r4fpeziazh0cyza2bq","cc=ES&a=975771602&id=63018154&l=es-ES&aec=HD",1892,812,"es-ES",0,0],
+  "movie/1895":["/es/movie/star-wars-episodio-iii---la-venganza-de-los-sith/umc.cmc.5nolvqgurfe17eln52s0b7j6j","cc=ES&a=975924314&id=44271909&l=es-ES&aec=HD",1912,812,"es-ES",0,0],
+  "movie/20526":["/es/movie/tron-legacy/umc.cmc.7c2xmkse0zwi22uyxkm2shm73","cc=ES&a=423520907&id=48617061&l=es-ES&aec=HD",1920,796,"es-ES",0,0],
+  "movie/2062":["/es/movie/ratatouille/umc.cmc.2i8p6l6cpu6zxmcpqao7bs147","cc=ES&a=469344102&id=1135883209&l=es-ES&aec=HD",3840,1606,"es-ES",0,0],
+  "movie/22":["/es/movie/piratas-del-caribe-la-maldicion-de-la-perla-negra/umc.cmc.1wsvf8g54wi5yhum7spxmh470","cc=ES&a=398159503&id=48634558&l=es-ES&aec=HD",1920,1080,"es-ES",0,0],
+  "movie/241259":["/es/movie/alicia-a-traves-del-espejo/umc.cmc.4nyifvx14a7zp0m7mmd95u6fz","cc=ES&a=1113068581&id=44056339&l=es-ES&aec=HD",1920,1038,"es-ES",0,0],
+  "movie/24428":["/es/movie/los-vengadores/umc.cmc.7i757ymuvffa02onn3uva0emx","cc=ES&a=543024443&id=42265580&l=es-ES&aec=HD",1916,1032,"es-ES",0,0],
+  "movie/257088":["/es/movie/point-break-sin-limites/umc.cmc.671sfl395o2jfj78wrc21j4pk","cc=ES&a=1061908431&id=48797708&l=es-ES&aec=HD",1914,796,"es-ES",0,0],
+  "movie/260513":["/es/movie/los-increibles-2/umc.cmc.uzvd8mpcpeyggo5ttxyeg58u","cc=ES&a=1408260258&id=55003997&l=es-ES&aec=HD",1920,804,"es-ES",0,0],
+  "movie/260514":["/es/movie/cars-3/umc.cmc.roea6eprh8f5ggykla7lagne","cc=ES&a=1249595328&id=47798179&l=es-ES&aec=HD",1920,804,"es-ES",0,0],
+  "movie/269149":["/es/movie/zootropolis/umc.cmc.24f3dqmqxdcw4bmcv1c9zw9gj","cc=ES&a=1082070470&id=48815780&l=es-ES&aec=HD",1916,800,"es-ES",0,0],
+  "movie/271110":["/es/movie/capitan-america-civil-war/umc.cmc.6gq2ehunu5q6zvh9up3cw2i0d","cc=ES&a=1104012532&id=48837337&l=es-ES&aec=HD",1920,798,"es-ES",0,0],
+  "movie/277834":["/es/movie/vaiana/umc.cmc.13yhzauh3b57obklyle10aepi","cc=ES&a=1176745562&id=43997970&l=es-ES&aec=HD",1920,804,"es-ES",0,0],
+  "movie/278927":["/es/movie/el-libro-de-la-selva/umc.cmc.4givmnl788an88xihendpuqkc","cc=ES&a=1099361947&id=44059656&l=es-ES&aec=HD",1920,1036,"es-ES",0,0],
+  "movie/283995":["/es/movie/guardianes-de-la-galaxia-vol-2/umc.cmc.7g0gtypmo4kimdjqo0x078kuk","cc=ES&a=1226201484&id=44289154&l=es-ES&aec=HD",1920,798,"es-ES",0,0],
+  "movie/284052":["/es/movie/doctor-strange/umc.cmc.1pr69aixggljcme3mjh826zj6","cc=ES&a=1164767283&id=44009772&l=es-ES&aec=HD",1920,798,"es-ES",0,0],
+  "movie/284053":["/es/movie/thor-ragnarok/umc.cmc.5f4fq6k3njmustywcg5jld7im","cc=ES&a=1296377014&id=49491646&l=es-ES&aec=HD",1920,798,"es-ES",0,0],
+  "movie/284054":["/es/movie/black-panther/umc.cmc.53u1tdqk891nlpuvdh8ne00pb","cc=ES&a=1342077359&id=50717367&l=es-ES&aec=HD",1920,802,"es-ES",0,0],
+  "movie/299534":["/es/movie/marvel-studios-vengadores-endgame/umc.cmc.4ao9tm6b6rz4sy7yj5v13ltf8","cc=ES&a=1459467748&id=59022319&l=es-ES&aec=HD",1920,798,"es-ES",0,0],
+  "movie/299536":["/es/movie/vengadores-infinity-war/umc.cmc.2do0xuo1u4tjmqbfz1p42a0p9","cc=ES&a=1370714709&id=51956861&l=es-ES&aec=HD",1920,798,"es-ES",0,0],
+  "movie/299537":["/es/movie/marvel-studios-capitana-marvel/umc.cmc.3o1o52plk3pxcpvhfhdrzrsun","cc=ES&a=1453943527&id=59527758&l=es-ES&aec=HD",1920,802,"es-ES",0,0],
+  "movie/301528":["/es/movie/toy-story-4/umc.cmc.5jnai8irbqw4s2n64dgdwfzz9","cc=ES&a=1467481743&id=60245322&l=es-ES&aec=HD",1920,802,"es-ES",0,0],
+  "movie/321612":["/es/movie/la-bella-y-la-bestia/umc.cmc.184cexy0s9jtbtz0939q2cn8a","cc=ES&a=1211011757&id=42272470&l=es-ES&aec=HD",1920,804,"es-ES",0,0],
+  "movie/330457":["/es/movie/frozen-ii/umc.cmc.3mslhevzrxaaa9h6ybjwqvg27","cc=ES&a=1487022584&id=62812611&l=es-ES&aec=HD",1920,798,"es-ES",0,0],
+  "movie/330459":["/es/movie/rogue-one-una-historia-de-star-wars/umc.cmc.5ydra856u0y2hc1ur13qd4xxx","cc=ES&a=1181245985&id=48891402&l=es-ES&aec=HD",1920,804,"es-ES",0,0],
+  "movie/337401":["/es/movie/mulan/umc.cmc.6leemg5w51p0a3gnzskdsezfr","cc=ES&a=1502507171&id=251379928&l=es-ES&aec=HD",1920,798,"es-ES",0,0],
+  "movie/337404":["/es/movie/cruella/umc.cmc.1drtc536o247flzx014jywrth","cc=ES&a=1570754570&id=349391589&l=es-ES&aec=HD",1920,1036,"es-ES",0,0],
+  "movie/348350":["/es/movie/han-solo-una-historia-de-star-wars/umc.cmc.1skhjjrps93jxwc8w45mc4yyj","cc=ES&a=1383512298&id=53016873&l=es-ES&aec=HD",1920,802,"es-ES",0,0],
+  "movie/354912":["/es/movie/coco/umc.cmc.5y1554je00oslx5xtkxv9uk7s","cc=ES&a=1314767731&id=49833645&l=es-ES&aec=HD",1920,804,"es-ES",0,0],
+  "movie/363088":["/es/movie/ant-man-y-la-avispa/umc.cmc.14uirj9rqpjg8prk3joqzfaif","cc=ES&a=1400568862&id=54482032&l=es-ES&aec=HD",1920,798,"es-ES",0,0],
+  "movie/36657":["/es/movie/x-men/umc.cmc.21mkhzmjkbq1jt1k83h1z98q1","cc=ES&a=399566082&id=50379742&l=es-ES&aec=HD",1920,814,"es-ES",0,0],
+  "movie/38757":["/es/movie/enredados/umc.cmc.4bofe8sikofs0fnarn3pd6u5p","cc=ES&a=433121820&id=48605017&l=es-ES&aec=HD",1920,1080,"es-ES",0,0],
+  "movie/404368":["/es/movie/ralph-rompe-internet/umc.cmc.4zwfz519ttvahehhgkmaw4e8z","cc=ES&a=1442179518&id=56411009&l=es-ES&aec=HD",1908,804,"es-ES",0,0],
+  "movie/408":["/es/movie/blancanieves-y-los-siete-enanitos/umc.cmc.5uuypkuso8d8hpir1y348k5n9","cc=ES&a=329159473&id=42440760&l=es-ES&aec=HD",1436,1076,"es-ES",0,0],
+  "movie/411":["/es/movie/las-cronicas-de-narnia-el-leon-la-bruja-y-el-armario/umc.cmc.74ylmvjgg8c0uzugsay5hkkdj","cc=ES&a=454966000&id=1220649540&l=es-ES&aec=HD",3840,1632,"es-ES",0,0],
+  "movie/420817":["/es/movie/aladdin/umc.cmc.9mlp4ix3fsrw57pa94oe8iy7","cc=ES&a=1463241692&id=59717097&l=es-ES&aec=HD",1920,804,"es-ES",0,0],
+  "movie/420818":["/es/movie/el-rey-leon/umc.cmc.8u8dqncoixk0k00wbdlu0zsf","cc=ES&a=1471158118&id=63095943&l=es-ES&aec=HD",1920,1038,"en-US",0,0],
+  "movie/433":["/es/movie/mary-poppins/umc.cmc.1zrtu7kymga7ucaqeolq5akpm","cc=ES&a=430337770&id=48610317&l=es-ES&aec=HD",1908,1068,"es-ES",0,0],
+  "movie/467244":["/us/movie/the-zone-of-interest/umc.cmc.7kkyptyet8f8uon4ijegjj1di","cc=US&a=1725669686&id=751302749&l=en-US&aec=HD",1916,1076,"de",0,0],
+  "movie/49013":["/es/movie/cars-2/umc.cmc.4qadx6arnfd0e5la03oodc4j1","cc=ES&a=463103030&id=48558744&l=es-ES&aec=HD",1916,796,"es-ES",0,0],
+  "movie/497698":["/es/movie/viuda-negra/umc.cmc.3tfe3lm0qa0b29a6r84hc8jjy","cc=ES&a=1576800823&id=308580396&l=es-ES&aec=HD",1920,802,"es-ES",0,0],
+  "movie/505642":["/es/movie/black-panther-wakanda-forever/umc.cmc.59vx3z5d5qah7pmcofi1tmss8","cc=ES&a=1664238601&id=535047063&l=es-ES&aec=HD",1920,800,"es-ES",0,0],
+  "movie/508442":["/es/movie/soul/umc.cmc.6wle5itf2fkzl2gvlw9r14xcx","cc=ES&a=1555179834&id=232435593&l=es-ES&aec=HD",1920,804,"es-ES",0,0],
+  "movie/508943":["/es/movie/luca/umc.cmc.4iiqngoc22wuohtan4eyl0qvq","cc=ES&a=1575528339&id=305725549&l=es-ES&aec=HD",1920,1036,"es-ES",0,0],
+  "movie/508947":["/es/movie/red/umc.cmc.1q3ecu43mgs45qa6rasebsr05","cc=ES&a=1615758494&id=414257642&l=es-ES&aec=HD",1920,1038,"es-ES",0,0],
+  "movie/510":["/us/movie/one-flew-over-the-cuckoos-nest/umc.cmc.4hu7kevesky7vaq64ldw3ebvs","cc=US&a=278291787&id=1305299009&l=en-US&aec=HD",3840,2160,"und",0,0],
+  "movie/527774":["/es/movie/raya-y-el-ultimo-dragon/umc.cmc.13yhvlcnjgixwpl8hy62kuppp","cc=ES&a=1558270034&id=234545249&l=es-ES&aec=HD",1920,804,"es-ES",0,0],
+  "movie/552524":["/es/movie/lilo-y-stitch/umc.cmc.3zbigg07xzhmyf3h7uvkdsaua","cc=ES&a=1821533546&id=1145654173&l=es-ES&aec=HD",1920,802,"es-ES",0,0],
+  "movie/566525":["/es/movie/shang-chi-y-la-leyenda-de-los-diez-anillos/umc.cmc.1r6h2ku90p1e6jaznhnk0m5hd","cc=ES&a=1589882897&id=357589463&l=es-ES&aec=HD",1920,804,"es-ES",0,0],
+  "movie/568124":["/es/movie/encanto/umc.cmc.3uji6fbqdcps9k4oxy1ikddrs","cc=ES&a=1599426420&id=368341029&l=es-ES&aec=HD",1920,1038,"es-ES",0,0],
+  "movie/58":["/es/movie/piratas-del-caribe-el-cofre-del-hombre-muerto/umc.cmc.3gxb0lw0xnb3m11rm8jn7ls1t","cc=ES&a=393730938&id=55592100&l=es-ES&aec=HD",1920,1080,"es-ES",0,0],
+  "movie/585":["/es/movie/monstruos-sa/umc.cmc.3ilsdzy6ghi4adtg3tnwf6jcb","cc=ES&a=391284334&id=48640627&l=es-ES&aec=HD",1920,1080,"es-ES",0,0],
+  "movie/616037":["/es/movie/thor-love-and-thunder/umc.cmc.3pqhs9la0chxz6ap14b10gvul","cc=ES&a=1640404639&id=488111354&l=es-ES&aec=HD",1920,798,"es-ES",0,0],
+  "movie/62177":["/es/movie/brave-indomable/umc.cmc.a5h7arztcvuj7vdz82lydg5b","cc=ES&a=570378728&id=43935285&l=es-ES&aec=HD",1920,800,"es-ES",0,0],
+  "movie/62211":["/es/movie/monstruos-university/umc.cmc.6qbmsx49m4ktijncpsauf7vnb","cc=ES&a=690300430&id=48060148&l=es-ES&aec=HD",1920,1080,"es-ES",0,0],
+  "movie/640146":["/es/movie/ant-man-y-la-avispa-quantumania/umc.cmc.64gkwz80kz6wdkia7ihkg5h7h","cc=ES&a=1679465516&id=564068303&l=es-ES&aec=HD",1920,798,"es-ES",0,0],
+  "movie/680493":["/es/movie/return-to-silent-hill/umc.cmc.689g6g9lflnp2pviar1why00a","cc=ES&a=1891969060&id=1328480148&l=es-ES&aec=HD",1916,798,"es-ES",0,0],
+  "movie/718789":["/es/movie/lightyear/umc.cmc.5xveiilyr4awchk239ff6df2p","cc=ES&a=1635914223&id=477354972&l=es-ES&aec=HD",1920,804,"es-ES",0,0],
+  "movie/753342":["/es/movie/napoleon/umc.cmc.25k80oxl3vo69c8rimk8v81s1","cc=ES&svcId=tvs.vds.4036&a=1695050469&isExternal=true&brandId=tvs.sbd.4000&id=602287217&l=es-ES&aec=UHD",3840,2160,"und",1,1],
+  "movie/762509":["/es/movie/mufasa-el-rey-leon/umc.cmc.5oiz9m9hltzs543btzp04ll7k","cc=ES&a=1791968497&id=989993039&l=es-ES&aec=HD",1920,1036,"es-ES",0,0],
+  "movie/78":["/es/movie/blade-runner/umc.cmc.31vu3b779lzce3c40rprt9qxx","cc=ES&a=273857038&id=1307716704&l=es-ES&aec=HD",1912,792,"und",0,0],
+  "movie/812":["/es/movie/aladdin/umc.cmc.13229jkd134ryb4p2jhktwx31","cc=ES&a=489026284&id=43057832&l=es-ES&aec=HD",1904,1072,"es-ES",0,0],
+  "movie/829":["/es/movie/chinatown/umc.cmc.2fu6smvsot08y0ebs5gatspfb","cc=ES&a=424976850&id=48616059&l=es-ES&aec=HD",1916,812,"es-ES",0,0],
+  "movie/83533":["/es/movie/avatar-fuego-y-ceniza/umc.cmc.35prcxyp27datpeaiernpez2x","cc=ES&a=1886831919&id=1308346285&l=es-ES&aec=HD",1920,802,"es-ES",0,0],
+  "movie/8461":["/es/movie/funny-games/umc.cmc.g5fbfd0e9f9c1daicxkrbyln","cc=ES&a=601619831&id=55623653&l=es-ES&aec=HD",1916,1076,"es-ES",0,0],
+  "movie/8587":["/es/movie/el-rey-leon/umc.cmc.hzw12vgjjoz0tf0jn5m0x8i4","cc=ES&a=447986771&id=48581155&l=es-ES&aec=HD",1812,1076,"es-ES",0,0],
+  "movie/862":["/es/movie/toy-story/umc.cmc.qrdx9s4xrk47f4taowt4tx82","cc=ES&a=429897164&id=42250137&l=es-ES&aec=HD",1916,1076,"es-ES",0,0],
+  "movie/863":["/es/movie/toy-story-2-los-juguetes-vuelven-a-la-carga/umc.cmc.26fwluo98zc2e2d9i595455t2","cc=ES&a=429924285&id=48610715&l=es-ES&aec=HD",1916,1076,"es-ES",0,0],
+  "movie/877269":["/es/movie/mundo-extrano/umc.cmc.3shrkgkhsjs1ypmfvag6fwmlw","cc=ES&a=1658219438&id=533896112&l=es-ES&aec=HD",1920,804,"es-ES",0,0],
+  "movie/920":["/es/movie/cars/umc.cmc.6tkcbec7pfpemkufvlqkyxxyu","cc=ES&a=391317141&id=48640655&l=es-ES&aec=HD",1920,1080,"es-ES",0,0],
+  "movie/9325":["/es/movie/el-libro-de-la-selva/umc.cmc.5hv0dvpzmjgiqka0r66rn4cf4","cc=ES&a=694522573&id=48054853&l=es-ES&aec=HD",1428,1076,"es-ES",0,0],
+  "movie/976573":["/us/movie/elemental/umc.cmc.2je90drtmn7zgb60k5yb487p8","cc=US&a=1698469400&id=603938571&l=en-US&aec=HD",1920,1036,"en",0,0],
+  "movie/9806":["/es/movie/los-increibles/umc.cmc.3l02o7h3trocpynaslpu6epsv","cc=ES&a=400591765&id=48630708&l=es-ES&aec=HD",1920,1080,"es-ES",0,0],
+  "movie/99861":["/es/movie/vengadores-la-era-de-ultron/umc.cmc.scq1juwtw6cfpo92aot2c5qx","cc=ES&a=984212442&id=44250331&l=es-ES&aec=HD",1916,792,"es-ES",0,0],
+  "tv/117488":["/us/show/yellowjackets/umc.cmc.3r0gi7bohabc183116w6r7t0z","cc=US&svcId=tvs.vds.1000370&a=6831315448&isExternal=true&brandId=tvs.sbd.1000230&id=1542701868&l=en-US&aec=HD",1920,1080,"en",0,1],
+  "tv/125988":["/es/show/silo/umc.cmc.3yksgc857px0k0rqe5zd4jice","cc=ES&svcId=tvs.vds.4036&a=1896701322&isExternal=true&brandId=tvs.sbd.4000&id=1530130272&l=es-ES&aec=UHD",3840,2160,"und",1,1],
+  "tv/130853":["/es/show/mono-malo/umc.cmc.2qoep59s6qukjonprttysfs8x","cc=ES&svcId=tvs.vds.4036&a=6826369019&isExternal=true&brandId=tvs.sbd.4000&id=1555100292&l=es-ES&aec=UHD",3840,2160,"und",1,1],
+  "tv/136311":["/es/show/terapia-sin-filtro/umc.cmc.apzybj6eqf6pzccd97kev7bs","cc=ES&svcId=tvs.vds.4036&a=1855667906&isExternal=true&brandId=tvs.sbd.4000&id=1477680007&l=es-ES&aec=UHD",3840,2160,"und",1,1],
+  "tv/153312":["/us/show/tulsa-king/umc.cmc.21009qwtuxt275lk04ai0okhl","cc=US&svcId=tvs.vds.1000370&a=6807582725&isExternal=true&brandId=tvs.sbd.1000230&id=1483542483&l=en-US&aec=HD",1920,1080,"en",0,1],
+  "tv/218347":["/us/show/sweetpea/umc.cmc.5g7ykorsugyjbv8d7894lzwgb","cc=US&svcId=tvs.vds.1000309&a=6829011813&isExternal=true&brandId=tvs.sbd.1000231&id=1537534542&l=en-US&aec=HD",1920,1080,"en",0,1],
+  "tv/225171":["/es/show/pluribus/umc.cmc.37axgovs2yozlyh3c2cmwzlza","cc=ES&svcId=tvs.vds.4036&a=1843222783&isExternal=true&brandId=tvs.sbd.4000&id=1486212539&l=es-ES&aec=UHD",3840,2160,"und",1,1],
+  "tv/247718":["/us/show/mobland/umc.cmc.6zjgmokttx7mvjc3x44kd5dqi","cc=US&svcId=tvs.vds.1000370&a=6800883375&isExternal=true&brandId=tvs.sbd.1000230&id=1470167256&l=en-US&aec=HD",1920,1080,"en",0,1],
+  "tv/247767":["/es/show/the-studio/umc.cmc.7518algxc4lsoobtsx30dqb52","cc=ES&svcId=tvs.vds.4036&a=6836601146&isExternal=true&brandId=tvs.sbd.4000&id=1558492747&l=es-ES&aec=UHD",3840,2160,"und",1,1],
+  "tv/248830":["/es/show/sticks-cracks-del-golf/umc.cmc.52w04zy67tiv11p8xvbc57wmc","cc=ES&svcId=tvs.vds.4036&a=6815831407&isExternal=true&brandId=tvs.sbd.4000&id=1587859999&l=es-ES&aec=UHD",3840,2160,"und",1,1],
+  "tv/254630":["/es/show/12-12-12/umc.cmc.2xeasogpeiwbaegczytrdg1uh","cc=ES&svcId=tvs.vds.4036&a=6815817706&isExternal=true&brandId=tvs.sbd.4000&id=1590766812&l=es-ES&aec=UHD",3840,2160,"und",1,1],
+  "tv/82856":["/us/show/the-mandalorian/umc.cmc.29ma7mt4pkylvupky2kt7cbu3","cc=US&svcId=tvs.vds.1347530&a=1672157587&isExternal=true&brandId=tvs.sbd.3000&id=545153941&l=en-US&aec=HD",1920,1080,"en",0,1],
+  "tv/90282":["/es/show/the-morning-show/umc.cmc.25tn3v8ku4b39tr6ccgb8nl6m","cc=ES&svcId=tvs.vds.4036&a=1834382890&isExternal=true&brandId=tvs.sbd.4000&id=1476010171&l=es-ES&aec=UHD",3840,2160,"und",1,1],
+  "tv/93740":["/es/show/fundacion/umc.cmc.5983fipzqbicvrve6jdfep4x3","cc=ES&svcId=tvs.vds.4036&a=1822650714&isExternal=true&brandId=tvs.sbd.4000&id=1475533544&l=es-ES&aec=UHD",3840,2160,"und",1,1],
+  "tv/95396":["/es/show/separacion/umc.cmc.1srk2goyh2q2zdxcx605w8vtx","cc=ES&svcId=tvs.vds.4036&a=1779318764&isExternal=true&brandId=tvs.sbd.4000&id=1555088263&l=es-ES&aec=UHD",3840,2160,"und",1,1],
+  "tv/95480":["/es/show/slow-horses/umc.cmc.2szz3fdt71tl1ulnbp8utgq5o","cc=ES&svcId=tvs.vds.4036&a=6796440078&isExternal=true&brandId=tvs.sbd.4000&id=1470205163&l=es-ES&aec=UHD",3840,2160,"und",1,1],
+  "tv/97546":["/es/show/ted-lasso/umc.cmc.vtoh0mn0xn7t3c643xqonfzy","cc=ES&svcId=tvs.vds.4036&a=6789654568&isExternal=true&brandId=tvs.sbd.4000&id=1460337941&l=es-ES&aec=UHD",3840,2160,"und",1,1]
+};
+function indexedClip(key) {
+  const x=directIndex[key];
+  if(!x || (!nativeHLS && !canLoadHLS))return;
+  const [page,params,width,height,lang,preview,sub]=x;
+  const url='https://play-edge.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/'+
+    (sub?'subscription/':'')+'playlist.m3u8?'+params;
+  return publicClip({url,page:'https://tv.apple.com'+page,width,height,lang,kind:preview?'preview':'trailer'},key);
+}
+function decodeSources(data,key) {
+  if(data?.key!==key || !Array.isArray(data.sources))return [];
+  return data.sources.slice(0,6).map(row=>publicClip(row,key)).filter(Boolean);
+}
+function rememberPublic(key,rows,until){
+  if(publicVideos.size>=128)publicVideos.delete(publicVideos.keys().next().value);
+  publicVideos.set(key,{rows,until});
+  return rows;
+}
+
+// Un índice acotado y compartido para metadatos públicos. No se guarda la ficha del usuario.
+const referenceKey='kino-public-video-v1:'+kinoVideoBase;
+const lifetime=12*3600000;
+let readReferences;
+function restoreReferences(){
+  if(!readReferences)readReferences=dbGet(referenceKey).then(records=>{
+    const now=Date.now();
+    if(!Array.isArray(records))return;
+    for(const entry of records.slice(-128)){
+      const key=entry?.key;
+      if(!/^(movie|tv)\/[1-9]\d{0,7}$/.test(key) || knownVideos(key) ||
+         !(entry.until>now && entry.until<=now+lifetime))continue;
+      const rows=decodeSources(entry,key);
+      if(rows.length)rememberPublic(key,rows,entry.until);
+    }
+  }).catch(()=>{});
+  return readReferences;
+}
+async function archiveReference(key,rows){
+  try{
+    const db=await dbp;
+    const store=db.transaction('kv','readwrite').objectStore('kv');
+    const req=store.get(referenceKey);
+    req.onsuccess=()=>{
+      const now=Date.now();
+      const items=(Array.isArray(req.result)?req.result:[]).filter(x=>x?.key!==key && x?.until>now);
+      if(rows?.length)items.push({key,until:now+lifetime,sources:rows.map(x=>({
+        url:x.url,page:x.page,width:x.width,height:x.height,lang:x.lang,kind:x.preview?'preview':'trailer'
+      }))});
+      store.put(items.slice(-128),referenceKey);
+    };
+  }catch{}
+}
 function getPublicVideos(key){
   if(!kinoVideoBase || !/^(?:movie|tv)\/[1-9]\d{0,7}$/.test(key) || navigator.onLine===false ||
     (typeof isDemo!=='undefined' && isDemo))return Promise.resolve([]);
   const old=knownVideos(key);
   if(old)return Promise.resolve(old);
   if(videoRequests.has(key))return videoRequests.get(key);
-  const control=new AbortController();
-  const timer=setTimeout(()=>control.abort(),6400);
-  const save=(rows,ttl)=>{
-    if(publicVideos.size>=96)publicVideos.delete(publicVideos.keys().next().value);
-    publicVideos.set(key,{rows,until:Date.now()+ttl});
-    return rows;
-  };
-  const task=fetch(kinoVideoBase+'/v1/'+key,{credentials:'omit',referrerPolicy:'no-referrer',
-    redirect:'error',signal:control.signal}).then(async res=>{
-    if(!res.ok || !res.headers.get('content-type')?.includes('application/json') ||
-       Number(res.headers.get('content-length'))>20000)throw Error();
-    const data=await res.json();
-    if(data?.key!==key || !Array.isArray(data.sources))throw Error();
-    const rows=data.sources.slice(0,6).map(row=>publicClip(row,key)).filter(Boolean);
-    return save(rows,rows.length?900000:60000);
-  }).catch(()=>save([],8000)).finally(()=>{clearTimeout(timer);videoRequests.delete(key);});
+  const task=(async()=>{
+    // La apertura nunca depende de que IndexedDB responda.
+    await Promise.race([restoreReferences(),new Promise(done=>setTimeout(done,30))]);
+    const cached=knownVideos(key);
+    if(cached)return cached;
+    const control=new AbortController();
+    const timer=setTimeout(()=>control.abort(),6100);
+    try{
+      const res=await fetch(kinoVideoBase+'/v1/'+key,{credentials:'omit',referrerPolicy:'no-referrer',
+        redirect:'error',signal:control.signal});
+      if(!res.ok || !res.headers.get('content-type')?.includes('application/json') ||
+         Number(res.headers.get('content-length'))>20000)throw Error();
+      const data=await res.json();
+      if(data?.key!==key || !Array.isArray(data.sources))throw Error();
+      const rows=decodeSources(data,key);
+      if(rows.length && !/no-store|private/i.test(res.headers.get('Cache-Control')||''))archiveReference(key,rows);
+      return rememberPublic(key,rows,Date.now()+(rows.length?lifetime:60000));
+    }catch{return rememberPublic(key,[],Date.now()+8000)}
+    finally{clearTimeout(timer)}
+  })().finally(()=>videoRequests.delete(key));
   videoRequests.set(key,task);
   return task;
 }
+
+function quickPublic(item,state,key) {
+  const cached=knownVideos(key);
+  if(cached?.length){
+    state.publicKey=key;
+    attachPublicVideos(item,state,cached);
+    return true;
+  }
+  if(studioTrailers[item.type+'/'+item.tmdbId])return false;
+  const first=indexedClip(key);
+  if(!first || failedRecently(item,first.url))return false;
+  state.publicKey=key;
+  attachPublicVideos(item,state,[first]);
+  return true;
+}
+
 function attachPublicVideos(item,state,rows){
   const limited=navigator.connection?.saveData || /[23]g/.test(navigator.connection?.effectiveType||'');
   // La lista adaptativa se ajusta sola. Para archivos fijos evitar un 4K pesado en ahorro.
@@ -267,8 +491,8 @@ function startPublicLookup(item,selected){
   if(!key||!kinoVideoBase||state.publicKey===key||navigator.onLine===false)return false;
   state.publicKey=key;
   state.publicRows=[];
-  const old=knownVideos(key);
-  if(old){attachPublicVideos(item,state,old);return false;}
+  const quick=quickPublic(item,state,key);
+  if(knownVideos(key))return false;
   const owner=curUser?.id,valid=()=>ed===item && curUser?.id===owner && trailerState.get(item)===state &&
     catalogKey(item)===key && state.publicKey===key;
   const studio=studioTrailers[item.type+'/'+item.tmdbId];
@@ -287,7 +511,9 @@ function startPublicLookup(item,selected){
       state.preparedVideo=null;
     }
   }
-  if(!studio?.length&&!window.KINO_TRAILERS?.[key]){
+  // Las fuentes conocidas arrancan en el mismo toque. El Worker las valida en paralelo.
+  const instant=quick || availableTrailer(item) || trailerUrls(item).some(s=>supportedMedia(s)&&!failedRecently(item,s));
+  if(!instant && !studio?.length&&!window.KINO_TRAILERS?.[key]){
     state.publicHold=true;
     if(warmTrailer?.key===trailerKey(item) && warmTrailer.vid){
       state.preparedVideo=warmTrailer.vid;
@@ -303,7 +529,7 @@ function startPublicLookup(item,selected){
     // Dejar pasar las fuentes locales si el Worker tarda o no está configurado.
     release=setTimeout(()=>{
       if(valid())showAfterWait();
-    },previewPaths(item).length ? 680 : 320);
+    },previewPaths(item).length ? 170 : 190);
   }
   pending.then(rows=>{
     clearTimeout(release);
@@ -315,7 +541,12 @@ function startPublicLookup(item,selected){
     }
     state.publicPending=null;
     state.publicHold=false;
-    attachPublicVideos(item,state,rows);
+    if(rows.length){
+      // Si cambia el catálogo durante la reproducción, no reiniciar el vídeo actual.
+      const current=activeTrailer?.item===item && activeTrailer.publicSource;
+      attachPublicVideos(item,state,rows);
+      if(current && !rows.some(row=>row.url===current.url))state.publicRows.push(current);
+    }
     showAfterWait();
   });
   return !!state.publicHold;
@@ -347,7 +578,10 @@ function playAdaptive(run){
       if(error.fatal && activeTrailer===run)trailerFailed(run,error.type===Engine.ErrorTypes.NETWORK_ERROR);
     });
     hls.on(Engine.Events.MANIFEST_PARSED,()=>{
-      if(activeTrailer===run)startTrailerPlayback(run);
+      if(activeTrailer===run){
+        run.watchStart?.();
+        startTrailerPlayback(run);
+      }
     });
     hls.loadSource(run.key);
     hls.attachMedia(run.vid);
@@ -857,6 +1091,7 @@ function trailerFailed(run,temporary=false) {
   if (!temporary && !run.linked) forgetBadSource(item,key);
   if (run.publicSource && !temporary) {
     publicVideos.delete(catalogKey(item));
+    archiveReference(catalogKey(item),[]);
   }
   run.state.choice = '';
   stopTrailer();
@@ -924,7 +1159,9 @@ function bindTrailer(run) {
   if (vid.readyState >= 2) ready();
   else {
     const limited=navigator.connection?.saveData || /2g/.test(navigator.connection?.effectiveType || '');
-    const timeout=limited?7000:run.linked?6000:3600;
+    // Si la lista HLS no responde, probar el archivo directo de esta misma ficha.
+    const backup=run.publicSource?.hls && previewPaths(item).length;
+    const timeout=limited?7000:run.linked?6000:backup?2600:3600;
     let start,progress;
     vid.onprogress=()=>{progress=performance.now();};
     const check=()=>{
@@ -999,12 +1236,15 @@ function prewarmTrailer(id,intent=true,touch=false) {
   warm.intent ||= intent;
   if(intent && !warm.publicTask && catalogKey(item)){
     const ref=catalogKey(item);
+    quickPublic(warm.item,trailerSession(warm.item),ref);
     warm.publicTask=getPublicVideos(ref).then(rows=>{
       if(warm!==warmTrailer || !allowWarmup() || catalogKey(warm.item)!==ref)return;
       const state=trailerSession(warm.item);
       state.publicKey=ref;
-      attachPublicVideos(warm.item,state,rows);
-      // Preparar referencias solamente. El navegador no descarga la lista ni el vídeo aquí.
+      if(rows.length){
+        attachPublicVideos(warm.item,state,rows);
+        if(warm.intent && !warm.vid)prepare();
+      }
     });
   }
   if (warm.vid && !warm.vid.error) {
@@ -1022,14 +1262,15 @@ function prewarmTrailer(id,intent=true,touch=false) {
     const source=availableTrailer(item);
     if(source)applyTrailers(warm.item,source);
     const url=directTrailers(warm.item)[0];
-    if(!url || /\.m3u8(?:[?#]|$)/i.test(url) ||
+    const adaptive=/\.m3u8(?:[?#]|$)/i.test(url);
+    if(!url || (adaptive && (!nativeHLS || !warm.intent)) ||
        (kinoVideoBase && catalogKey(item) && previewPaths(item).length && !studioTrailers[item.type+'/'+item.tmdbId] &&
-        !knownVideos(catalogKey(item))))return;
-    warm.vid=trailerVideo(url,warm.intent?'auto':'metadata');
+        !adaptive && !knownVideos(catalogKey(item))))return;
+    warm.vid=trailerVideo(url,warm.intent && !adaptive?'auto':'metadata');
     warm.vid.onloadeddata=()=>{if(warm.vid)warm.vid.preload='metadata';};
   };
   prepare();
-  if (warm.vid || !intent)return;
+  if (warm.vid || !intent || trailerSession(warm.item).publicRows?.length)return;
   // Evitar incluso la conexión al reproductor externo antes de agotar los directos.
   if (warm.pending)return;
   warm.pending=true;
@@ -1037,11 +1278,15 @@ function prewarmTrailer(id,intent=true,touch=false) {
   if (item.type!=='m')return;
   // Si el dedo sigue sobre la tarjeta, consultar solo sus IDs. El trabajo
   // en primer plano reutiliza la misma promesa aunque se abra antes la ficha.
-  (movieStoreIds(item).length ? Promise.resolve() : readMovieIndex()).then(async()=>{
+  // Un toque breve no obliga a descargar el índice si el Worker ya ha contestado.
+  setTimeout(()=>{
+    if(warm!==warmTrailer || !allowWarmup() || !warm.intent || warm.vid || trailerSession(warm.item).publicRows?.length)return;
+    (movieStoreIds(item).length ? Promise.resolve() : readMovieIndex()).then(async()=>{
     if (warm!==warmTrailer || !allowWarmup() || warm.vid || !movieStoreIds(item).length)return;
     await lookupMovieRows([item],recentMovie(item)?.market || 'es',true);
     prepare();
-  }).catch(()=>{});
+    }).catch(()=>{});
+  },120);
 }
 
 
@@ -1063,7 +1308,7 @@ function scheduleTrailerWarmup() {
   if (!allowWarmup()) return;
   warmIdle = setTimeout(() => {
     if (!allowWarmup() || warmTrailer?.intent) return;
-    // Preparar referencias de hasta diez películas visibles, pero solo un reproductor.
+    // Solo leer metadatos locales en reposo. No descargar vídeos al desplazarse.
     const visible = [];
     for (const card of document.querySelectorAll('#v [data-tr-id]')) {
       const box = card.getBoundingClientRect();
@@ -1071,8 +1316,11 @@ function scheduleTrailerWarmup() {
       if (box.bottom > 40 && box.width) visible.push(card.dataset.trId);
     }
     if (!visible.length) return;
-    prewarmTrailer(visible[0],false);
-    prepareMovieLinks(visible.map(id=>D.find(x=>x.id==id)).filter(Boolean)).catch(()=>{});
+    const ids=new Set(visible);
+    const cards=D.filter(item=>ids.has(String(item.id)));
+    visibleMovies=cards.filter(x=>x.type==='m' && catalogKey(x));
+    restoreReferences();
+    warmReferences(cards,curUser.id).catch(()=>{});
   }, 190);
 }
 
@@ -1365,43 +1613,12 @@ function prepareDiscoveryLinks(list,valid) {
     !navigator.connection?.saveData && !/2g/.test(navigator.connection?.effectiveType||'');
   if(!canLoad())return;
   setTimeout(()=>{
-    if(canLoad())prepareMovieLinks(list.slice(0,6),canLoad).catch(()=>{});
+    if(canLoad()){
+      restoreReferences();
+      warmReferences(list.slice(0,6),owner).catch(()=>{});
+    }
   },260);
 }
-
-async function prepareMovieLinks(items,discovery=null) {
-  const owner=curUser?.id;
-  visibleMovies=items.filter(item=>item.type==='m' && catalogKey(item) && !directTrailers(item).length);
-  const remaining=items.filter(x=>catalogKey(x) && !directTrailers(x).length && !availableTrailer(x));
-  if(!remaining.length)return;
-  const visible=discovery || (()=>curUser?.id===owner && allowWarmup() && items.some(x=>x.id==warmTrailer?.item.id));
-  const refresh=()=>{
-    if(discovery || !visible())return;
-    const current=warmTrailer;
-    if(current && !current.vid && availableTrailer(current.item))prewarmTrailer(current.item.id,current.intent);
-  };
-  const cached=warmReferences(remaining,owner).then(refresh);
-  const movies=remaining.filter(x=>x.type==='m');
-  if(!movies.length)return;
-  await Promise.all([cached,movies.every(x=>movieStoreIds(x).length)?null:readMovieIndex()]);
-  if(!visible())return;
-  const linked=movies.filter(x=>movieStoreIds(x).length && !availableTrailer(x));
-  if(!linked.length)return;
-  const usFirst=linked.every(x=>(disneyEdition(x) || recentMovie(x))?.market==='us');
-  for (const country of (usFirst?['us','es']:['es','us'])) {
-    if (!visible())return;
-    const missing=linked.filter(x=>!availableTrailer(x));
-    if (!missing.length)return;
-    await lookupMovieRows(missing,country,true);
-    if(curUser?.id!==owner)return;
-    for(const movie of missing){
-      const hit=readyMovieSources(movie);
-      if(hit)keepDirectReference(movie,hit);
-    }
-    refresh();
-  }
-}
-
 
 async function fastMovieTrailer(item, job) {
   if (!item.tmdbId) {
@@ -1732,6 +1949,7 @@ function showInlineChoice(item, host, cvr, options) {
         state.publicRows=[];
         state.publicDeadline=false;
         publicVideos.delete(catalogKey(item));
+        archiveReference(catalogKey(item),[]);
         tmdbAutoTrailer(item);
         start();
       });
