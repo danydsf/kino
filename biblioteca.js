@@ -1,8 +1,10 @@
 // Navegación, biblioteca, filtros y ajustes.
 function connectMedia() {
-    ['https://itunes.apple.com', 'https://video-ssl.itunes.apple.com', 'https://kino.b25f5j6svy.workers.dev', 'https://www.wikidata.org'].forEach(href => {
+    if(!navigator.onLine || navigator.connection?.saveData || /2g/.test(navigator.connection?.effectiveType || ''))return;
+    ['https://kino.b25f5j6svy.workers.dev', 'https://kino-trailers.b25f5j6svy.workers.dev', 'https://play-edge.itunes.apple.com'].forEach(href => {
       let lk = document.createElement('link');
       lk.rel = 'preconnect';
+      if(href.includes('workers.dev'))lk.crossOrigin='anonymous';
       lk.href = href;
       document.head.appendChild(lk);
     });
@@ -303,7 +305,36 @@ function stopListWork() {
 
 // El recuento y los filtros se calculan sobre la lista completa. No se conserva
 // ninguna lista ajena al cambiar de vista. El botón funciona también sin observador.
-function paintRows(host, list, draw, className, prefix='', pageSize=innerWidth<700?16:36, keepTogether=null) {
+// Conservar las portadas ya decodificadas cuando cambia una nota, un filtro o el orden.
+// Las tarjetas solo se reutilizan dentro de la misma vista de la misma cuenta.
+function rememberCard(node,html){
+  if(node && html.length<20000)node.kinoHTML=html;
+}
+function patchShelf(box,list,drawCard,count) {
+  const prior=new Map();
+  for(const node of box.children)prior.set(node.dataset.trId,node);
+  const template=document.createElement('template');
+  let cursor=box.firstElementChild;
+  for(let i=0;i<count;i++){
+    const item=list[i], key=String(item.id);
+    let node=prior.get(key);
+    const html=drawCard(item,i);
+    if(!node || node.kinoHTML!==html){
+      template.innerHTML=html;
+      node=template.content.firstElementChild;
+      rememberCard(node,html);
+    }
+    prior.delete(key);
+    if(cursor!==node)box.insertBefore(node,cursor);
+    cursor=node.nextElementSibling;
+  }
+  while(cursor){
+    const next=cursor.nextElementSibling;
+    cursor.remove();cursor=next;
+  }
+}
+
+function paintRows(host, list, draw, className, prefix='', pageSize=innerWidth<700?16:36, keepTogether=null, drawCard=null) {
   stopListWork();
   const scope=shelfKey(), owner=curUser.id;
   const previous=host.querySelector('[data-kino-rows]');
@@ -315,17 +346,26 @@ function paintRows(host, list, draw, className, prefix='', pageSize=innerWidth<7
     return end;
   }
   const count=pageEnd(initial);
+  if(drawCard && !prefix && previous?.kinoCards && previous.kinoOwner===owner && previous.kinoScope===scope){
+    host.querySelector('[data-kino-more]')?.remove();
+    patchShelf(previous,list,drawCard,count);
+  } else {
   const html=draw(list.slice(0,count),0);
   const markup=prefix+'<div class="'+className+'" data-kino-rows>'+html+'</div>';
   if (!previous || previous.kinoOwner!==owner || previous.kinoScope!==scope ||
       previous.kinoMarkup!==markup || previous.childElementCount!==count) {
     host.innerHTML=markup;
   } else host.querySelector('[data-kino-more]')?.remove();
+  }
   const box=host.querySelector('[data-kino-rows]');
+  if(drawCard && !prefix && !box.kinoCards){
+    box.kinoCards=true;
+    for(let i=0;i<count;i++)rememberCard(box.children[i],drawCard(list[i],i));
+  }
   box.kinoScope=scope;
   box.kinoOwner=owner;
   // Solo se compara el primer bloque para no duplicar bibliotecas en memoria.
-  box.kinoMarkup=count<=pageSize && markup.length<100000 && className!=='ks-people-list'?markup:null;
+  box.kinoMarkup=!drawCard && count<=pageSize && markup.length<100000 && className!=='ks-people-list'?markup:null;
   if (count===list.length) return;
   let shown=count;
   const more=document.createElement('button');
@@ -346,6 +386,7 @@ function paintRows(host, list, draw, className, prefix='', pageSize=innerWidth<7
     const start=shown;
     shown=pageEnd(start+pageSize);
     box.insertAdjacentHTML('beforeend',draw(list.slice(start,shown),start));
+    if(box.kinoCards)for(let i=start;i<shown;i++)rememberCard(box.children[i],drawCard(list[i],i));
     box.kinoMarkup=null;
     if (manual) {
       const first=box.children[start];
@@ -476,8 +517,8 @@ function prepareLibraryLayout() {
     header.innerHTML=`
     <div id="h-top">
       <button type="button" class="lgw" id="lg" aria-label="Kino, ir al inicio" onclick="home()">
-        <img class="lg k" alt="" src="assets/logo-dark.png">
-        <img class="lg w" alt="" src="assets/logo-light.png">
+        <img class="lg k" alt="" width="768" height="432" decoding="async" src="kino-dark.webp" onerror="this.onerror=null;this.src='assets/logo-dark.png'">
+        <img class="lg w" alt="" width="768" height="432" decoding="async" src="kino-light.webp" onerror="this.onerror=null;this.src='assets/logo-light.png'">
       </button>
       <button type="button" id="u-pill" class="u-pill" aria-label="Abrir perfil" onclick="openAccountTab()"></button>
     </div>
@@ -1187,10 +1228,12 @@ function paintOwnShelf() {
     host.innerHTML=prefix+`<p class="em">${emptyMsg}</p>`;
     return;
   }
-  paintRows(host,L,rows=>rows.map(x=>{
+  const card=(x,i)=>{
+    const priority=i<(innerWidth<700?2:5);
     const score=scores ? scores.get(x) : sc(x);
-    return `<div class="cd" role="button" tabindex="0" data-tr-id="${x.id}" onpointerenter="if(event.pointerType!=='touch')hoverTrailer(${x.id})" onpointerleave="leaveTrailer()" onpointercancel="leaveTrailer()" onpointerdown="touchTrailer(event,${x.id})" onclick="op(${x.id})"><div class="cv">${cov(x,true)}${score != null ? `<b class="bd">${fm(score)}</b>` : ''}${seriesProgressBadge(x)}</div><p class="ti">${E(x.title)}</p><p class="su">${E([x.dir, x.year].filter(Boolean).join(' · '))}</p></div>`;
-  }).join(''),'g',prefix);
+    return `<div class="cd" role="button" tabindex="0" data-tr-id="${x.id}" onpointerenter="if(event.pointerType!=='touch')hoverTrailer(${x.id})" onpointerleave="leaveTrailer()" onpointercancel="leaveTrailer()" onpointerdown="touchTrailer(event,${x.id})" onclick="op(${x.id})"><div class="cv">${cov(x,true,priority)}${score != null ? `<b class="bd">${fm(score)}</b>` : ''}${seriesProgressBadge(x)}</div><p class="ti">${E(x.title)}</p><p class="su">${E([x.dir, x.year].filter(Boolean).join(' · '))}</p></div>`;
+  };
+  paintRows(host,L,(rows,start)=>rows.map((x,i)=>card(x,start+i)).join(''),'g',prefix,undefined,null,card);
 }
 
 const isFinished = x => x.st != 'p' && x.st != 'w';
