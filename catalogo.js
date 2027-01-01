@@ -9,15 +9,36 @@ const watchLabels = { flatrate: 'Suscripción', free: 'Gratis', ads: 'Con anunci
 const watchCache = new Map(), watchJobs = new Map(), tmdbMatches = new Map();
 let watchRetryAt = 0;
 
-const cataloguePending=new Map();
+const cataloguePending=new Map(), recentDetails=new Map();
 function catalogueRequest(path, paced=false, fresh=false) {
-  if (fresh || paced) return fetchCatalogue(path,paced,fresh);
+  // Solo fichas públicas por ID. Excluir búsquedas, imágenes y disponibilidad.
+  const ref=/^(?:movie|tv)\/([1-9]\d*)(?:\/external_ids|\?language=es-ES(?:&append_to_response=credits)?)$/.exec(path);
+  if (fresh || paced) {
+    recentDetails.delete(path);
+    cataloguePending.delete(path);
+    return fetchCatalogue(path,paced,fresh);
+  }
   if (cataloguePending.has(path)) return cataloguePending.get(path);
-  const job=fetchCatalogue(path,false,false).finally(()=>cataloguePending.delete(path));
+  const old=recentDetails.get(path);
+  if(old && old.until>Date.now())return Promise.resolve(JSON.parse(old.text));
+  if(old)recentDetails.delete(path);
+  let reusable=false;
+  const job=fetchCatalogue(path,false,false,()=>{reusable=true}).then(data=>{
+    if(reusable && ref && data?.id===Number(ref[1]) && cataloguePending.get(path)===job && !data.status_code){
+      const text=JSON.stringify(data);
+      if(text.length<80000){
+        if(recentDetails.size>=24)recentDetails.delete(recentDetails.keys().next().value);
+        recentDetails.set(path,{text,until:Date.now()+300000});
+      }
+    }
+    return data;
+  }).finally(()=>{
+    if(cataloguePending.get(path)===job)cataloguePending.delete(path);
+  });
   cataloguePending.set(path,job);
   return job;
 }
-async function fetchCatalogue(path, paced, fresh) {
+async function fetchCatalogue(path, paced, fresh, onCacheable) {
   if (!navigator.onLine || Date.now() < watchRetryAt) return null;
   if (paced) await pacePlatformQuery();
   if (Date.now() < watchRetryAt) return null;
@@ -31,6 +52,7 @@ async function fetchCatalogue(path, paced, fresh) {
     if (response.status === 429) {
       watchRetryAt = Date.now() + 1000 * (Number(response.headers.get('Retry-After')) || 30);
     }
+    if(response.ok && onCacheable && !/no-store|private|no-cache/i.test(response.headers.get('Cache-Control')||''))onCacheable();
     return response.ok ? await response.json() : null;
   } catch { return null; }
   finally { clearTimeout(timer); }
