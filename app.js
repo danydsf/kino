@@ -269,11 +269,13 @@ function getSyncLabel() {
 }
 
 async function sbAuthReq(path, method, body, token = '') {
+  const renewal=path==='/auth/v1/token?grant_type=refresh_token';
   let headers = { apikey: SB_KEY, 'Content-Type': 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
   let res = await fetch(`${SB_URL}${path}`, {
     method,
     headers,
+    signal:renewal && typeof globalThis.AbortSignal?.timeout==='function' ? AbortSignal.timeout(12000) : undefined,
     body: body ? JSON.stringify(body) : undefined
   });
   let text = await res.text();
@@ -313,7 +315,18 @@ async function lookupEmailByHandle(handle) {
   return (typeof resolved === 'string' && resolved.includes('@')) ? resolved.trim().toLowerCase() : '';
 }
 
-async function ensureCloudToken() {
+// Una única renovación por sesión. Un resultado tardío no puede reabrir una sesión cerrada.
+const tokenFlights=new WeakMap();
+function ensureCloudToken() {
+  const session=cloudSession;
+  if(!session)return Promise.resolve('');
+  if(!tokenFlights.has(session)){
+    const task=loadSessionToken(session).finally(()=>tokenFlights.delete(session));
+    tokenFlights.set(session,task);
+  }
+  return tokenFlights.get(session);
+}
+async function loadSessionToken(session) {
   if (!CLOUD_ENABLED || !cloudSession) return '';
   let expAt = cloudSession.expires_at || 0;
   if (expAt && Date.now() < expAt - 60000) return cloudSession.access_token;
@@ -322,6 +335,7 @@ async function ensureCloudToken() {
     let refreshed = await sbAuthReq('/auth/v1/token?grant_type=refresh_token', 'POST', {
       refresh_token: cloudSession.refresh_token
     });
+    if(cloudSession!==session || (refreshed.user && refreshed.user.id!==session.user?.id))throw Error('Sesión cambiada');
     let nextSess = {
       access_token: refreshed.access_token,
       refresh_token: refreshed.refresh_token,
@@ -331,7 +345,7 @@ async function ensureCloudToken() {
     setCloudSession(nextSess);
     return nextSess.access_token;
   } catch (e) {
-    if (e.status === 400 || e.status === 401) {
+    if (cloudSession===session && (e.status === 400 || e.status === 401)) {
       setCloudSession(null);
       setSyncStatus('error', 'Sesión caducada');
     }
@@ -340,6 +354,9 @@ async function ensureCloudToken() {
 }
 
 async function sbRest(path, options = {}) {
+  // Limitar las lecturas lentas sin interrumpir escrituras de la biblioteca.
+  if (!options.signal && (!options.method || options.method==='GET') && typeof globalThis.AbortSignal?.timeout==='function')
+    options={...options,signal:AbortSignal.timeout(12000)};
   let token = await ensureCloudToken();
   if (!token) throw new Error('Sin sesión');
   let headers = {
@@ -472,7 +489,10 @@ async function cloudFetchAllItems(uid) {
   const LIMIT = 500;
   while (true) {
     let rows = await sbRest(`/rest/v1/kino_items?user_id=eq.${encodeURIComponent(uid)}&select=item_id,data,updated_at&order=updated_at.desc&limit=${LIMIT}&offset=${offset}`);
-    if (!Array.isArray(rows) || !rows.length) break;
+    if (!Array.isArray(rows) || rows.some(r=>!r?.data || typeof r.data!=='object' || Array.isArray(r.data))) {
+      throw Error('Biblioteca incompleta');
+    }
+    if (!rows.length) break;
     rows.forEach(r => {
       if (r && r.data) all.push(r.data);
     });
@@ -664,7 +684,18 @@ async function clearLegacyLocalData(activeUid = '') {
   }
 }
 
-async function syncPullCloud(silent = true) {
+const cloudReads=new WeakMap();
+function syncPullCloud(silent=true){
+  const owner=curUser;
+  if(!owner)return Promise.resolve();
+  const prior=cloudReads.get(owner);
+  if(prior && silent)return prior;
+  if(prior)return prior.then(()=>syncPullCloud(false));
+  const task=pullLibrary(silent).finally(()=>cloudReads.delete(owner));
+  cloudReads.set(owner,task);
+  return task;
+}
+async function pullLibrary(silent) {
   if (!CLOUD_ENABLED || !cloudSession || !curUser) return;
   let uid = curUser.id;
   if (!navigator.onLine) {
@@ -675,16 +706,27 @@ async function syncPullCloud(silent = true) {
   try {
     // Una lectura iniciada antes de guardar una nota ya no representa la biblioteca.
     const before = D;
-    if ((await flushCloudQueue()) === false || uid !== curUser?.id || !navigator.onLine) return;
+    if ((await flushCloudQueue()) === false || uid !== curUser?.id || !navigator.onLine || !cloudSession) return;
+    if(D!==before || savingEditor || addingPending) {
+      if(!syncBusy && syncState==='syncing')setSyncStatus('idle');
+      return;
+    }
     let remote = await cloudFetchAllItems(uid);
     if (uid !== curUser?.id || !cloudSession) return;
     if (D!==before || savingEditor || addingPending) {
       if (syncState==='syncing' && !syncBusy) setSyncStatus('idle');
       return;
     }
-    D = remote;
-    if (currentFriendItem && !addingPending) refreshSharedComparison(currentFriendItem);
-    await dbPut(userDataKey(uid), D);
+    // Si la respuesta es idéntica no duplicar todo el almacén ni desmontar las portadas.
+    const unchanged=remote.length===D.length && remote.every((row,i)=>
+      row.id===D[i]?.id && JSON.stringify(row)===JSON.stringify(D[i]));
+    const showMigration=!cloudLoaded && localCandidates.length>0;
+    if(!unchanged) {
+      D=remote;
+      if(currentFriendItem && !addingPending) refreshSharedComparison(currentFriendItem);
+      await dbPut(userDataKey(uid),remote);
+      if(uid!==curUser?.id || cloudSession?.user?.id!==uid)return;
+    }
     cloudLoaded = true;
     if (localCandidates.length) {
       let existingKeys = new Set(D.map(itemMatchKey));
@@ -693,17 +735,19 @@ async function syncPullCloud(silent = true) {
         await clearLegacyLocalData(uid);
       }
     }
+    if(uid!==curUser?.id || cloudSession?.user?.id!==uid)return;
     setSyncStatus('ok', formatNowTime());
     // Al sincronizar no se interrumpe la edición ni se cierra una preferencia abierta.
     if (tab === 'u' && accEditOpen && $('#ed-u-name')) {
       const totals = accountShelfTotals();
       document.querySelectorAll('.ap-totals b').forEach((el,i)=>{el.textContent = String(totals[i][2]);});
-    } else if (tab !== 'settings') R();
+    } else if (tab !== 'settings' && (!unchanged || showMigration || !silent)) R();
     if (!silent) {
       await loadSocialData(true, true);
       toast(social.err ? 'Biblioteca sincronizada. Revisa el apartado Amigos.' : 'Datos sincronizados');
     }
   } catch (e) {
+    if(uid!==curUser?.id)return;
     setSyncStatus(navigator.onLine ? 'error' : 'offline', e.message);
     if (!silent) toast('No se pudieron sincronizar los datos');
   }
@@ -1400,8 +1444,8 @@ function shelfPoster(url) {
   const base='https://image.tmdb.org/t/p/', path=match[1];
   return `src="${base}w342${path}" srcset="${base}w185${path} 185w, ${base}w342${path} 342w, ${base}w500${path} 500w" sizes="(max-width: 440px) 46vw, 190px"`;
 }
-const cov = (x,thumbnail=false) => x.cover
-  ? thumbnail ? `<img loading="lazy" decoding="async" ${shelfPoster(x.cover)} alt="">` : `<img src="${E(x.cover)}" alt="">`
+const cov = (x,thumbnail=false,priority=false) => x.cover
+  ? thumbnail ? `<img ${priority?'loading="eager" fetchpriority="high"':'loading="lazy"'} decoding="async" ${shelfPoster(x.cover)} alt="">` : `<img src="${E(x.cover)}" alt="">`
   : `<div class="ph" style="background:linear-gradient(145deg,hsl(240,3%,${30 + x.id * 37 % 18}%),hsl(240,4%,${14 + x.id * 37 % 10}%))"><span>${E(x.title.slice(0, 1))}</span></div>`;
 
 const mainGenre = x => genreText(x).split(',')[0].trim();
@@ -1444,70 +1488,93 @@ function shelfIcon(content, size=21) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${content}</svg>`;
 }
 
+// Esta copia pertenece a la sesión local. Los perfiles de amigos nunca se restauran aquí.
+function startupProfile(user) {
+  const meta=user.user_metadata || {};
+  const name=meta.name || (user.email||'').split('@')[0] || 'Cinéfilo';
+  return {id:user.id,email:user.email||'',name,handle:normHandle(meta.handle||name||'cinefilo'),
+    colorIdx:meta.color_idx??0, isPrivate:meta.is_private!==false};
+}
+async function legacyAtStartup(){
+  let old=await dbGet(K).catch(()=>null);
+  if(!Array.isArray(old)){
+    try {old=JSON.parse(localStorage.getItem(K))}catch{}
+  }
+  if(Array.isArray(old) && old.length)legacyData=old;
+  if(CLOUD_ENABLED)localCandidates=await collectLocalCandidates();
+}
 async function startKino() {
-  try {
-    const savedSess=CLOUD_ENABLED ? loadCloudSession() : null;
-    const uid=savedSess?.user?.id;
-    const library=uid ? dbGet(userDataKey(uid)).catch(()=>null) : null;
-    if (uid) setCloudSession(savedSess);
-    const profileJob=uid ? ensureCloudProfile(savedSess.user).then(
-      profile=>({profile}),error=>({error})
-    ) : null;
-    let oldData = await dbGet(K).catch(()=>null);
-    if (!Array.isArray(oldData)) {
-      try {
-        let lsOld = JSON.parse(localStorage.getItem(K));
-        if (Array.isArray(lsOld)) oldData = lsOld;
-      } catch (e) {}
-    }
-    if (Array.isArray(oldData) && oldData.length > 0) {
-      legacyData = oldData;
-    }
-
-    if (CLOUD_ENABLED) {
-      localCandidates = await collectLocalCandidates();
-      if (uid) {
-        const [{profile,error},cached]=await Promise.all([profileJob,library]);
-        if (error) {
-          const e=error;
-          if (e.status === 400 || e.status === 401) {
-            setCloudSession(null);
-            curUser = null;
-          } else {
-            let meta = savedSess.user.user_metadata || {};
-            curUser = {
-              id: savedSess.user.id,
-              email: savedSess.user.email || '',
-              name: meta.name || (savedSess.user.email || '').split('@')[0] || 'Cinéfilo',
-              handle: normHandle(meta.handle || meta.name || 'cinefilo'),
-              colorIdx: meta.color_idx ?? 0,
-              isPrivate: !!meta.is_private
-            };
-            setSyncStatus(navigator.onLine ? 'error' : 'offline', e.message);
+  let visible=false;
+  const show=()=>{
+    if(visible)return;
+    R();
+    visible=true;
+    kinoShare.receive();
+  };
+  if(CLOUD_ENABLED) {
+    const saved=loadCloudSession(), uid=saved?.user?.id;
+    if(uid){
+      setCloudSession(saved);
+      const library=dbGet(userDataKey(uid)).catch(()=>null);
+      const profileJob=ensureCloudProfile(saved.user).then(profile=>({profile}),error=>({error}));
+      const oldJob=legacyAtStartup().catch(()=>{});
+      const cached=await library;
+      // Una sesión caducada espera a que Supabase confirme la renovación.
+      let provisional=null;
+      if(Array.isArray(cached) && cached.length && cloudSession===saved &&
+         saved.expires_at>Date.now()+60000 && loadCloudSession()?.user?.id===uid){
+        curUser=provisional=startupProfile(saved.user);
+        D=cached;
+        show();
+      }
+      const {profile,error}=await profileJob;
+      if(provisional && curUser!==provisional)return;
+      if(cloudSession && cloudSession.user?.id!==uid)return;
+      if(error?.status===400 || error?.status===401 || !cloudSession || (profile && profile.id!==uid)) {
+        if(visible){
+          if(ed || titleSheet)cl();
+          clearTrailerWarmup();parkTrailerHost();
+          closeFilters();resetSocialState();resetPlatforms();
+          visible=false;
+        }
+        setCloudSession(null);curUser=null;D=[];cloudLoaded=false;
+      } else {
+        if(!provisional){
+          curUser=profile || startupProfile(saved.user);
+          D=Array.isArray(cached)?cached:[];
+        } else if(profile){
+          // Mantener la referencia y respetar los cambios hechos mientras respondía la red.
+          const before=startupProfile(saved.user);
+          for(const k of ['name','handle','colorIdx','isPrivate']){
+            if(curUser[k]===before[k])curUser[k]=profile[k];
           }
-        } else if (profile?.id===uid) curUser=profile;
-        if (curUser?.id===uid && cloudSession?.user?.id===uid) D=Array.isArray(cached)?cached:[];
-        else curUser=null;
+          if(ownTab())ensureUserPill();
+          else if((tab==='u' || tab==='settings') && !accEditOpen && !ed)R();
+        }
+        if(error)setSyncStatus(navigator.onLine?'error':'offline',error.message);
       }
-    } else {
-      let uList = await dbGet(USERS_KEY);
-      if (Array.isArray(uList)) USERS = uList;
-
-      let activeUid = '';
-      try {
-        activeUid = localStorage.getItem(ACTIVE_UID_KEY) || '';
-      } catch (e) {}
-      curUser = USERS.find(u => u.id === activeUid) || null;
-
-      if (curUser) {
-        let uData = await dbGet(userDataKey(curUser.id));
-        D = Array.isArray(uData) ? uData : [];
-      }
+      show();
+      await oldJob;
+      if(curUser && curUser.id!==uid)return;
+    }else{
+      show();
+      await legacyAtStartup().catch(()=>{});
+      if(curUser)return;
     }
-  } catch (e) {}
-
-  R();
-  kinoShare.receive();
+  }else{
+    try{
+      await legacyAtStartup();
+      const users=await dbGet(USERS_KEY);
+      if(Array.isArray(users))USERS=users;
+      const active=localStorage.getItem(ACTIVE_UID_KEY);
+      curUser=USERS.find(u=>u.id===active)||null;
+      if(curUser){
+        const data=await dbGet(userDataKey(curUser.id));
+        D=Array.isArray(data)?data:[];
+      }
+    }catch{}
+  }
+  show();
   try {
     const url = new URL(location.href);
     if (url.searchParams.has('kino_refresh')) {
@@ -1532,7 +1599,7 @@ async function startKino() {
       if(!new URL(location.href).searchParams.has('movie') && !new URL(location.href).searchParams.has('tv')) toast('Kino actualizada · ' + VER);
     }
   } catch (e) {}
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v='+kinoVersion).catch(() => {});
+
 }
 
 document.currentScript.dataset.ready='1';
